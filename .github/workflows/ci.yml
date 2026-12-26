@@ -104,7 +104,7 @@ jobs:
       # Capacitor 9 targets compileSdk 37 (AGP 9.4, Gradle 9.8).
       - uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-37 build-tools;37.0.0'
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:web
       - name: Generate Android project
