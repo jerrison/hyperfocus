@@ -1,0 +1,25 @@
+{
+  "name": "@superfocus/mobile",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Superfocus clone mobile companion shell (Capacitor) for Android and iOS",
+  "scripts": {
+    "build:web": "pnpm --filter @superfocus/ui build",
+    "sync": "pnpm build:web && cap sync",
+    "add:android": "cap add android",
+    "add:ios": "cap add ios",
+    "open:android": "cap open android",
+    "open:ios": "cap open ios",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "@types/node": "^26.6.12",
+    "typescript": "~6.0.3"
+  }
+}

@@ -1,0 +1,128 @@
+import { z } from 'zod';
+import {
+  blockIdSchema,
+  focusSessionIdSchema,
+  goalIdSchema,
+  journalEntryIdSchema,
+  seasonIdSchema,
+  subtaskIdSchema,
+  taskIdSchema,
+} from './ids';
+
+export const dateKeySchema = z.iso.date();
+export type DateKey = z.infer<typeof dateKeySchema>;
+
+export const timestampSchema = z.iso.datetime({ offset: true });
+export type Timestamp = z.infer<typeof timestampSchema>;
+
+export const seasonStatusSchema = z.enum(['planning', 'active', 'completed']);
+export type SeasonStatus = z.infer<typeof seasonStatusSchema>;
+
+export const seasonSchema = z.object({
+  id: seasonIdSchema,
+  name: z.string().min(1),
+  startDate: dateKeySchema,
+  endDate: dateKeySchema,
+  status: seasonStatusSchema,
+  manifesto: z.string().nullable(),
+  createdAt: timestampSchema,
+});
+export type Season = z.infer<typeof seasonSchema>;
+
+export const goalKindSchema = z.enum(['season', 'support', 'inbox']);
+export type GoalKind = z.infer<typeof goalKindSchema>;
+
+export const goalSchema = z.object({
+  id: goalIdSchema,
+  name: z.string().min(1),
+  kind: goalKindSchema,
+  color: z.string().min(1),
+  icon: z.string().min(1),
+  archived: z.boolean(),
+  createdAt: timestampSchema,
+});
+export type Goal = z.infer<typeof goalSchema>;
+
+export const taskSchema = z.object({
+  id: taskIdSchema,
+  title: z.string().min(1),
+  notes: z.string(),
+  goalId: goalIdSchema.nullable(),
+  estimatedMinutes: z.number().int().positive().nullable(),
+  deadline: dateKeySchema.nullable(),
+  plannedFor: dateKeySchema.nullable(),
+  plannedOrder: z.number().int().nonnegative().nullable(),
+  isHabit: z.boolean(),
+  recurrence: z.string().nullable(),
+  completedAt: timestampSchema.nullable(),
+  createdAt: timestampSchema,
+});
+export type Task = z.infer<typeof taskSchema>;
+
+export const subtaskSchema = z.object({
+  id: subtaskIdSchema,
+  taskId: taskIdSchema,
+  title: z.string().min(1),
+  completedAt: timestampSchema.nullable(),
+  blockId: blockIdSchema.nullable(),
+  order: z.number().int().nonnegative(),
+});
+export type Subtask = z.infer<typeof subtaskSchema>;
+
+export const blockTypeSchema = z.enum(['task', 'event', 'protected', 'habit', 'ritual']);
+export type BlockType = z.infer<typeof blockTypeSchema>;
+
+export const ritualSchema = z.enum(['dailySync', 'weeklySync']);
+export type Ritual = z.infer<typeof ritualSchema>;
+
+export const blockSchema = z.object({
+  id: blockIdSchema,
+  title: z.string().min(1),
+  notes: z.string(),
+  type: blockTypeSchema,
+  startTime: timestampSchema,
+  endTime: timestampSchema,
+  goalId: goalIdSchema.nullable(),
+  taskId: taskIdSchema.nullable(),
+  isCompleted: z.boolean(),
+  isAllDay: z.boolean(),
+  ritual: ritualSchema.nullable(),
+  recurrence: z.string().nullable(),
+});
+export type Block = z.infer<typeof blockSchema>;
+
+export const focusSessionStatusSchema = z.enum(['active', 'paused', 'ended']);
+export type FocusSessionStatus = z.infer<typeof focusSessionStatusSchema>;
+
+export const focusPauseSchema = z.object({
+  pausedAt: timestampSchema,
+  resumedAt: timestampSchema.nullable(),
+  reason: z.enum(['manual', 'break']),
+  breakEndsAt: timestampSchema.nullable(),
+});
+export type FocusPause = z.infer<typeof focusPauseSchema>;
+
+export const focusSessionSchema = z.object({
+  id: focusSessionIdSchema,
+  blockId: blockIdSchema.nullable(),
+  taskId: taskIdSchema.nullable(),
+  status: focusSessionStatusSchema,
+  startedAt: timestampSchema,
+  plannedDurationMs: z.number().int().positive().nullable(),
+  pauses: z.array(focusPauseSchema),
+  endedAt: timestampSchema.nullable(),
+  actualFocusDurationMs: z.number().int().nonnegative().nullable(),
+});
+export type FocusSession = z.infer<typeof focusSessionSchema>;
+
+export const journalEntryKindSchema = z.enum(['note', 'reflection', 'unlockReason', 'imported']);
+export type JournalEntryKind = z.infer<typeof journalEntryKindSchema>;
+
+export const journalEntrySchema = z.object({
+  id: journalEntryIdSchema,
+  body: z.string(),
+  date: dateKeySchema,
+  kind: journalEntryKindSchema,
+  createdAt: timestampSchema,
+});
+export type JournalEntry = z.infer<typeof journalEntrySchema>;
