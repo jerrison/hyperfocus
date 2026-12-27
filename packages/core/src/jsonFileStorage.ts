@@ -21,14 +21,20 @@ export class JsonFileStorageAdapter implements StorageAdapter {
   async #load(): Promise<PersistedStore> {
     if (this.#data) return this.#data;
     if (!this.#loading) {
-      this.#loading = this.#io.read().then((raw) => {
-        if (raw !== null && raw.trim().length > 0 && !isPersistedStore(raw)) {
-          this.#corruptRaw = raw;
-        }
-        const data = parsePersistedStore(raw);
-        this.#data = data;
-        return data;
-      });
+      this.#loading = this.#io
+        .read()
+        .then((raw) => {
+          if (raw !== null && raw.trim().length > 0 && !isPersistedStore(raw)) {
+            this.#corruptRaw = raw;
+          }
+          const data = parsePersistedStore(raw);
+          this.#data = data;
+          return data;
+        })
+        .catch((error: unknown) => {
+          this.#loading = null;
+          throw error;
+        });
     }
     return this.#loading;
   }

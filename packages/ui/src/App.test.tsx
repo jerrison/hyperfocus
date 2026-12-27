@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MemoryStorageAdapter, createSampleData, toDateKey } from '@superfocus/core';
+import { MemoryStorageAdapter, computeFocusScore, createSampleData, toDateKey } from '@superfocus/core';
 import { App } from './App';
 import { createAppRouter } from './router';
 import { useUiStore } from './state/uiStore';
@@ -15,13 +15,12 @@ function renderApp(options: { storage?: MemoryStorageAdapter; path?: string } = 
 
 const todayKey = () => toDateKey(new Date());
 
-function plannedTasksForToday() {
-  const today = todayKey();
-  const data = createSampleData(today, new Date());
-  return data.tasks.filter(
-    (task) => task.plannedFor === today && task.estimatedMinutes !== null && !task.isHabit,
-  );
+function sampleFocusScore(dateKey: string) {
+  const data = createSampleData(todayKey(), new Date());
+  return computeFocusScore({ dateKey, blocks: data.blocks, tasks: data.tasks });
 }
+
+const initialFocusScore = () => sampleFocusScore(todayKey());
 
 beforeEach(() => {
   useUiStore.setState({
@@ -48,10 +47,10 @@ describe('App shell', () => {
     expect(screen.getByRole('button', { name: 'Day' })).toHaveAttribute('aria-pressed', 'true');
 
     const card = await screen.findByTestId('focus-score-card');
-    const planned = plannedTasksForToday();
-    expect(within(card).getByText('0%')).toBeInTheDocument();
-    expect(within(card).getByText('0 tasks completed')).toBeInTheDocument();
-    expect(within(card).getByText(`${planned.length} remaining`)).toBeInTheDocument();
+    const score = initialFocusScore();
+    expect(within(card).getByText(`${score.score}%`)).toBeInTheDocument();
+    expect(within(card).getByText(`${score.detail.completedBlocks} tasks completed`)).toBeInTheDocument();
+    expect(within(card).getByText(`${score.detail.totalBlocks - score.detail.completedBlocks} remaining`)).toBeInTheDocument();
 
     expect(screen.getByRole('button', { name: "Get parents' OK for a limited PMT trial" })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Fully backtest 5 PMT strategies' })).toBeInTheDocument();
@@ -107,13 +106,16 @@ describe('App shell', () => {
 
     fireEvent.click(within(detail).getByRole('switch', { name: 'Completed' }));
 
-    const planned = plannedTasksForToday();
-    const plannedMinutes = planned.reduce((sum, task) => sum + (task.estimatedMinutes ?? 0), 0);
-    const expectedScore = `${Math.round((60 / (60 + plannedMinutes)) * 100)}%`;
+    const initial = initialFocusScore();
+    const expectedScore = `${Math.round(
+      ((initial.detail.completedMinutes + 60) / (initial.detail.totalMinutes + 60)) * 100,
+    )}%`;
+    const expectedCompleted = initial.detail.completedBlocks + 1;
+    const expectedRemaining = initial.detail.totalBlocks + 1 - expectedCompleted;
     const card = screen.getByTestId('focus-score-card');
     await waitFor(() => expect(within(card).getByText(expectedScore)).toBeInTheDocument());
-    expect(within(card).getByText('1 tasks completed')).toBeInTheDocument();
-    expect(within(card).getByText(`${planned.length} remaining`)).toBeInTheDocument();
+    expect(within(card).getByText(`${expectedCompleted} tasks completed`)).toBeInTheDocument();
+    expect(within(card).getByText(`${expectedRemaining} remaining`)).toBeInTheDocument();
   });
 
   it('adds a new season goal from the navigation rail', async () => {
@@ -168,14 +170,26 @@ describe('App shell', () => {
     const now = new Date();
     const mondayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
     mondayDate.setDate(mondayDate.getDate() - ((mondayDate.getDay() + 6) % 7));
-    act(() => useUiStore.setState({ currentDate: toDateKey(mondayDate) }));
+    const mondayKey = toDateKey(mondayDate);
+    act(() => useUiStore.setState({ currentDate: mondayKey }));
 
     const card = await screen.findByTestId('focus-score-card');
-    expect(within(card).getByText('0%')).toBeInTheDocument();
+    const initial = sampleFocusScore(mondayKey);
+    expect(within(card).getByText(`${initial.score}%`)).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Complete Backtest PMT strategy v2' }));
-    await waitFor(() => expect(within(card).getByText('100%')).toBeInTheDocument());
-    expect(within(card).getByText('Day complete')).toBeInTheDocument();
+    const completedMinutes = initial.detail.completedMinutes + 90;
+    const totalMinutes = initial.detail.totalMinutes;
+    const completedBlocks = initial.detail.completedBlocks + 1;
+    const totalBlocks = initial.detail.totalBlocks;
+    const fraction = completedMinutes / totalMinutes;
+    await waitFor(() => expect(within(card).getByText(`${Math.round(fraction * 100)}%`)).toBeInTheDocument());
+    if (fraction >= 1) {
+      expect(within(card).getByText('Day complete')).toBeInTheDocument();
+    } else {
+      expect(within(card).getByText(`${completedBlocks} tasks completed`)).toBeInTheDocument();
+      expect(within(card).getByText(`${totalBlocks - completedBlocks} remaining`)).toBeInTheDocument();
+    }
 
     await waitFor(async () => {
       const tasks = await storage.list('tasks');

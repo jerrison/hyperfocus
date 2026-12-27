@@ -2,10 +2,12 @@ import { expect, test } from '@playwright/test';
 import {
   calendarHeading,
   expectToast,
+  expectedFocusTotals,
   focusScore,
+  focusScoreText,
   launchApp,
+  monthCellCount,
   navRail,
-  plannedTasksForToday,
   setView,
   todayKey,
   viewButton,
@@ -69,8 +71,8 @@ test('switches between Day, Week, and Month views', async () => {
   await setView(page, 'Day');
   await expect(page.getByTestId('focus-score-card')).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Right panel' })).toBeVisible();
-  const planned = await plannedTasksForToday(session, today);
-  expect(await focusScore(page)).toBe(`0% | 0 tasks completed | ${planned.count} remaining`);
+  const totals = await expectedFocusTotals(session, today);
+  expect(await focusScore(page)).toBe(focusScoreText(totals));
   await expect(page.getByText('As you make progress, what you actually did will appear here')).toBeVisible();
 
   await setView(page, 'Week');
@@ -83,7 +85,7 @@ test('switches between Day, Week, and Month views', async () => {
 
   await setView(page, 'Month');
   await expect(page.getByTestId('focus-score-card')).toHaveCount(0);
-  await expect(page.locator('button[data-date]')).toHaveCount(35);
+  await expect(page.locator('button[data-date]')).toHaveCount(monthCellCount(today));
   await expect(page.getByRole('button', { name: new RegExp(`^${today}, \\d+ blocks?$`) })).toBeVisible();
   await expect(page.getByText('Mon', { exact: true })).toBeVisible();
 });
@@ -269,10 +271,12 @@ test('toggles the theme from the user menu and shows toasts from shell controls'
   await page.getByRole('button', { name: 'iPhone', exact: true }).click();
   await expectToast(page, 'The iOS companion lands in GTD-276.');
 
-  const planned = await plannedTasksForToday(session, await todayKey(page));
+  const totals = await expectedFocusTotals(session, await todayKey(page));
   await page.getByRole('button', { name: 'Focus score', exact: true }).click();
-  await expect(page.getByText(`0 of ${planned.minutes} planned minutes done`)).toBeVisible();
-  await expect(page.getByText(`0 tasks completed · ${planned.count} remaining`)).toBeVisible();
+  await expect(page.getByText(`${totals.completedMinutes} of ${totals.totalMinutes} planned minutes done`)).toBeVisible();
+  await expect(
+    page.getByText(`${totals.completedBlocks} tasks completed · ${totals.totalBlocks - totals.completedBlocks} remaining`),
+  ).toBeVisible();
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Chat with Coach /', exact: true }).click();

@@ -137,4 +137,19 @@ describe('JsonFileStorageAdapter', () => {
     await expect(adapter.put('tasks', 'a', { id: 'a' })).rejects.toThrow('EACCES');
     expect(io.writes).toBe(0);
   });
+
+  it('retries the initial read after a transient read error', async () => {
+    const io = fakeJsonFileIO('{"version":1,"collections":{"tasks":{"a":{"id":"a","title":"One"}}}}');
+    const read = io.read.bind(io);
+    let attempts = 0;
+    io.read = async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('EACCES');
+      return read();
+    };
+    const adapter = new JsonFileStorageAdapter(io);
+    await expect(adapter.list('tasks')).rejects.toThrow('EACCES');
+    expect(await adapter.list('tasks')).toEqual([{ id: 'a', title: 'One' }]);
+    expect(attempts).toBe(2);
+  });
 });

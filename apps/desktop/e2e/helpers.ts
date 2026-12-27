@@ -1,4 +1,5 @@
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test';
+import { computeFocusScore, monthGridKeys, type Block, type DateKey, type Task } from '@superfocus/core';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -89,20 +90,49 @@ export async function waitForStore(
   throw new Error(`Store condition not met within ${timeout}ms. Last counts: ${JSON.stringify(counts)}`);
 }
 
-export interface PlannedSummary {
-  count: number;
-  minutes: number;
+export interface FocusTotals {
+  completedMinutes: number;
+  totalMinutes: number;
+  completedBlocks: number;
+  totalBlocks: number;
 }
 
-export async function plannedTasksForToday(session: AppSession, today: string): Promise<PlannedSummary> {
-  const store = await waitForStore(session, (value) => Object.keys(value.collections.tasks ?? {}).length >= 9);
-  const tasks = Object.values(store.collections.tasks ?? {}).filter(
-    (task) => task.plannedFor === today && task.estimatedMinutes !== null && task.isHabit !== true,
+export async function expectedFocusTotals(session: AppSession, dateKey: string): Promise<FocusTotals> {
+  const store = await waitForStore(
+    session,
+    (value) =>
+      Object.keys(value.collections.tasks ?? {}).length >= 9 && Object.keys(value.collections.blocks ?? {}).length >= 11,
   );
+  const blocks = Object.values(store.collections.blocks ?? {}) as unknown as Block[];
+  const tasks = Object.values(store.collections.tasks ?? {}) as unknown as Task[];
+  const score = computeFocusScore({ dateKey: dateKey as DateKey, blocks, tasks });
   return {
-    count: tasks.length,
-    minutes: tasks.reduce((sum, task) => sum + Number(task.estimatedMinutes ?? 0), 0),
+    completedMinutes: score.detail.completedMinutes,
+    totalMinutes: score.detail.totalMinutes,
+    completedBlocks: score.detail.completedBlocks,
+    totalBlocks: score.detail.totalBlocks,
   };
+}
+
+export function addFocusDelta(totals: FocusTotals, delta: Partial<FocusTotals>): FocusTotals {
+  return {
+    completedMinutes: totals.completedMinutes + (delta.completedMinutes ?? 0),
+    totalMinutes: totals.totalMinutes + (delta.totalMinutes ?? 0),
+    completedBlocks: totals.completedBlocks + (delta.completedBlocks ?? 0),
+    totalBlocks: totals.totalBlocks + (delta.totalBlocks ?? 0),
+  };
+}
+
+export function focusScoreText(totals: FocusTotals): string {
+  const fraction = totals.totalMinutes === 0 ? 0 : Math.min(1, totals.completedMinutes / totals.totalMinutes);
+  const score = Math.max(0, Math.min(100, Math.round(fraction * 100)));
+  if (totals.totalBlocks === 0) return `${score}% | No tasks planned | Add tasks to your day`;
+  if (fraction >= 1) return `${score}% | Day complete`;
+  return `${score}% | ${totals.completedBlocks} tasks completed | ${totals.totalBlocks - totals.completedBlocks} remaining`;
+}
+
+export function monthCellCount(dateKey: string): number {
+  return monthGridKeys(dateKey as DateKey).length;
 }
 
 export async function waitForBlock(

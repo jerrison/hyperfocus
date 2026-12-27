@@ -3,13 +3,15 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  addFocusDelta,
   blockDetail,
   blockLabel,
   createBlockAt,
+  expectedFocusTotals,
   focusScore,
+  focusScoreText,
   launchApp,
   navRail,
-  plannedTasksForToday,
   readStore,
   setView,
   todayKey,
@@ -38,12 +40,14 @@ test('persists blocks, goals, theme, and display settings across a restart witho
   const today = await todayKey(first.page);
 
   await setView(first.page, 'Day');
+  const initial = await expectedFocusTotals(first, today);
   await createBlockAt(first.page, today, 16);
   const detail = blockDetail(first.page);
   await detail.getByLabel('Block title').fill('Persist me');
   await detail.getByLabel('Block title').press('Enter');
-  const planned = await plannedTasksForToday(first, today);
-  const expectedScore = `${Math.round((60 / (60 + planned.minutes)) * 100)}% | 1 tasks completed | ${planned.count} remaining`;
+  const expectedScore = focusScoreText(
+    addFocusDelta(initial, { completedMinutes: 60, totalMinutes: 60, completedBlocks: 1, totalBlocks: 1 }),
+  );
   await detail.getByRole('switch', { name: 'Completed', exact: true }).click();
   await expect.poll(() => focusScore(first.page)).toBe(expectedScore);
 
