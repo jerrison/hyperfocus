@@ -6,7 +6,17 @@ import { toDateKey, type BlockId, type CoachThreadId, type DateKey, type GoalId,
 export type Theme = 'light' | 'dark';
 export type CalendarView = 'day' | 'week' | 'month';
 export type SeasonFlow = 'plan' | 'wrap' | 'restart';
-export type SettingsTab = 'general' | 'coach' | 'import-tasks' | 'desktop' | 'download-apps' | 'refer' | 'legal';
+export type SettingsTab =
+  | 'general'
+  | 'coach'
+  | 'blocking'
+  | 'budget'
+  | 'top-thing'
+  | 'import-tasks'
+  | 'desktop'
+  | 'download-apps'
+  | 'refer'
+  | 'legal';
 export type JournalIntentKind = 'compose' | 'braindump';
 export type ToolkitSection = 'integrations' | 'extensions' | 'loops';
 

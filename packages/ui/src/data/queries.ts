@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  budgetStatusForDay,
   defaultAppSettings,
   defaultCalendarSettings,
   defaultDesktopSettings,
@@ -8,7 +9,14 @@ import {
   defaultReminderSettings,
   defaultToolkitSettings,
   deleteLoop,
+  getAttentionBudgetDay,
+  getAttentionBudgetSettings,
+  getBlockingSettings,
+  getTopThingSettings,
+  listBlockingPresets,
+  loadBlockingState,
   saveLoop,
+  toDateKey,
   type AppSettings,
   type Block,
   type CalendarSettings,
@@ -16,6 +24,7 @@ import {
   type CoachMessage,
   type CoachSync,
   type CoachThread,
+  type DateKey,
   type DesktopSettings,
   type FocusSettings,
   type Goal,
@@ -60,6 +69,15 @@ export const queryKeys = {
   loopRuns: ['loopRuns'] as const,
   toolkitSettings: ['toolkitSettings'] as const,
   appSettings: ['appSettings'] as const,
+  blockingPresets: ['blockingPresets'] as const,
+  blockingSettings: ['blockingSettings'] as const,
+  blockingUnlocks: ['blockingUnlocks'] as const,
+  blockingState: ['blockingState'] as const,
+  attentionBudgetSettings: ['attentionBudgetSettings'] as const,
+  attentionBudgetDays: ['attentionBudgetDays'] as const,
+  budgetSnapshot: ['budgetSnapshot'] as const,
+  topThingSettings: ['topThingSettings'] as const,
+  topThingDays: ['topThingDays'] as const,
 };
 
 export function useSeasons() {
@@ -539,4 +557,62 @@ export function useAppSettings() {
 export function useSaveAppSettings() {
   const store = useLocalStore();
   return useSaveSingleton<AppSettings>(queryKeys.appSettings, (settings) => store.appSettings.save(settings));
+}
+
+export function useBlockingPresets() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.blockingPresets, queryFn: () => listBlockingPresets(store) });
+}
+
+export function useBlockingSettings() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.blockingSettings, queryFn: () => getBlockingSettings(store) });
+}
+
+export function useBlockingUnlocks() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.blockingUnlocks, queryFn: () => store.blockingUnlocks.list() });
+}
+
+export function useBlockingState() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.blockingState, queryFn: () => loadBlockingState(store, new Date()) });
+}
+
+export function useAttentionBudgetSettings() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.attentionBudgetSettings, queryFn: () => getAttentionBudgetSettings(store) });
+}
+
+export function useAttentionBudgetDay(dateKey: DateKey) {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: [...queryKeys.attentionBudgetDays, dateKey],
+    queryFn: () => getAttentionBudgetDay(store, dateKey),
+  });
+}
+
+export function useBudgetSnapshot() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.budgetSnapshot,
+    queryFn: async () => {
+      const dateKey = toDateKey(new Date());
+      const [settings, day] = await Promise.all([
+        getAttentionBudgetSettings(store),
+        getAttentionBudgetDay(store, dateKey),
+      ]);
+      return { dateKey, day, statuses: budgetStatusForDay(settings, day, dateKey) };
+    },
+  });
+}
+
+export function useTopThingSettings() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.topThingSettings, queryFn: () => getTopThingSettings(store) });
+}
+
+export function useTopThingDays() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.topThingDays, queryFn: () => store.topThingDays.list() });
 }

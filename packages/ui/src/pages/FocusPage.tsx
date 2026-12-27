@@ -22,8 +22,10 @@ import {
 import { useFocus, useFocusClock } from '../focus/FocusContext';
 import { cn } from '../lib/cn';
 import { formatShortDate } from '../lib/format';
+import { BlockingCard } from '../components/focus/BlockingCard';
 import { FocusSessionCard } from '../components/focus/FocusSessionCard';
 import { MusicControls } from '../components/focus/MusicControls';
+import { TopThingCard } from '../components/focus/TopThingCard';
 import { PomodoroControls } from '../components/focus/PomodoroControls';
 import { ToggleRow } from '../components/ui/ToggleRow';
 
@@ -260,6 +262,8 @@ export function FocusPage() {
           </section>
 
           <div className="flex flex-col gap-4">
+            <TopThingCard />
+            <BlockingCard />
             <PomodoroControls />
             <MusicControls />
             <section aria-label="Focus settings" className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4">

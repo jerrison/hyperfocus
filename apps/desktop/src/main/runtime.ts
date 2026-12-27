@@ -186,6 +186,7 @@ export class DesktopRuntime {
       store: this.#store,
       userDataDir: app.getPath('userData'),
       platform: process.platform,
+      env: process.env,
       onStoreChanged: (collections) => this.#broadcastStoreChanged(collections),
     });
   }

@@ -127,7 +127,13 @@ describe('Toolkit page', () => {
     });
 
     fireEvent.click(within(screen.getByRole('region', { name: 'Extensions' })).getByRole('button', { name: 'See more' }));
-    expect(screen.getByText(/The Shield and app blocking land in GTD-282/)).toBeInTheDocument();
+    expect(screen.getByText(/Presets block or allow chosen apps and websites/)).toBeInTheDocument();
+    expect(screen.getByText(/Daily minute allowances for distracting apps and websites/)).toBeInTheDocument();
+    expect(screen.getByText(/Pick one task a day, lock distractions until it is done/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Distraction Blocking settings' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+    expect(await within(dialog).findByRole('heading', { name: 'Distraction Blocking' })).toBeInTheDocument();
   });
 
   it('reads a system calendar .ics file and clears imported events', async () => {

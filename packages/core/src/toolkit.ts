@@ -18,19 +18,19 @@ export const EXTENSION_CARDS: readonly ExtensionCard[] = [
     id: 'distractionBlocking',
     name: 'Distraction Blocking',
     description: 'Close or hide chosen apps and websites during focus, protected time and sleep.',
-    detail: 'The Shield and app blocking land in GTD-282. Turning this on saves your choice for when they arrive.',
+    detail: 'Presets block or allow chosen apps and websites during focus, sleep, protected time and Top Thing. Set them up in Settings → Distraction Blocking.',
   },
   {
     id: 'attentionBudget',
     name: 'Attention Budget',
     description: 'A daily allowance of minutes for distracting apps and websites.',
-    detail: 'Attention Budget lands in GTD-282. Turning this on saves your choice for when it arrives.',
+    detail: 'Daily minute allowances for distracting apps and websites, with a heads-up before they run out. Set them up in Settings → Attention Budget.',
   },
   {
     id: 'topThing',
     name: 'Top Thing',
     description: 'Promise your coach one task a day and lock distractions until it is done.',
-    detail: 'Top Thing lands in GTD-282. Turning this on saves your choice for when it arrives.',
+    detail: 'Pick one task a day, lock distractions until it is done, and share what you got done. Set it up in Settings → Top Thing.',
   },
   {
     id: 'pomodoro',
