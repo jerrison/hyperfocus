@@ -55,6 +55,21 @@ function StoreBootstrap({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+const BLOCKING_COLLECTIONS = new Set([
+  'blockingPresets',
+  'blockingSettings',
+  'blockingUnlocks',
+  'focusSessions',
+  'blocks',
+  'tasks',
+  'toolkitSettings',
+  'topThingDays',
+  'topThingSettings',
+  'settings',
+]);
+
+const BUDGET_COLLECTIONS = new Set(['attentionBudgetSettings', 'attentionBudgetDays']);
+
 function StoreSync() {
   const { bridge } = useAppEnvironment();
   const queryClient = useQueryClient();
@@ -62,6 +77,12 @@ function StoreSync() {
   useEffect(() => {
     return bridge?.onStoreChanged?.((collection) => {
       void queryClient.invalidateQueries({ queryKey: [collection] });
+      if (BLOCKING_COLLECTIONS.has(collection)) {
+        void queryClient.invalidateQueries({ queryKey: ['blockingState'] });
+      }
+      if (BUDGET_COLLECTIONS.has(collection)) {
+        void queryClient.invalidateQueries({ queryKey: ['budgetSnapshot'] });
+      }
     });
   }, [bridge, queryClient]);
 

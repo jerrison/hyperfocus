@@ -8,6 +8,7 @@ import {
   assertFiniteNumber,
   assertReminderCommand,
   assertRoute,
+  assertShieldCommand,
   assertShortcutMap,
   assertSize,
   assertSpotlightMode,
@@ -139,5 +140,28 @@ describe('IPC payload validation', () => {
       'Invalid spotlight mode',
     );
     expect(() => assertDesktopCommand({ type: 'finish', origin: 'somewhere' })).toThrow('Invalid finish origin');
+  });
+
+  it('validates shield commands', () => {
+    expect(assertShieldCommand({ type: 'dismiss' })).toEqual({ type: 'dismiss' });
+    expect(assertShieldCommand({ type: 'unlockTimed' })).toEqual({ type: 'unlockTimed' });
+    expect(assertShieldCommand({ type: 'pauseSession' })).toEqual({ type: 'pauseSession' });
+    expect(assertShieldCommand({ type: 'extendBudget' })).toEqual({ type: 'extendBudget' });
+    expect(assertShieldCommand({ type: 'unlock', reason: 'Waiting on a deploy' })).toEqual({
+      type: 'unlock',
+      reason: 'Waiting on a deploy',
+    });
+    expect(assertShieldCommand({ type: 'unlockLocal' })).toEqual({ type: 'unlockLocal' });
+    expect(assertShieldCommand({ type: 'unlockLocal', timed: true })).toEqual({ type: 'unlockLocal', timed: true });
+    expect(() => assertShieldCommand({ type: 'unlock', reason: 'x'.repeat(501) })).toThrow('Reason is too long');
+    expect(assertShieldCommand({ type: 'unlockBudgetToday', reason: 'Client call' })).toEqual({
+      type: 'unlockBudgetToday',
+      reason: 'Client call',
+    });
+    expect(() => assertShieldCommand({ type: 'unlock', reason: '' })).toThrow('Invalid reason');
+    expect(() => assertShieldCommand({ type: 'unlockBudgetToday', reason: 5 })).toThrow('Invalid reason');
+    expect(() => assertShieldCommand({ type: 'unlockLocal', timed: 'yes' })).toThrow('Invalid timed');
+    expect(() => assertShieldCommand({ type: 'explode' })).toThrow('Invalid shield command');
+    expect(() => assertShieldCommand(null)).toThrow('Invalid shield command');
   });
 });

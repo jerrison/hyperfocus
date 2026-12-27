@@ -19,6 +19,7 @@ import {
   type ToolkitSettings,
 } from '@superfocus/core';
 import { App } from './App';
+import type { BlockingBridge } from './lib/windows';
 import { createAppRouter } from './router';
 import { useUiStore, type SettingsTab } from './state/uiStore';
 import { createTestBridge, seedCompletedOnboarding } from './test/helpers';
@@ -204,6 +205,18 @@ describe('Settings modal', () => {
       expect(settings.onboarding.sampleDataChoice).toBe('fresh');
     });
     expect(await list<Task>(storage, 'tasks')).toHaveLength(0);
+  });
+
+  it('removes the hosts block when starting fresh in the desktop app', async () => {
+    const removeHosts = vi.fn(async () => ({ applied: false, hostsFilePath: '/tmp/hosts' }));
+    const bridge = createTestBridge({ blocking: { removeHosts } as unknown as BlockingBridge });
+    renderSettings({ bridge });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const dialog = await openTab('general');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start fresh' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start fresh' }));
+    await waitFor(() => expect(removeHosts).toHaveBeenCalled());
+    expect(await screen.findByRole('dialog', { name: 'Welcome to Superfocus' })).toBeInTheDocument();
   });
 
   it('exports and imports all data as JSON', async () => {

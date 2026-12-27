@@ -25,6 +25,8 @@ export function desktopBridgeFromPreload(preload: SuperfocusBridge | undefined):
     widget: preload.widget,
     spotlight: preload.spotlight,
     reminder: preload.reminder,
+    shield: preload.shield,
+    blocking: preload.blocking,
   };
 }
 

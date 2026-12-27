@@ -86,7 +86,12 @@ test('toggles extensions and reads a system calendar .ics file', async () => {
     return toolkit?.extensions?.stack === false;
   });
   await extensions.getByRole('button', { name: 'See more', exact: true }).click();
-  await expect(extensions.getByText(/The Shield and app blocking land in GTD-282/)).toBeVisible();
+  await expect(extensions.getByText(/Presets block or allow chosen apps and websites/)).toBeVisible();
+  await extensions.getByRole('button', { name: 'Open Distraction Blocking settings' }).click();
+  const settingsDialog = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settingsDialog.getByRole('heading', { name: 'Distraction Blocking' })).toBeVisible();
+  await settingsDialog.getByRole('button', { name: 'Close settings' }).click();
+  await expect(settingsDialog).toBeHidden();
 
   await integrations.getByRole('button', { name: /Your local calendar and a read-only system calendar import/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Calendar integration' });

@@ -53,8 +53,14 @@ import { useAppEnvironment } from '../environment';
 import { cn } from '../lib/cn';
 import { readFileText } from '../lib/exportFile';
 import { formatSignedDate } from '../lib/format';
-import { useUiStore } from '../state/uiStore';
+import { useUiStore, type SettingsTab } from '../state/uiStore';
 import { Modal } from '../components/ui/Modal';
+
+const EXTENSION_SETTINGS_TAB: Partial<Record<ExtensionId, SettingsTab>> = {
+  distractionBlocking: 'blocking',
+  attentionBudget: 'budget',
+  topThing: 'top-thing',
+};
 
 const INTEGRATION_ICONS: Record<IntegrationId, typeof Calendar> = {
   calendar: Calendar,
@@ -245,6 +251,7 @@ export function ToolkitPage() {
   const toolkitSection = useUiStore((state) => state.toolkitSection);
   const clearToolkitSection = useUiStore((state) => state.clearToolkitSection);
   const setSelectedCoachThreadId = useUiStore((state) => state.setSelectedCoachThreadId);
+  const openSettings = useUiStore((state) => state.openSettings);
 
   const [detailId, setDetailId] = useState<IntegrationId | null>(null);
   const [showExtensionDetails, setShowExtensionDetails] = useState(false);
@@ -507,6 +514,17 @@ export function ToolkitPage() {
                       </button>
                     </div>
                     {showExtensionDetails ? <p className="text-caption text-muted-foreground">{card.detail}</p> : null}
+                    {EXTENSION_SETTINGS_TAB[card.id] ? (
+                      <button
+                        type="button"
+                        aria-label={`Open ${card.name} settings`}
+                        onClick={() => openSettings(EXTENSION_SETTINGS_TAB[card.id])}
+                        className="mt-auto inline-flex h-7 w-fit items-center gap-1 rounded-full border border-border bg-card px-2.5 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+                      >
+                        Open settings
+                        <ChevronRight className="size-3" aria-hidden="true" />
+                      </button>
+                    ) : null}
                   </div>
                 );
               })}

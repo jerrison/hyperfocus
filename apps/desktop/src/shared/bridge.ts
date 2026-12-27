@@ -1,16 +1,26 @@
 import type {
+  AttentionBudgetDay,
+  BlockingStatusInfo,
   ChimePhase,
   ChimeStyle,
   CollectionName,
   DesktopCommand,
   DesktopSnapshot,
+  ExtensionGenerateResult,
+  HostsApplyResult,
+  HostsRemoveResult,
+  InstalledAppInfo,
   NavigatePayload,
   ReminderWindowData,
+  RunningAppInfo,
+  ShieldCommand,
+  ShieldWindowData,
   SpotlightDayBlock,
   SpotlightGoalData,
   SpotlightMode,
   SpotlightOpenedRequest,
   TrayMenuItem,
+  WebsiteBlockerStatus,
 } from '@superfocus/core';
 import type { DesktopWindowKind } from './windows';
 
@@ -61,6 +71,25 @@ export interface ReminderBridge {
   ready(): Promise<void>;
   sendCommand(command: ReminderCommand): Promise<void>;
   onData(callback: (data: ReminderWindowData) => void): () => void;
+}
+
+export interface ShieldBridge {
+  ready(): Promise<void>;
+  resize(height: number): Promise<void>;
+  sendCommand(command: ShieldCommand): Promise<void>;
+  onData(callback: (data: ShieldWindowData) => void): () => void;
+}
+
+export interface BlockingBridge {
+  listInstalledApps(): Promise<InstalledAppInfo[]>;
+  listRunningApps(): Promise<RunningAppInfo[]>;
+  getStatus(): Promise<BlockingStatusInfo>;
+  showShield(): Promise<boolean>;
+  applyHosts(): Promise<HostsApplyResult>;
+  removeHosts(): Promise<HostsRemoveResult>;
+  generateExtension(): Promise<ExtensionGenerateResult>;
+  getWebsiteStatus(): Promise<WebsiteBlockerStatus>;
+  forceUnlockBudget(): Promise<AttentionBudgetDay>;
 }
 
 export interface TrayState {
@@ -115,6 +144,8 @@ export interface SuperfocusBridge {
   readonly widget: WidgetBridge;
   readonly spotlight: SpotlightBridge;
   readonly reminder: ReminderBridge;
+  readonly shield: ShieldBridge;
+  readonly blocking: BlockingBridge;
   getTrayState(): Promise<TrayState>;
   invokeTrayItem(id: string): Promise<boolean>;
 }

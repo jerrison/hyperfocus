@@ -7,14 +7,18 @@ import type {
   DesktopSnapshot,
   NavigatePayload,
   ReminderWindowData,
+  ShieldCommand,
+  ShieldWindowData,
   SpotlightDayBlock,
   SpotlightGoalData,
   SpotlightMode,
   SpotlightOpenedRequest,
 } from '@superfocus/core';
 import type {
+  BlockingBridge,
   ReminderBridge,
   ReminderCommand,
+  ShieldBridge,
   SpotlightBridge,
   StorageBridge,
   SuperfocusBridge,
@@ -77,6 +81,25 @@ const reminder: ReminderBridge = {
   onData: (callback) => subscribe<ReminderWindowData>(IPC.reminderData, callback),
 };
 
+const shield: ShieldBridge = {
+  ready: () => ipcRenderer.invoke(IPC.shieldReady).then(() => undefined),
+  resize: (height) => ipcRenderer.invoke(IPC.shieldResize, height).then(() => undefined),
+  sendCommand: (command: ShieldCommand) => ipcRenderer.invoke(IPC.shieldCommand, command).then(() => undefined),
+  onData: (callback) => subscribe<ShieldWindowData>(IPC.shieldData, callback),
+};
+
+const blocking: BlockingBridge = {
+  listInstalledApps: () => ipcRenderer.invoke(IPC.blockingListInstalledApps),
+  listRunningApps: () => ipcRenderer.invoke(IPC.blockingListRunningApps),
+  getStatus: () => ipcRenderer.invoke(IPC.blockingStatus),
+  showShield: () => ipcRenderer.invoke(IPC.blockingShowShield),
+  applyHosts: () => ipcRenderer.invoke(IPC.blockingApplyHosts),
+  removeHosts: () => ipcRenderer.invoke(IPC.blockingRemoveHosts),
+  generateExtension: () => ipcRenderer.invoke(IPC.blockingGenerateExtension),
+  getWebsiteStatus: () => ipcRenderer.invoke(IPC.blockingWebsiteStatus),
+  forceUnlockBudget: () => ipcRenderer.invoke(IPC.blockingForceUnlockBudget),
+};
+
 const bridge: SuperfocusBridge = {
   platform: process.platform,
   versions: {
@@ -104,6 +127,8 @@ const bridge: SuperfocusBridge = {
   widget,
   spotlight,
   reminder,
+  shield,
+  blocking,
   getTrayState: () => ipcRenderer.invoke(IPC.getTrayState),
   invokeTrayItem: (id) => ipcRenderer.invoke(IPC.invokeTrayItem, id),
 };

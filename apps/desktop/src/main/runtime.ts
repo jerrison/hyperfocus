@@ -1,4 +1,4 @@
-import { app, nativeTheme, systemPreferences } from 'electron';
+import { app, nativeTheme, powerMonitor, systemPreferences } from 'electron';
 import {
   createLocalStore,
   defaultAppSettings,
@@ -19,16 +19,25 @@ import {
   saveDesktopSettings,
   saveFocusSettings,
   type AppSettings,
+  type AttentionBudgetDay,
+  type BlockingStatusInfo,
+  type BudgetHeadsUpCandidate,
   type CollectionName,
   type DesktopCommand,
   type DesktopSnapshot,
   type DesktopTheme,
+  type ExtensionGenerateResult,
   type FocusSettings,
+  type HostsApplyResult,
+  type HostsRemoveResult,
+  type InstalledAppInfo,
   type LocalStore,
   type NavigatePayload,
   type Notice,
   type ReminderSettings,
   type ReminderWindowData,
+  type RunningAppInfo,
+  type ShieldCommand,
   type ShortcutAction,
   type ShortcutMap,
   type SpotlightDayBlock,
@@ -36,17 +45,30 @@ import {
   type SpotlightMode,
   type StorageAdapter,
   type TrayMenuState,
+  type WebsiteBlockerStatus,
 } from '@superfocus/core';
 import { IPC } from '../shared/ipc';
 import type { DesktopAppInfo, ReminderCommand, TrayState } from '../shared/bridge';
+import { BlockingController } from './blockingController';
+import { BudgetTracker } from './budgetTracker';
 import { FocusEngine } from './focusEngine';
+import { NativeHelperRunner } from './helper';
 import { ReminderScheduler } from './reminderScheduler';
 import { ReminderWindowController } from './reminderWindow';
 import { registerDesktopShortcuts, unregisterDesktopShortcuts } from './shortcuts';
+import { ShieldWindowController } from './shieldWindow';
 import { SpotlightController } from './spotlight';
 import { TrayController } from './tray';
+import { WebsiteBlocker } from './websiteBlocker';
 import { WidgetController } from './widget';
 import { broadcast, getMainWindow, showMainWindow } from './windows';
+
+function envPositiveInt(name: string): number | undefined {
+  const raw = process.env[name];
+  if (!raw) return undefined;
+  const value = Number.parseInt(raw, 10);
+  return Number.isFinite(value) && value > 0 ? value : undefined;
+}
 
 const SETTINGS_COMMANDS = new Set<DesktopCommand['type']>([
   'setPomodoro',
@@ -67,6 +89,13 @@ export class DesktopRuntime {
   readonly #tray: TrayController;
   readonly #engine: FocusEngine;
   readonly #scheduler: ReminderScheduler;
+  readonly #helper = new NativeHelperRunner();
+  readonly #shieldWindow = new ShieldWindowController();
+  readonly #budget: BudgetTracker;
+  readonly #blocking: BlockingController;
+  readonly #websiteBlocker: WebsiteBlocker;
+  #powerListeners: Array<() => void> = [];
+  #prevSessionId: DesktopSnapshot['sessionId'] = null;
   #focusSettings: FocusSettings = defaultFocusSettings;
   #reminderSettings: ReminderSettings = defaultReminderSettings;
   #appSettings: AppSettings = defaultAppSettings;
@@ -82,6 +111,7 @@ export class DesktopRuntime {
   #userHidden = false;
   #prevStatus: DesktopSnapshot['status'] = 'idle';
   #prevHadSummary = false;
+  #extensionTimer: ReturnType<typeof setTimeout> | null = null;
   #firstSnapshot = true;
 
   constructor(storage: StorageAdapter) {
@@ -128,6 +158,40 @@ export class DesktopRuntime {
       },
       onOpenMain: () => showMainWindow(),
     });
+    this.#budget = new BudgetTracker({
+      store: this.#store,
+      idleSeconds: () => powerMonitor.getSystemIdleTime(),
+      tickMs: envPositiveInt('SUPERFOCUS_BUDGET_TICK_MS'),
+      idleThresholdSeconds: envPositiveInt('SUPERFOCUS_BUDGET_IDLE_SECONDS'),
+      onStoreChanged: (collections) => this.#broadcastStoreChanged(collections),
+      onHeadsUp: (candidate) => void this.#handleBudgetHeadsUp(candidate),
+      onReached: (status, appName) => void this.#blocking.showBudgetReached(status, appName),
+    });
+    this.#blocking = new BlockingController({
+      store: this.#store,
+      helper: this.#helper,
+      shield: this.#shieldWindow,
+      budget: this.#budget,
+      platform: process.platform,
+      theme: () => this.#theme(),
+      onStoreChanged: (collections) => this.#broadcastStoreChanged(collections),
+      pauseFocusSession: async () => {
+        try {
+          await this.handleCommand({ type: 'pause' });
+        } catch {
+          // No active session to pause.
+        }
+      },
+      onBlockingChanged: () => this.#tray.update(),
+      tickMs: envPositiveInt('SUPERFOCUS_BLOCKING_TICK_MS'),
+    });
+    this.#websiteBlocker = new WebsiteBlocker({
+      store: this.#store,
+      userDataDir: app.getPath('userData'),
+      platform: process.platform,
+      env: process.env,
+      onStoreChanged: (collections) => this.#broadcastStoreChanged(collections),
+    });
   }
 
   get store(): LocalStore {
@@ -154,7 +218,14 @@ export class DesktopRuntime {
     await this.#engine.start();
     await this.#primeNotifications();
     await this.#pushSpotlightData();
+    const websiteStart = this.#websiteBlocker.start().catch((error: unknown) => {
+      console.error('[website-blocker] start failed', error);
+    });
+    this.#budget.start();
+    await this.#blocking.start();
+    this.#wirePowerMonitor();
     this.#startLoopScheduler();
+    await websiteStart;
     nativeTheme.on('updated', () => {
       void this.#engine.refresh();
     });
@@ -172,6 +243,48 @@ export class DesktopRuntime {
     this.#widget.destroy();
     this.#spotlight.destroy();
     this.#reminderWindow.destroy();
+    if (this.#extensionTimer) clearTimeout(this.#extensionTimer);
+    this.#extensionTimer = null;
+    this.#blocking.destroy();
+    this.#budget.stop();
+    void this.#websiteBlocker.stop();
+    this.#shieldWindow.destroy();
+    for (const remove of this.#powerListeners) remove();
+    this.#powerListeners = [];
+  }
+
+  #wirePowerMonitor(): void {
+    const onLock = (): void => this.#budget.setLocked(true);
+    const onUnlock = (): void => this.#budget.setLocked(false);
+    const onSuspend = (): void => this.#budget.setSuspended(true);
+    const onResume = (): void => {
+      this.#budget.setSuspended(false);
+      void this.#blocking.refresh();
+    };
+    powerMonitor.on('lock-screen', onLock);
+    powerMonitor.on('unlock-screen', onUnlock);
+    powerMonitor.on('suspend', onSuspend);
+    powerMonitor.on('resume', onResume);
+    this.#powerListeners = [
+      () => powerMonitor.off('lock-screen', onLock),
+      () => powerMonitor.off('unlock-screen', onUnlock),
+      () => powerMonitor.off('suspend', onSuspend),
+      () => powerMonitor.off('resume', onResume),
+    ];
+  }
+
+  async #handleBudgetHeadsUp(candidate: BudgetHeadsUpCandidate): Promise<void> {
+    const notice: Notice = {
+      id: newNoticeId(),
+      type: 'system',
+      title: candidate.title,
+      body: candidate.message,
+      route: '/focus',
+      createdAt: new Date().toISOString(),
+      readAt: null,
+    };
+    await this.#store.notices.save(notice);
+    this.#broadcastStoreChanged(['notices']);
   }
 
   #registerShortcuts(): void {
@@ -315,9 +428,13 @@ export class DesktopRuntime {
     } else if (!wasRunning && running) {
       this.#userHidden = false;
     }
+    const sessionChanged = snapshot.sessionId !== this.#prevSessionId;
+    const statusChanged = snapshot.status !== this.#prevStatus;
     this.#prevStatus = snapshot.status;
+    this.#prevSessionId = snapshot.sessionId;
     this.#prevHadSummary = snapshot.summary !== null;
     broadcast(IPC.snapshot, snapshot);
+    if (sessionChanged || statusChanged || wasRunning !== running) this.#blocking.onSnapshot();
 
     let visibilityChanged = false;
     if (running) {
@@ -443,8 +560,27 @@ export class DesktopRuntime {
     return this.#scheduler.notifyBudgetUsage(input);
   }
 
+  #scheduleExtensionRefresh(): void {
+    if (this.#extensionTimer) clearTimeout(this.#extensionTimer);
+    this.#extensionTimer = setTimeout(() => {
+      this.#extensionTimer = null;
+      void this.#websiteBlocker.generateExtension().catch((error: unknown) => {
+        console.error('[website-blocker] extension refresh failed', error);
+      });
+    }, 500);
+  }
+
   async onStorageChanged(collection: CollectionName): Promise<void> {
     this.#broadcastStoreChanged([collection]);
+    this.#blocking.onStorageChanged(collection);
+    if (
+      collection === 'blockingPresets' ||
+      collection === 'attentionBudgetSettings' ||
+      collection === 'toolkitSettings'
+    ) {
+      this.#scheduleExtensionRefresh();
+    }
+    if (collection === 'toolkitSettings') void this.#budget.tick();
     if (collection === 'goals' || collection === 'blocks' || collection === 'tasks') {
       await this.#pushSpotlightData();
     }
@@ -608,5 +744,55 @@ export class DesktopRuntime {
 
   reminderData(data: ReminderWindowData): void {
     this.#reminderWindow.pushData(data);
+  }
+
+  shieldReady(): void {
+    this.#shieldWindow.ready();
+  }
+
+  shieldResize(height: number): void {
+    this.#shieldWindow.resize(height);
+  }
+
+  async handleShieldCommand(command: ShieldCommand): Promise<void> {
+    await this.#blocking.handleShieldCommand(command);
+  }
+
+  listInstalledApps(): Promise<InstalledAppInfo[]> {
+    return this.#blocking.listInstalledApps();
+  }
+
+  listRunningApps(): Promise<RunningAppInfo[]> {
+    return this.#blocking.listRunningApps();
+  }
+
+  getBlockingStatus(): BlockingStatusInfo {
+    return this.#blocking.getStatus();
+  }
+
+  showShieldForActive(): Promise<boolean> {
+    return this.#blocking.showShieldForActive();
+  }
+
+  applyHosts(): Promise<HostsApplyResult> {
+    return this.#websiteBlocker.applyHosts();
+  }
+
+  removeHosts(): Promise<HostsRemoveResult> {
+    return this.#websiteBlocker.removeHosts();
+  }
+
+  generateExtension(): Promise<ExtensionGenerateResult> {
+    return this.#websiteBlocker.generateExtension();
+  }
+
+  getWebsiteStatus(): Promise<WebsiteBlockerStatus> {
+    return this.#websiteBlocker.status();
+  }
+
+  async forceUnlockBudget(): Promise<AttentionBudgetDay> {
+    const day = await this.#budget.forceUnlock(toDateKey(new Date()));
+    await this.#blocking.refresh();
+    return day;
   }
 }

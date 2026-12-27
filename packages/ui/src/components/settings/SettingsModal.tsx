@@ -4,12 +4,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen,
   Download,
+  Gauge,
   HelpCircle,
   Laptop,
   MessageSquare,
   Scale,
   Settings,
+  Shield,
   Sparkles,
+  Target,
   Upload,
   UserPlus,
   X,
@@ -43,9 +46,12 @@ import { exportTimestamp, readFileText, saveExportFile } from '../../lib/exportF
 import { formatDateRange } from '../../lib/format';
 import { useUiStore, type SettingsTab } from '../../state/uiStore';
 import { Modal } from '../ui/Modal';
+import { BlockingSettingsTab } from './BlockingSettingsTab';
+import { BudgetSettingsTab } from './BudgetSettingsTab';
 import { CoachSettingsTab } from './CoachSettingsTab';
 import { DesktopSettingsTab } from './DesktopSettingsTab';
 import { ImportTasksTab } from './ImportTasksTab';
+import { TopThingSettingsTab } from './TopThingSettingsTab';
 
 const TIMEZONES = [
   'America/Los_Angeles',
@@ -234,6 +240,13 @@ function GeneralTab() {
   };
 
   const doStartFresh = async () => {
+    if (bridge?.blocking) {
+      try {
+        await bridge.blocking.removeHosts();
+      } catch {
+        // The hosts file may not be editable; Start fresh still clears local data.
+      }
+    }
     await startFresh(store);
     await queryClient.invalidateQueries();
     setConfirmFresh(false);
@@ -907,6 +920,9 @@ function LegalTab() {
 const TAB_ITEMS: readonly { id: SettingsTab; label: string; icon: typeof Settings; desktopOnly?: boolean }[] = [
   { id: 'general', label: 'General', icon: Settings },
   { id: 'coach', label: 'Coach', icon: Sparkles },
+  { id: 'blocking', label: 'Distraction Blocking', icon: Shield },
+  { id: 'budget', label: 'Attention Budget', icon: Gauge },
+  { id: 'top-thing', label: 'Top Thing', icon: Target },
   { id: 'import-tasks', label: 'Import tasks', icon: Upload },
   { id: 'desktop', label: 'Desktop app', icon: Laptop, desktopOnly: true },
   { id: 'download-apps', label: 'Download apps', icon: Download },
@@ -1014,6 +1030,9 @@ export function SettingsModal() {
           <div className="pr-8">
             {activeTab === 'general' ? <GeneralTab /> : null}
             {activeTab === 'coach' ? <CoachSettingsTab /> : null}
+            {activeTab === 'blocking' ? <BlockingSettingsTab /> : null}
+            {activeTab === 'budget' ? <BudgetSettingsTab /> : null}
+            {activeTab === 'top-thing' ? <TopThingSettingsTab /> : null}
             {activeTab === 'import-tasks' ? <ImportTasksTab /> : null}
             {activeTab === 'desktop' ? <DesktopSettingsTab /> : null}
             {activeTab === 'download-apps' ? <DownloadAppsTab /> : null}

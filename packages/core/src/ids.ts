@@ -48,6 +48,15 @@ export type LoopRunId = z.infer<typeof loopRunIdSchema>;
 export const syncSessionIdSchema = z.uuid().brand<'SyncSessionId'>();
 export type SyncSessionId = z.infer<typeof syncSessionIdSchema>;
 
+export const blockingPresetIdSchema = z.uuid().brand<'BlockingPresetId'>();
+export type BlockingPresetId = z.infer<typeof blockingPresetIdSchema>;
+
+export const blockingUnlockIdSchema = z.uuid().brand<'BlockingUnlockId'>();
+export type BlockingUnlockId = z.infer<typeof blockingUnlockIdSchema>;
+
+export const attentionBudgetLimitIdSchema = z.uuid().brand<'AttentionBudgetLimitId'>();
+export type AttentionBudgetLimitId = z.infer<typeof attentionBudgetLimitIdSchema>;
+
 export function newSeasonId(): SeasonId {
   return seasonIdSchema.parse(crypto.randomUUID());
 }
@@ -110,4 +119,16 @@ export function newLoopRunId(): LoopRunId {
 
 export function newSyncSessionId(): SyncSessionId {
   return syncSessionIdSchema.parse(crypto.randomUUID());
+}
+
+export function newBlockingPresetId(): BlockingPresetId {
+  return blockingPresetIdSchema.parse(crypto.randomUUID());
+}
+
+export function newBlockingUnlockId(): BlockingUnlockId {
+  return blockingUnlockIdSchema.parse(crypto.randomUUID());
+}
+
+export function newAttentionBudgetLimitId(): AttentionBudgetLimitId {
+  return attentionBudgetLimitIdSchema.parse(crypto.randomUUID());
 }

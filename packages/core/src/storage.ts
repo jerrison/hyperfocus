@@ -23,6 +23,13 @@ export const collectionNames = [
   'loopRuns',
   'toolkitSettings',
   'appSettings',
+  'blockingPresets',
+  'blockingSettings',
+  'blockingUnlocks',
+  'attentionBudgetSettings',
+  'attentionBudgetDays',
+  'topThingSettings',
+  'topThingDays',
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];
