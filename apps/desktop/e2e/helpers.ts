@@ -97,6 +97,7 @@ export async function launchApp(
   await page.waitForFunction(() => !document.body.innerText.includes('Loading…'));
   if (options.skipOnboarding !== false) {
     const welcome = page.getByRole('dialog', { name: 'Welcome to Superfocus' });
+    await welcome.waitFor({ state: 'visible', timeout: 2000 }).catch(() => undefined);
     if (await welcome.isVisible().catch(() => false)) {
       await welcome.getByRole('button', { name: 'Continue with sample data', exact: true }).click();
       await welcome.getByRole('button', { name: 'Continue', exact: true }).click();

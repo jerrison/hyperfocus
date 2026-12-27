@@ -23,6 +23,10 @@ win:
   extraResources:
     - from: resources/sffocuswatch.exe
       to: sffocuswatch.exe
+    - from: resources/tray-win.ico
+      to: tray-win.ico
+    - from: resources/icon.ico
+      to: icon.ico
   target:
     - nsis
 nsis:

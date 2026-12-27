@@ -9,6 +9,7 @@ const APP_TITLE = 'Superfocus';
 function mainWindowIcon(): string | undefined {
   if (process.platform !== 'win32') return undefined;
   const candidates = [
+    join(process.resourcesPath, 'icon.ico'),
     join(app.getAppPath(), 'resources', 'icon.ico'),
     join(__dirname, '../../resources/icon.ico'),
   ];

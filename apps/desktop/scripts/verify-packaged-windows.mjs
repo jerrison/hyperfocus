@@ -16,6 +16,8 @@ const outDir = process.env['SUPERFOCUS_VERIFY_DIR'] ?? join(desktopDir, 'test-re
 const exePath = process.env['SUPERFOCUS_PACKAGED_EXE'] ?? join(desktopDir, 'release', 'win-unpacked', 'Superfocus Clone.exe');
 const resourcesDir = join(dirname(exePath), 'resources');
 const helperPath = join(resourcesDir, 'sffocuswatch.exe');
+const trayIconPath = join(resourcesDir, 'tray-win.ico');
+const windowIconPath = join(resourcesDir, 'icon.ico');
 
 if (process.platform !== 'win32') {
   console.log('[verify-packaged] skipping: only runs on Windows');
@@ -54,6 +56,7 @@ try {
   await page.waitForSelector('[aria-label="Calendar"]');
   await page.waitForFunction(() => !document.body.innerText.includes('Loading…'));
   const welcome = page.getByRole('dialog', { name: 'Welcome to Superfocus' });
+  await welcome.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
   if (await welcome.isVisible().catch(() => false)) {
     await welcome.getByRole('button', { name: 'Continue with sample data', exact: true }).click();
     await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -99,6 +102,10 @@ try {
     exePath,
     helperPath,
     helperInResources: existsSync(helperPath),
+    trayIconPath,
+    trayIconInResources: existsSync(trayIconPath),
+    windowIconPath,
+    windowIconInResources: existsSync(windowIconPath),
     helperVersion,
     helperDryRun,
     appFacts,
@@ -128,6 +135,8 @@ if (!report.appFacts.isPackaged) failures.push('app.isPackaged is false');
 if (report.appFacts.platform !== 'win32') failures.push(`platform is ${report.appFacts.platform}`);
 if (report.appFacts.applicationMenu !== null) failures.push('application menu is present on Windows');
 if (!report.helperInResources) failures.push('sffocuswatch.exe is missing from resources');
+if (!report.trayIconInResources) failures.push('tray-win.ico is missing from resources');
+if (!report.windowIconInResources) failures.push('icon.ico is missing from resources');
 if (!report.helperVersion.startsWith('sffocuswatch ')) failures.push(`unexpected helper version ${report.helperVersion}`);
 if (!report.blockingStatus.helperAvailable) failures.push('blocking helper is not available');
 if (!String(report.blockingStatus.helperPath ?? '').toLowerCase().endsWith('sffocuswatch.exe')) {

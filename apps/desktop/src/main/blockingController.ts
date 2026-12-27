@@ -499,7 +499,7 @@ export class BlockingController {
 
   async listInstalledApps(): Promise<InstalledAppInfo[]> {
     if (this.#installedApps) return this.#installedApps;
-    const apps = await this.#deps.helper.runJson<InstalledAppInfo[]>(['installed-apps']);
+    const apps = await this.#deps.helper.runJson<InstalledAppInfo[]>(['installed-apps'], 30_000);
     if (Array.isArray(apps)) {
       this.#installedApps = apps.filter(
         (app) => app && typeof app.bundleId === 'string' && typeof app.name === 'string',
