@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addDays,
+  addMonths,
+  computeFocusScore,
+  createSampleData,
+  dateKeyOfTimestamp,
+  endOfWeek,
+  ensureSampleData,
+  expandBlocks,
+  fromDateKey,
+  monthGridKeys,
+  parseRecurrence,
+  startOfWeek,
+  timestampFor,
+  toDateKey,
+} from './index';
+import { MemoryStorageAdapter } from './storage';
+import { createLocalStore } from './store';
+
+const TODAY = '2026-12-26' as const;
+
+describe('date helpers', () => {
+  it('starts weeks on Monday', () => {
+    expect(startOfWeek(TODAY)).toBe('2026-12-21');
+    expect(endOfWeek(TODAY)).toBe('2026-12-27');
+    expect(startOfWeek('2026-12-21')).toBe('2026-12-21');
+    expect(startOfWeek('2026-12-27')).toBe('2026-12-21');
+  });
+
+  it('builds a month grid that covers whole weeks', () => {
+    const keys = monthGridKeys(TODAY);
+    expect(keys[0]).toBe('2026-11-30');
+    expect(keys[keys.length - 1]).toBe('2027-01-03');
+    expect(keys).toHaveLength(35);
+  });
+
+  it('adds days and months across boundaries', () => {
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+    expect(addDays('2026-12-01', -1)).toBe('2026-11-30');
+    expect(addMonths('2026-12-26', 1)).toBe('2027-01-26');
+    expect(addMonths('2026-01-31', 1)).toBe('2026-02-28');
+  });
+
+  it('round-trips timestamps and date keys', () => {
+    const timestamp = timestampFor(TODAY, 11 * 60 + 15);
+    expect(dateKeyOfTimestamp(timestamp)).toBe(TODAY);
+    expect(toDateKey(fromDateKey(TODAY))).toBe(TODAY);
+  });
+});
+
+describe('recurrence', () => {
+  it('parses shortcuts and RRULE-style rules', () => {
+    expect(parseRecurrence('daily')).toEqual({ frequency: 'daily', interval: 1, weekdays: null });
+    expect(parseRecurrence('weekdays')).toEqual({ frequency: 'weekly', interval: 1, weekdays: [1, 2, 3, 4, 5] });
+    expect(parseRecurrence('FREQ=WEEKLY;BYDAY=MO,WE,FR')).toEqual({
+      frequency: 'weekly',
+      interval: 1,
+      weekdays: [1, 3, 5],
+    });
+    expect(parseRecurrence('FREQ=DAILY;INTERVAL=2')).toEqual({ frequency: 'daily', interval: 2, weekdays: null });
+    expect(parseRecurrence('nonsense')).toBeNull();
+    expect(parseRecurrence(null)).toBeNull();
+  });
+
+  it('expands daily and weekday series across a range', () => {
+    const { blocks } = createSampleData(TODAY, new Date('2026-12-26T12:00:00.000Z'));
+    const lunch = blocks.find((block) => block.title === 'lunch');
+    const deepWork = blocks.find((block) => block.title === 'Deep work');
+    if (!lunch || !deepWork) throw new Error('expected sample blocks');
+
+    const lunches = expandBlocks([lunch], '2026-12-21', '2026-12-27');
+    expect(lunches).toHaveLength(7);
+    expect(lunches[0]?.startMinutes).toBe(11 * 60 + 15);
+    expect(lunches[0]?.endMinutes).toBe(12 * 60 + 30);
+    expect(lunches.every((occurrence) => occurrence.isRecurring)).toBe(true);
+
+    const deepWorkOccurrences = expandBlocks([deepWork], '2026-12-21', '2026-12-27');
+    expect(deepWorkOccurrences.map((occurrence) => occurrence.dateKey)).toEqual([
+      '2026-12-21',
+      '2026-12-22',
+      '2026-12-23',
+      '2026-12-24',
+      '2026-12-25',
+    ]);
+  });
+
+  it('skips exception dates', () => {
+    const { blocks } = createSampleData(TODAY, new Date('2026-12-26T12:00:00.000Z'));
+    const lunch = blocks.find((block) => block.title === 'lunch');
+    if (!lunch) throw new Error('expected lunch');
+    const occurrences = expandBlocks([{ ...lunch, recurrenceExceptions: ['2026-12-25'] }], '2026-12-21', '2026-12-27');
+    expect(occurrences.map((occurrence) => occurrence.dateKey)).not.toContain('2026-12-25');
+    expect(occurrences).toHaveLength(6);
+  });
+
+  it('returns non-recurring blocks only when they fall in range', () => {
+    const { blocks } = createSampleData(TODAY, new Date('2026-12-26T12:00:00.000Z'));
+    const dinner = blocks.find((block) => block.title === 'Dinner at Aziza (4 people)');
+    if (!dinner) throw new Error('expected dinner');
+    expect(expandBlocks([dinner], '2026-12-21', '2026-12-27')).toHaveLength(1);
+    expect(expandBlocks([dinner], '2026-12-28', '2027-01-03')).toHaveLength(0);
+  });
+});
+
+describe('focus score', () => {
+  it('matches the original formula for the sample day', () => {
+    const data = createSampleData(TODAY, new Date('2026-12-26T12:00:00.000Z'));
+    const score = computeFocusScore({ dateKey: TODAY, blocks: data.blocks, tasks: data.tasks });
+    expect(score.score).toBe(0);
+    expect(score.detail.completedBlocks).toBe(0);
+    expect(score.detail.totalBlocks).toBe(1);
+    expect(score.detail.totalMinutes).toBe(60);
+  });
+
+  it('reaches 100% when the planned task is completed', () => {
+    const data = createSampleData(TODAY, new Date('2026-12-26T12:00:00.000Z'));
+    const tasks = data.tasks.map((task) =>
+      task.plannedFor === TODAY ? { ...task, completedAt: '2026-12-26T18:00:00.000Z' } : task,
+    );
+    const score = computeFocusScore({ dateKey: TODAY, blocks: data.blocks, tasks });
+    expect(score.score).toBe(100);
+    expect(score.detail.completedBlocks).toBe(1);
+    expect(score.detail.totalBlocks).toBe(1);
+  });
+
+  it('counts task blocks by minutes and ignores protected, all-day and excluded blocks', () => {
+    const data = createSampleData(TODAY, new Date('2026-12-26T12:00:00.000Z'));
+    const monday = '2026-12-21';
+    const score = computeFocusScore({ dateKey: monday, blocks: data.blocks, tasks: data.tasks });
+    // Monday: Backtest block 90 min (not completed) + planned habit excluded + protected/lunch excluded.
+    expect(score.detail.totalMinutes).toBe(90);
+    expect(score.detail.totalBlocks).toBe(1);
+    expect(score.score).toBe(0);
+
+    const completed = data.blocks.map((block) =>
+      block.title === 'Backtest PMT strategy v2' ? { ...block, isCompleted: true } : block,
+    );
+    const completedScore = computeFocusScore({ dateKey: monday, blocks: completed, tasks: data.tasks });
+    expect(completedScore.score).toBe(100);
+  });
+
+  it('does not double count a planned task that already has a block', () => {
+    const data = createSampleData(TODAY, new Date('2026-12-26T12:00:00.000Z'));
+    const tuesday = '2026-12-22';
+    const score = computeFocusScore({ dateKey: tuesday, blocks: data.blocks, tasks: data.tasks });
+    // Tuesday: Draft block 60 min completed + fantasy block 60 min open; dinner/reservation excluded.
+    expect(score.detail.totalMinutes).toBe(120);
+    expect(score.detail.completedMinutes).toBe(60);
+    expect(score.score).toBe(50);
+    expect(score.detail.totalBlocks).toBe(2);
+  });
+});
+
+describe('sample data', () => {
+  it('seeds a season, four season goals, support areas, tasks, blocks and a focus session', () => {
+    const data = createSampleData(TODAY, new Date('2026-12-26T12:00:00.000Z'));
+    expect(data.season.name).toBe('Winter 2026');
+    expect(data.goals.filter((goal) => goal.kind === 'season')).toHaveLength(4);
+    expect(data.goals.filter((goal) => goal.kind === 'support')).toHaveLength(2);
+    expect(data.goals.filter((goal) => goal.kind === 'inbox')).toHaveLength(1);
+    expect(data.tasks.length).toBeGreaterThanOrEqual(8);
+    expect(data.blocks.some((block) => block.type === 'protected')).toBe(true);
+    expect(data.blocks.some((block) => block.type === 'task')).toBe(true);
+    expect(data.blocks.some((block) => block.type === 'event')).toBe(true);
+    expect(data.blocks.some((block) => block.isAllDay)).toBe(true);
+    expect(data.focusSessions).toHaveLength(1);
+    expect(data.focusSessions[0]?.status).toBe('ended');
+  });
+
+  it('seeds once and leaves existing data alone', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    expect(await ensureSampleData(store, TODAY)).toBe(true);
+    expect(await ensureSampleData(store, TODAY)).toBe(false);
+    expect(await store.goals.list()).toHaveLength(7);
+    expect(await store.blocks.list()).toHaveLength(11);
+    expect(await store.seasons.list()).toHaveLength(1);
+  });
+});

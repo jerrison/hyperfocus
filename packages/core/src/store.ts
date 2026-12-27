@@ -1,6 +1,7 @@
 import { createCollection } from './collection';
 import {
   blockSchema,
+  calendarSettingsSchema,
   focusSessionSchema,
   goalSchema,
   journalEntrySchema,
@@ -19,6 +20,7 @@ export function createLocalStore(adapter: StorageAdapter) {
     blocks: createCollection({ adapter, name: 'blocks', schema: blockSchema }),
     focusSessions: createCollection({ adapter, name: 'focusSessions', schema: focusSessionSchema }),
     journalEntries: createCollection({ adapter, name: 'journalEntries', schema: journalEntrySchema }),
+    settings: createCollection({ adapter, name: 'settings', schema: calendarSettingsSchema }),
   };
 }
 
