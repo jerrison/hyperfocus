@@ -7,6 +7,7 @@ Greptile reviews every pull request and every push to one. This page adds to ste
 - The review gets ten minutes from the push. It has ended when the check run "Greptile Review" on the tip is `completed`.
 - Its findings are the line comments by `greptile-apps[bot]`. Read them when the review has ended, and once more a few seconds later: parts of a review have arrived after its check ended.
 - The check's `success`, the "Security Review" summary and an approving review say nothing about findings. Its own check runs, "Greptile Review" and "Greptile Security", are not among the checks that must pass.
+- Every finding is addressed before merging: each one fixed test-first, or replied to in its thread with the reason it stands; every thread resolved and the review of the tip ended; never merge with an open Greptile thread.
 
 ## Answer so that it learns
 
@@ -19,6 +20,7 @@ Only those two reactions and the replies teach it.
 
 ## When to stop
 
+- **Stopping early never skips a finding.** Every finding is still addressed before merging: each one fixed test-first, or replied to in its thread with the reason it stands; every thread resolved; never merge with an open Greptile thread.
 - **Three reviews.** After the third review of one pull request, settle what it left and merge without waiting for a fourth.
 - **It fails open.** With no review in ten minutes, or one that was skipped or failed, merge, and say so on the pull request and to the user. A `gh` call that fails says nothing about the review: ask again.
 - **After a merge that did not wait** for the tip's review, read its comments once more when its check on the tip is `completed`: a review runs to its end after the merge. Stop looking ten minutes after the merge, and name a tip that was never reviewed among what is not proven yet. A finding that is right is new work, on a branch of its own.
