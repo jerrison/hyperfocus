@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronUp, Flag01Icon, Target01Icon } from '@hugeicons/core-free-icons';
-import type { BlockId, DateKey, GoalId, Milestone, Task } from '@superfocus/core';
+import { BookOpen, ChevronDown, ChevronUp, Flag01Icon, Target01Icon } from '@hugeicons/core-free-icons';
+import type { BlockId, DateKey, GoalId, JournalEntry, Milestone, Task } from '@superfocus/core';
 import { ALL_DAY_ROW_HEIGHT, TIME_COLUMN_WIDTH } from '../../lib/calendar';
 import { cn } from '../../lib/cn';
 import type { GoalColors } from '../../lib/goalColors';
@@ -16,6 +16,7 @@ export interface AllDayRowProps {
   onSelectBlock: (blockId: BlockId, occurrenceDate: DateKey) => void;
   onToggleTaskComplete: (task: Task) => void;
   onToggleMilestoneComplete: (milestone: Milestone) => void;
+  onSelectJournal?: (entry: JournalEntry) => void;
 }
 
 export function AllDayRow({
@@ -27,6 +28,7 @@ export function AllDayRow({
   onSelectBlock,
   onToggleTaskComplete,
   onToggleMilestoneComplete,
+  onSelectJournal,
 }: AllDayRowProps) {
   const collapsed = useUiStore((state) => state.allDayCollapsed);
   const toggleAllDay = useUiStore((state) => state.toggleAllDay);
@@ -97,6 +99,21 @@ export function AllDayRow({
                     >
                       <Icon icon={Target01Icon} size={11} />
                       <span className="truncate">{milestone.title}</span>
+                    </button>
+                  );
+                }
+                if (item.kind === 'journal' && item.journal) {
+                  const entry = item.journal;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={`${item.title} — journal entry`}
+                      onClick={() => onSelectJournal?.(entry)}
+                      className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border border-border bg-surface-1 px-1.5 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+                    >
+                      <Icon icon={BookOpen} size={11} />
+                      <span className="truncate">{item.title}</span>
                     </button>
                   );
                 }

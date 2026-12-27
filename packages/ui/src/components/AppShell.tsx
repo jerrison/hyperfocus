@@ -1,13 +1,18 @@
 import { useCallback, useEffect } from 'react';
-import { Outlet, useNavigate } from '@tanstack/react-router';
+import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { dateKeyOfTimestamp, toDateKey, type BlockId, type NavigatePayload } from '@superfocus/core';
 import { useLocalStore } from '../data/LocalStoreContext';
+import { useAppSettings } from '../data/queries';
 import { useAppEnvironment } from '../environment';
 import { useFocus } from '../focus/FocusContext';
 import { useUiStore } from '../state/uiStore';
 import { FocusBar } from './focus/FocusBar';
 import { FocusSummaryDialog } from './focus/FocusSummaryDialog';
+import { OnboardingFlow } from './onboarding/OnboardingFlow';
+import { Walkthrough } from './onboarding/Walkthrough';
+import { SettingsModal } from './settings/SettingsModal';
 import { NavRail } from './shell/NavRail';
+import { ShortcutsHelp } from './shell/ShortcutsHelp';
 import { Toaster } from './shell/Toaster';
 import { TopBar } from './shell/TopBar';
 import { Modal } from './ui/Modal';
@@ -15,11 +20,25 @@ import { SpotlightWindow } from './windows/SpotlightWindow';
 
 export function AppShell() {
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const store = useLocalStore();
   const { bridge } = useAppEnvironment();
   const { openSpotlight, command, localSpotlight, closeLocalSpotlight } = useFocus();
+  const appSettings = useAppSettings().data;
+  const onboardingPending = appSettings?.onboarding.completedAt === null;
   const selectBlock = useUiStore((state) => state.selectBlock);
   const setCoachHandoff = useUiStore((state) => state.setCoachHandoff);
+  const setView = useUiStore((state) => state.setView);
+  const setCurrentDate = useUiStore((state) => state.setCurrentDate);
+  const toggleRightPanel = useUiStore((state) => state.toggleRightPanel);
+  const openSettings = useUiStore((state) => state.openSettings);
+  const toggleShortcutsHelp = useUiStore((state) => state.toggleShortcutsHelp);
+  const requestJournalIntent = useUiStore((state) => state.requestJournalIntent);
+  const requestCoachFocus = useUiStore((state) => state.requestCoachFocus);
+  const settingsOpen = useUiStore((state) => state.settingsOpen);
+  const walkthroughActive = useUiStore((state) => state.walkthroughActive);
+  const shortcutsHelpOpen = useUiStore((state) => state.shortcutsHelpOpen);
+  const setJournalHighlightId = useUiStore((state) => state.setJournalHighlightId);
 
   const applyNavigation = useCallback(
     async (payload: NavigatePayload) => {
@@ -39,6 +58,10 @@ export function AppShell() {
   );
 
   useEffect(() => {
+    if (pathname !== '/journal') setJournalHighlightId(null);
+  }, [pathname, setJournalHighlightId]);
+
+  useEffect(() => {
     const unsubscribe = bridge?.onNavigate?.((payload) => void applyNavigation(payload));
     void Promise.resolve(bridge?.rendererReady?.())
       .then(() => bridge?.takePendingNavigation?.())
@@ -50,25 +73,95 @@ export function AppShell() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const typing =
+        !!target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && !event.altKey) {
+        const key = event.key.toLowerCase();
+        if (event.shiftKey) {
+          if (key === 'a') {
+            event.preventDefault();
+            void openSpotlight('task');
+          } else if (key === 'j') {
+            event.preventDefault();
+            void openSpotlight('journal');
+          } else if (key === 'c') {
+            event.preventDefault();
+            void openSpotlight('coach');
+          } else if (key === 'f') {
+            event.preventDefault();
+            void command({ type: 'toggleWidget' });
+          } else if (key === 'd') {
+            event.preventDefault();
+            void navigate({ to: '/journal' });
+            requestJournalIntent('braindump');
+          }
+          return;
+        }
+        if (key === 'j') {
+          event.preventDefault();
+          void navigate({ to: '/journal' });
+        } else if (key === ',') {
+          event.preventDefault();
+          openSettings();
+        } else if (key === 'b') {
+          event.preventDefault();
+          toggleRightPanel();
+        }
+        return;
+      }
+      if (mod || event.altKey || typing) return;
+      if (settingsOpen || walkthroughActive || shortcutsHelpOpen || onboardingPending) return;
+      if (event.key === '?') {
+        if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+        event.preventDefault();
+        toggleShortcutsHelp();
+        return;
+      }
       const key = event.key.toLowerCase();
-      if (key === 'a') {
+      if (key === 'j') {
         event.preventDefault();
-        void openSpotlight('task');
-      } else if (key === 'j') {
+        void navigate({ to: '/journal' });
+        requestJournalIntent('compose');
+      } else if (key === '/') {
         event.preventDefault();
-        void openSpotlight('journal');
+        void navigate({ to: '/coach' });
+        requestCoachFocus();
       } else if (key === 'c') {
         event.preventDefault();
-        void openSpotlight('coach');
-      } else if (key === 'f') {
-        event.preventDefault();
-        void command({ type: 'toggleWidget' });
+        void navigate({ to: '/season' });
+      } else if (pathname !== '/' && (key === 'd' || key === 'w' || key === 'm')) {
+        setView(key === 'd' ? 'day' : key === 'w' ? 'week' : 'month');
+        void navigate({ to: '/' });
+      } else if (pathname !== '/' && key === 't') {
+        setCurrentDate(toDateKey(new Date()));
+        void navigate({ to: '/' });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [command, openSpotlight]);
+  }, [
+    command,
+    openSpotlight,
+    navigate,
+    openSettings,
+    toggleRightPanel,
+    toggleShortcutsHelp,
+    requestJournalIntent,
+    requestCoachFocus,
+    setView,
+    setCurrentDate,
+    pathname,
+    settingsOpen,
+    walkthroughActive,
+    shortcutsHelpOpen,
+    onboardingPending,
+  ]);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background font-sans text-foreground antialiased">
@@ -82,6 +175,10 @@ export function AppShell() {
       </div>
       <FocusSummaryDialog />
       <Toaster />
+      <SettingsModal />
+      <ShortcutsHelp />
+      <Walkthrough />
+      {onboardingPending ? <OnboardingFlow /> : null}
       {localSpotlight ? (
         <Modal open onClose={closeLocalSpotlight} label="Spotlight" className="max-w-2xl p-0">
           <SpotlightWindow

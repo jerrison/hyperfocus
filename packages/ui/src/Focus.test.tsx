@@ -16,9 +16,11 @@ import { App } from './App';
 import type { DesktopBridge } from './lib/windows';
 import { createAppRouter } from './router';
 import { useUiStore } from './state/uiStore';
+import { seedCompletedOnboarding } from './test/helpers';
 
 function renderApp(options: { storage?: MemoryStorageAdapter; path?: string; bridge?: DesktopBridge } = {}) {
   const storage = options.storage ?? new MemoryStorageAdapter();
+  seedCompletedOnboarding(storage);
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [options.path ?? '/'] }) });
   render(<App router={router} storage={storage} environment={{ platform: 'darwin', bridge: options.bridge }} />);
   return { storage, router };

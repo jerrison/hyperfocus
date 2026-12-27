@@ -18,8 +18,10 @@ import { App } from './App';
 import { formatDeadline } from './lib/format';
 import { createAppRouter } from './router';
 import { useUiStore } from './state/uiStore';
+import { seedCompletedOnboarding } from './test/helpers';
 
 function renderTasks(storage = new MemoryStorageAdapter()) {
+  seedCompletedOnboarding(storage);
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: ['/tasks'] }) });
   render(<App router={router} storage={storage} environment={{ platform: 'darwin' }} />);
   return { storage, router };

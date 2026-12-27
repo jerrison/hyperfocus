@@ -1,18 +1,28 @@
-import type { DateKey } from '@superfocus/core';
+import type { DateKey, WeekStart } from '@superfocus/core';
 import { isSameMonth } from '@superfocus/core';
 import { cn } from '../../lib/cn';
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+const WEEKDAYS_MONDAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+const WEEKDAYS_SUNDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 export interface MonthGridProps {
   dates: DateKey[];
   currentDate: DateKey;
   todayKey: DateKey;
   countsByDate: Map<DateKey, number>;
+  weekStartsOn?: WeekStart;
   onSelectDate: (dateKey: DateKey) => void;
 }
 
-export function MonthGrid({ dates, currentDate, todayKey, countsByDate, onSelectDate }: MonthGridProps) {
+export function MonthGrid({
+  dates,
+  currentDate,
+  todayKey,
+  countsByDate,
+  weekStartsOn = 'monday',
+  onSelectDate,
+}: MonthGridProps) {
+  const weekdays = weekStartsOn === 'sunday' ? WEEKDAYS_SUNDAY : WEEKDAYS_MONDAY;
   const weeks: DateKey[][] = [];
   for (let index = 0; index < dates.length; index += 7) {
     weeks.push(dates.slice(index, index + 7));
@@ -21,7 +31,7 @@ export function MonthGrid({ dates, currentDate, todayKey, countsByDate, onSelect
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid shrink-0 grid-cols-7 border-b border-border" style={{ height: 38 }}>
-        {WEEKDAYS.map((day) => (
+        {weekdays.map((day) => (
           <div
             key={day}
             className="flex items-center justify-center border-r border-border-subtle text-body text-muted-foreground last:border-r-0"

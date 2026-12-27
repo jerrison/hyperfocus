@@ -1,11 +1,14 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { toDateKey, type BlockId, type DateKey, type GoalId, type TaskId } from '@superfocus/core';
+import { toDateKey, type BlockId, type CoachThreadId, type DateKey, type GoalId, type JournalEntryId, type TaskId } from '@superfocus/core';
 
 export type Theme = 'light' | 'dark';
 export type CalendarView = 'day' | 'week' | 'month';
 export type SeasonFlow = 'plan' | 'wrap' | 'restart';
+export type SettingsTab = 'general' | 'coach' | 'import-tasks' | 'desktop' | 'download-apps' | 'refer' | 'legal';
+export type JournalIntentKind = 'compose' | 'braindump';
+export type ToolkitSection = 'integrations' | 'extensions' | 'loops';
 
 export const DEFAULT_RAIL_WIDTH = 224;
 export const MIN_RAIL_WIDTH = 180;
@@ -47,6 +50,33 @@ interface UiState {
   closeSeasonFlow: () => void;
   coachHandoff: string | null;
   setCoachHandoff: (prompt: string | null) => void;
+  showCompletedGoals: boolean;
+  toggleShowCompletedGoals: () => void;
+  settingsOpen: boolean;
+  settingsTab: SettingsTab;
+  openSettings: (tab?: SettingsTab) => void;
+  closeSettings: () => void;
+  setSettingsTab: (tab: SettingsTab) => void;
+  walkthroughActive: boolean;
+  walkthroughStep: number;
+  startWalkthrough: () => void;
+  stopWalkthrough: () => void;
+  setWalkthroughStep: (step: number) => void;
+  shortcutsHelpOpen: boolean;
+  toggleShortcutsHelp: () => void;
+  closeShortcutsHelp: () => void;
+  journalIntent: { kind: JournalIntentKind; nonce: number } | null;
+  requestJournalIntent: (kind: JournalIntentKind) => void;
+  clearJournalIntent: () => void;
+  journalHighlightId: JournalEntryId | null;
+  setJournalHighlightId: (id: JournalEntryId | null) => void;
+  coachFocusNonce: number;
+  requestCoachFocus: () => void;
+  selectedCoachThreadId: CoachThreadId | null;
+  setSelectedCoachThreadId: (id: CoachThreadId | null) => void;
+  toolkitSection: ToolkitSection | null;
+  requestToolkitSection: (section: ToolkitSection) => void;
+  clearToolkitSection: () => void;
 }
 
 export const useUiStore = create<UiState>()(
@@ -89,6 +119,33 @@ export const useUiStore = create<UiState>()(
       closeSeasonFlow: () => set({ seasonFlow: null }),
       coachHandoff: null,
       setCoachHandoff: (coachHandoff) => set({ coachHandoff }),
+      showCompletedGoals: false,
+      toggleShowCompletedGoals: () => set((state) => ({ showCompletedGoals: !state.showCompletedGoals })),
+      settingsOpen: false,
+      settingsTab: 'general',
+      openSettings: (tab) => set({ settingsOpen: true, settingsTab: tab ?? 'general' }),
+      closeSettings: () => set({ settingsOpen: false }),
+      setSettingsTab: (settingsTab) => set({ settingsTab }),
+      walkthroughActive: false,
+      walkthroughStep: 0,
+      startWalkthrough: () => set({ walkthroughActive: true, walkthroughStep: 0 }),
+      stopWalkthrough: () => set({ walkthroughActive: false, walkthroughStep: 0 }),
+      setWalkthroughStep: (walkthroughStep) => set({ walkthroughStep }),
+      shortcutsHelpOpen: false,
+      toggleShortcutsHelp: () => set((state) => ({ shortcutsHelpOpen: !state.shortcutsHelpOpen })),
+      closeShortcutsHelp: () => set({ shortcutsHelpOpen: false }),
+      journalIntent: null,
+      requestJournalIntent: (kind) => set((state) => ({ journalIntent: { kind, nonce: (state.journalIntent?.nonce ?? 0) + 1 } })),
+      clearJournalIntent: () => set({ journalIntent: null }),
+      journalHighlightId: null,
+      setJournalHighlightId: (journalHighlightId) => set({ journalHighlightId }),
+      coachFocusNonce: 0,
+      requestCoachFocus: () => set((state) => ({ coachFocusNonce: state.coachFocusNonce + 1 })),
+      selectedCoachThreadId: null,
+      setSelectedCoachThreadId: (selectedCoachThreadId) => set({ selectedCoachThreadId }),
+      toolkitSection: null,
+      requestToolkitSection: (toolkitSection) => set({ toolkitSection }),
+      clearToolkitSection: () => set({ toolkitSection: null }),
     }),
     {
       name: 'superfocus-clone:ui',
@@ -98,6 +155,7 @@ export const useUiStore = create<UiState>()(
         railCollapsed: state.railCollapsed,
         railWidth: state.railWidth,
         rightPanelVisible: state.rightPanelVisible,
+        showCompletedGoals: state.showCompletedGoals,
       }),
     },
   ),

@@ -20,8 +20,10 @@ import {
 import { App } from './App';
 import { createAppRouter } from './router';
 import { useUiStore } from './state/uiStore';
+import { seedCompletedOnboarding } from './test/helpers';
 
 function renderSeason(storage = new MemoryStorageAdapter(), path = '/season') {
+  seedCompletedOnboarding(storage);
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [path] }) });
   render(<App router={router} storage={storage} environment={{ platform: 'darwin' }} />);
   return { storage, router };

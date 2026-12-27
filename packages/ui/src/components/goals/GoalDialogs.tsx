@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   Archive01Icon,
   ArrowDown01Icon,
+  CheckmarkCircle02Icon,
+  RefreshIcon,
   ArrowUp01Icon,
   Copy01Icon,
   Delete01Icon,
@@ -320,6 +322,8 @@ export interface GoalMenuProps {
   onMoveUp: () => void;
   onMoveDown: () => void;
   onArchive: () => void;
+  onComplete: () => void;
+  onReopen: () => void;
   onDelete: () => void;
 }
 
@@ -332,6 +336,8 @@ export function GoalMenu({
   onMoveUp,
   onMoveDown,
   onArchive,
+  onComplete,
+  onReopen,
   onDelete,
 }: GoalMenuProps) {
   if (goal.kind === 'inbox') return null;
@@ -358,6 +364,15 @@ export function GoalMenu({
         disabled={!canMoveDown}
         onSelect={onMoveDown}
       />
+      {goal.completedAt ? (
+        <PopoverItem icon={<Icon icon={RefreshIcon} size={15} />} label={`Reopen ${noun}`} onSelect={onReopen} />
+      ) : (
+        <PopoverItem
+          icon={<Icon icon={CheckmarkCircle02Icon} size={15} />}
+          label={`Complete ${noun}`}
+          onSelect={onComplete}
+        />
+      )}
       <PopoverItem icon={<Icon icon={Archive01Icon} size={15} />} label={`Archive ${noun}`} onSelect={onArchive} />
       <PopoverItem
         icon={<Icon icon={Delete01Icon} size={15} />}

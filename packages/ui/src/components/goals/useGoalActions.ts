@@ -92,6 +92,16 @@ export function useGoalActions() {
     toast(`Restored “${goal.name}”`);
   };
 
+  const complete = (goal: Goal) => {
+    saveGoal.mutate({ ...goal, completedAt: new Date().toISOString() });
+    toast(`Completed “${goal.name}”`);
+  };
+
+  const reopen = (goal: Goal) => {
+    saveGoal.mutate({ ...goal, completedAt: null });
+    toast(`Reopened “${goal.name}”`);
+  };
+
   const remove = async (goal: Goal) => {
     const result = deleteGoal({ goal, goals, tasks, milestones, blocks, now: new Date() });
     await store.goals.delete(goal.id);
@@ -152,6 +162,8 @@ export function useGoalActions() {
     duplicate,
     archive,
     restore,
+    complete,
+    reopen,
     remove,
     move,
     addMilestone,

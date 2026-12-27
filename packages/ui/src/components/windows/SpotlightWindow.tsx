@@ -10,7 +10,7 @@ import {
   formatQuickTaskWhen,
   goalTokenQuery,
   newBlockId,
-  newJournalEntryId,
+  createJournalEntry,
   parseQuickTask,
   quickTaskDateKey,
   toDateKey,
@@ -218,6 +218,8 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
         excludedFromFocusScore: false,
         energyRating: null,
         reflection: null,
+        source: 'local',
+        externalId: null,
       };
       await store.blocks.save(block);
       blockId = block.id;
@@ -236,13 +238,7 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
     const body = journalText.trim();
     if (!body) return;
     const now = new Date();
-    await store.journalEntries.save({
-      id: newJournalEntryId(),
-      body,
-      date: toDateKey(now),
-      kind: 'note',
-      createdAt: now.toISOString(),
-    });
+    await store.journalEntries.save(createJournalEntry({ body, date: toDateKey(now), kind: 'note', now }));
     await queryClient.invalidateQueries();
     setJournalText('');
     close();

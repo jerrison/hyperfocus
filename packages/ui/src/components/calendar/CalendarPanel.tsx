@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 import {
   addDays,
   canCompleteTask,
@@ -7,6 +8,7 @@ import {
   defaultCalendarSettings,
   expandBlocks,
   fromDateKey,
+  journalEntryDateKey,
   newBlockId,
   timestampFor,
   toDateKey,
@@ -15,13 +17,16 @@ import {
   type DateKey,
   type Goal,
   type GoalId,
+  type JournalEntry,
   type Milestone,
   type Task,
 } from '@superfocus/core';
 import {
+  useAppSettings,
   useBlocks,
   useCalendarSettings,
   useGoals,
+  useJournalEntries,
   useMilestones,
   useSaveBlock,
   useSaveCalendarSettings,
@@ -43,6 +48,7 @@ const EMPTY_BLOCKS: Block[] = [];
 const EMPTY_TASKS: Task[] = [];
 const EMPTY_GOALS: Goal[] = [];
 const EMPTY_MILESTONES: Milestone[] = [];
+const EMPTY_JOURNAL: JournalEntry[] = [];
 
 function dayDelta(from: DateKey, to: DateKey): number {
   const a = fromDateKey(from);
@@ -55,6 +61,7 @@ function dayDelta(from: DateKey, to: DateKey): number {
 }
 
 export function CalendarPanel() {
+  const navigate = useNavigate();
   const view = useUiStore((state) => state.view);
   const setView = useUiStore((state) => state.setView);
   const currentDate = useUiStore((state) => state.currentDate);
@@ -65,14 +72,16 @@ export function CalendarPanel() {
   const selectedOccurrenceDate = useUiStore((state) => state.selectedOccurrenceDate);
   const selectBlock = useUiStore((state) => state.selectBlock);
   const clearSelection = useUiStore((state) => state.clearSelection);
-  const toggleRightPanel = useUiStore((state) => state.toggleRightPanel);
   const theme = useUiStore((state) => state.theme);
+  const setJournalHighlightId = useUiStore((state) => state.setJournalHighlightId);
 
   const blocksQuery = useBlocks();
   const tasksQuery = useTasks();
   const goalsQuery = useGoals();
   const milestonesQuery = useMilestones();
+  const journalQuery = useJournalEntries();
   const settingsQuery = useCalendarSettings();
+  const appSettings = useAppSettings().data;
   const saveBlock = useSaveBlock();
   const saveTask = useSaveTask();
   const saveMilestone = useSaveMilestone();
@@ -83,10 +92,12 @@ export function CalendarPanel() {
   const tasks = tasksQuery.data ?? EMPTY_TASKS;
   const goals = goalsQuery.data ?? EMPTY_GOALS;
   const milestones = milestonesQuery.data ?? EMPTY_MILESTONES;
+  const journalEntries = journalQuery.data ?? EMPTY_JOURNAL;
   const todayKey = toDateKey(new Date());
   const isDark = theme === 'dark';
+  const weekStartsOn = appSettings?.time.weekStartsOn ?? 'monday';
 
-  const dates = useMemo(() => visibleDates(view, currentDate), [view, currentDate]);
+  const dates = useMemo(() => visibleDates(view, currentDate, weekStartsOn), [view, currentDate, weekStartsOn]);
   const rangeStart = dates[0] ?? currentDate;
   const rangeEnd = dates[dates.length - 1] ?? currentDate;
 
@@ -195,10 +206,21 @@ export function CalendarPanel() {
           });
         }
       }
+      for (const entry of journalEntries) {
+        if (!entry.showOnCalendar || journalEntryDateKey(entry) !== dateKey) continue;
+        const firstLine = entry.body.split('\n').find((line) => line.trim().length > 0)?.trim() ?? 'Journal entry';
+        items.push({
+          id: `journal:${entry.id}`,
+          kind: 'journal',
+          title: entry.title?.trim() || firstLine.slice(0, 60),
+          goalId: null,
+          journal: entry,
+        });
+      }
       if (items.length > 0) map.set(dateKey, items);
     }
     return map;
-  }, [dates, filtered, tasks, milestones, selectedGoalId, archivedGoalIds, todayKey]);
+  }, [dates, filtered, tasks, milestones, journalEntries, selectedGoalId, archivedGoalIds, todayKey]);
 
   const stackByDate = useMemo(() => {
     const map = new Map<DateKey, Task[]>();
@@ -235,10 +257,13 @@ export function CalendarPanel() {
           if (dateKey >= occurrence.dateKey && dateKey <= addDays(occurrence.dateKey, days - 1)) count += 1;
         }
       }
+      for (const entry of journalEntries) {
+        if (entry.showOnCalendar && journalEntryDateKey(entry) === dateKey) count += 1;
+      }
       map.set(dateKey, count);
     }
     return map;
-  }, [dates, filtered]);
+  }, [dates, filtered, journalEntries]);
 
   const goPrev = () => {
     setCurrentDate(shiftDate(view, currentDate, -1));
@@ -273,6 +298,8 @@ export function CalendarPanel() {
       excludedFromFocusScore: false,
       energyRating: null,
       reflection: null,
+      source: 'local',
+      externalId: null,
     };
     saveBlock.mutate(block);
     selectBlock(block.id, dateKey);
@@ -384,6 +411,11 @@ export function CalendarPanel() {
     clearSelection();
   };
 
+  const openJournalEntry = (entry: JournalEntry) => {
+    setJournalHighlightId(entry.id);
+    void navigate({ to: '/journal' });
+  };
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -397,13 +429,7 @@ export function CalendarPanel() {
         return;
       }
       if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) {
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
-          event.preventDefault();
-          toggleRightPanel();
-        }
-        return;
-      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       switch (event.key.toLowerCase()) {
         case 'd':
           setView('day');
@@ -432,13 +458,14 @@ export function CalendarPanel() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [view, currentDate, todayKey, setView, setCurrentDate, clearSelection, toggleRightPanel]);
+  }, [view, currentDate, todayKey, setView, setCurrentDate, clearSelection]);
 
   const selectedGoal = selectedGoalId ? goals.find((goal) => goal.id === selectedGoalId) : undefined;
 
   return (
     <section
       aria-label="Calendar"
+      data-tour="calendar"
       className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card"
     >
       <CalendarHeader
@@ -446,6 +473,7 @@ export function CalendarPanel() {
         currentDate={currentDate}
         showTodayButton={!dates.includes(todayKey)}
         settings={settings}
+        weekStartsOn={weekStartsOn}
         onPrev={goPrev}
         onNext={goNext}
         onToday={goToday}
@@ -471,6 +499,7 @@ export function CalendarPanel() {
           currentDate={currentDate}
           todayKey={todayKey}
           countsByDate={monthCounts}
+          weekStartsOn={weekStartsOn}
           onSelectDate={selectDateFromMonth}
         />
       ) : (
@@ -496,6 +525,7 @@ export function CalendarPanel() {
           }}
           onToggleTaskComplete={toggleTaskComplete}
           onToggleMilestoneComplete={toggleMilestoneComplete}
+          onSelectJournal={openJournalEntry}
         />
       )}
       <CoachBar />
