@@ -104,7 +104,11 @@ describe('stats ranges', () => {
       end: '2027-02-28',
       label: 'Winter 2026',
     });
-    expect(statsRange('season', '2026-12-27', 'monday', null).label).toBe('This season');
+    expect(statsRange('season', '2026-12-27', 'monday', null)).toEqual({
+      start: '2026-12-27',
+      end: '2026-12-27',
+      label: 'No active season',
+    });
   });
 });
 

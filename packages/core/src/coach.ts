@@ -1071,6 +1071,7 @@ export interface AskCoachInput {
   attachments?: CoachMessage['attachments'];
   now?: Date;
   fetchImpl?: typeof fetch;
+  localOnly?: boolean;
 }
 
 export interface AskCoachResult {
@@ -1088,6 +1089,12 @@ export async function askCoach(store: LocalStore, input: AskCoachInput): Promise
   if (!prompt && attachments.length === 0) throw new Error('A prompt is required');
   const ctx = await loadCoachContext(store, now);
   const reply = respondLocally(ctx, prompt || (attachments.some((item) => item.kind === 'photo') ? 'I shared a photo with you.' : 'I shared a voice note with you.'));
+  if (attachments.length > 0 && reply.intent === 'fallback') {
+    const hasPhoto = attachments.some((item) => item.kind === 'photo');
+    const hasVoice = attachments.some((item) => item.kind === 'voice');
+    const lead = hasPhoto && hasVoice ? 'I got your photo and voice note. ' : hasPhoto ? 'I can see the photo you shared. ' : 'I got your voice note. ';
+    reply.body = `${lead}${reply.body}`;
+  }
 
   if (reply.action === 'startDailySync' || reply.action === 'startWeeklySync') {
     return { thread: null, userMessage: null, coachMessage: null, reply, usedProvider: false };
@@ -1107,7 +1114,7 @@ export async function askCoach(store: LocalStore, input: AskCoachInput): Promise
   const settings = await getAppSettings(store);
   const provider = settings.coach.provider;
 
-  if (provider.mode === 'openai-compatible' && provider.baseUrl.trim() && provider.model.trim()) {
+  if (!input.localOnly && provider.mode === 'openai-compatible' && provider.baseUrl.trim() && provider.model.trim()) {
     try {
       const history = (await getCoachMessages(store, thread.id)).slice(-12).map((message) => ({
         role: message.role === 'user' ? ('user' as const) : ('assistant' as const),

@@ -219,12 +219,17 @@ export function setTaskCompletion(
     const completionDates = task.isHabit
       ? [...new Set([...task.completionDates, dateKey])].sort()
       : task.completionDates;
-    return { ...task, completedAt: nowIso, completionDates };
+    const completedAt = task.isHabit && dateKey !== dateKeyOfTimestamp(nowIso) ? task.completedAt : nowIso;
+    return { ...task, completedAt, completionDates };
   }
   const completionDates = task.isHabit
     ? task.completionDates.filter((date) => date !== dateKey)
     : task.completionDates;
-  return { ...task, completedAt: null, completionDates };
+  const completedAt =
+    task.isHabit && task.completedAt !== null && dateKeyOfTimestamp(task.completedAt) !== dateKey
+      ? task.completedAt
+      : null;
+  return { ...task, completedAt, completionDates };
 }
 
 export function completeTasks(tasks: readonly Task[], ids: ReadonlySet<TaskId>, nowIso: string): Task[] {

@@ -46,15 +46,30 @@ export class LocalStorageAdapter implements StorageAdapter {
   }
 
   async put(collection: CollectionName, id: string, value: unknown): Promise<void> {
-    this.#bucket(collection)[id] = cloneValue(value);
-    this.#save();
+    const bucket = this.#bucket(collection);
+    const previous = bucket[id];
+    bucket[id] = cloneValue(value);
+    try {
+      this.#save();
+    } catch (error) {
+      if (previous === undefined) delete bucket[id];
+      else bucket[id] = previous;
+      throw error;
+    }
   }
 
   async delete(collection: CollectionName, id: string): Promise<void> {
     const bucket = this.#load().collections[collection];
     if (!bucket) return;
+    const previous = bucket[id];
+    if (previous === undefined) return;
     delete bucket[id];
-    this.#save();
+    try {
+      this.#save();
+    } catch (error) {
+      bucket[id] = previous;
+      throw error;
+    }
   }
 
   async list(collection: CollectionName): Promise<unknown[]> {
@@ -64,8 +79,14 @@ export class LocalStorageAdapter implements StorageAdapter {
 
   async clear(collection: CollectionName): Promise<void> {
     const data = this.#load();
+    const previous = data.collections[collection];
     delete data.collections[collection];
-    this.#save();
+    try {
+      this.#save();
+    } catch (error) {
+      if (previous !== undefined) data.collections[collection] = previous;
+      throw error;
+    }
   }
 }
 

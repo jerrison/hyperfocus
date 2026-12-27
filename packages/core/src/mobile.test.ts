@@ -151,6 +151,8 @@ describe('mobile app blocking rules', () => {
     expect(isAppBlockedByMobileSettings(settings, 'com.android.systemui')).toBe(false);
     expect(isAppBlockedByMobileSettings(settings, 'com.android.settings')).toBe(false);
     expect(isExemptMobilePackage('com.android.launcher3')).toBe(true);
+    expect(isExemptMobilePackage('com.android.permissioncontroller')).toBe(true);
+    expect(isExemptMobilePackage('com.android.intentresolver')).toBe(true);
     expect(isExemptMobilePackage('com.spotify.music')).toBe(false);
   });
 
@@ -315,10 +317,22 @@ describe('mobile intents and links', () => {
       brainDumpText: 'Call Mom',
     });
     expect(resolveMobileIntent({ url: 'superfocus://focus/b1' })).toMatchObject({ tab: 'focus', startFocusBlockId: 'b1' });
+    expect(resolveMobileIntent({ url: 'superfocus://focus/pause' })).toMatchObject({ tab: 'focus', focusAction: 'pause' });
+    expect(resolveMobileIntent({ url: 'superfocus://focus/end' })).toMatchObject({ tab: 'focus', focusAction: 'end' });
+    expect(resolveMobileIntent({ action: 'pauseFocus' })).toMatchObject({ tab: 'focus', focusAction: 'pause' });
+    expect(resolveMobileIntent({ action: 'endFocus' })).toMatchObject({ tab: 'focus', focusAction: 'end' });
     expect(resolveMobileIntent({ action: 'openTask', taskId: 't2' })).toMatchObject({ tab: 'tasks', openTaskId: 't2' });
     expect(resolveMobileIntent({ action: 'openTab', tab: 'coach' })).toMatchObject({ tab: 'coach' });
     expect(resolveMobileIntent({ url: 'superfocus://block/b1?date=not-a-date' }).openBlock).toEqual({
       blockId: 'b1',
+      occurrenceDate: null,
+    });
+    expect(resolveMobileIntent({ url: 'superfocus://block/b1?date=2026-02-31' }).openBlock).toEqual({
+      blockId: 'b1',
+      occurrenceDate: null,
+    });
+    expect(resolveMobileIntent({ url: 'superfocus://block/%E0%A4%A' }).openBlock).toEqual({
+      blockId: '%E0%A4%A',
       occurrenceDate: null,
     });
     expect(resolveMobileIntent(null)).toMatchObject({ tab: null, openBlock: null });

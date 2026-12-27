@@ -35,7 +35,7 @@ export function statsRange(
     return { start: startOfMonth(todayKey), end: endOfMonth(todayKey), label: 'This month' };
   }
   if (season) return { start: season.startDate, end: season.endDate, label: season.name };
-  return { start: startOfWeekOn(todayKey, weekStartsOn), end: endOfWeekOn(todayKey, weekStartsOn), label: 'This season' };
+  return { start: todayKey, end: todayKey, label: 'No active season' };
 }
 
 export interface StatsGoalTime {

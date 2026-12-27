@@ -222,6 +222,7 @@ const USER_DATA_COLLECTIONS = [
   'attentionBudgetDays',
   'topThingSettings',
   'topThingDays',
+  'mobileSettings',
 ] as const;
 
 export async function clearUserData(store: LocalStore): Promise<void> {

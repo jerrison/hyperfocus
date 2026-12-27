@@ -34,6 +34,10 @@ export const MOBILE_EXEMPT_PACKAGES: readonly string[] = [
   'com.android.server.telecom',
   'com.android.phone',
   'com.android.settings',
+  'com.android.permissioncontroller',
+  'com.google.android.permissioncontroller',
+  'com.android.intentresolver',
+  'com.android.documentsui',
 ];
 
 export async function getMobileSettings(store: LocalStore): Promise<MobileSettings> {
@@ -325,6 +329,7 @@ export interface MobileIntentResult {
   toggleHabitId: string | null;
   startFocusBlockId: string | null;
   openTaskId: string | null;
+  focusAction: 'pause' | 'end' | null;
 }
 
 const TAB_NAMES: readonly MobileTab[] = [
@@ -344,7 +349,25 @@ function asTab(value: string | null | undefined): MobileTab | null {
 }
 
 function asDateKey(value: string | null | undefined): DateKey | null {
-  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? (value as DateKey) : null;
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== (month ?? 1) - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return value as DateKey;
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 export function resolveMobileIntent(intent: MobileIntent | null | undefined): MobileIntentResult {
@@ -355,9 +378,15 @@ export function resolveMobileIntent(intent: MobileIntent | null | undefined): Mo
     toggleHabitId: null,
     startFocusBlockId: null,
     openTaskId: null,
+    focusAction: null,
   };
   if (!intent) return result;
   const action = (intent.action ?? '').trim();
+  if (action === 'pauseFocus' || action === 'endFocus') {
+    result.tab = 'focus';
+    result.focusAction = action === 'pauseFocus' ? 'pause' : 'end';
+    return result;
+  }
   if (action === 'share' || action === 'SEND') {
     const text = (intent.text ?? '').trim();
     result.tab = 'braindump';
@@ -397,16 +426,19 @@ export function resolveMobileIntent(intent: MobileIntent | null | undefined): Mo
     const head = segments[0] ?? '';
     if (head === 'block' && segments[1]) {
       result.tab = 'calendar';
-      result.openBlock = { blockId: decodeURIComponent(segments[1]), occurrenceDate: asDateKey(params.get('date')) };
+      result.openBlock = { blockId: safeDecode(segments[1]), occurrenceDate: asDateKey(params.get('date')) };
+    } else if (head === 'focus' && (segments[1] === 'pause' || segments[1] === 'end')) {
+      result.tab = 'focus';
+      result.focusAction = segments[1] === 'pause' ? 'pause' : 'end';
     } else if (head === 'focus' && segments[1]) {
       result.tab = 'focus';
-      result.startFocusBlockId = decodeURIComponent(segments[1]);
+      result.startFocusBlockId = safeDecode(segments[1]);
     } else if (head === 'habit' && segments[1]) {
       result.tab = 'tasks';
-      result.toggleHabitId = decodeURIComponent(segments[1]);
+      result.toggleHabitId = safeDecode(segments[1]);
     } else if (head === 'task' && segments[1]) {
       result.tab = 'tasks';
-      result.openTaskId = decodeURIComponent(segments[1]);
+      result.openTaskId = safeDecode(segments[1]);
     } else if (head === 'braindump') {
       result.tab = 'braindump';
       result.brainDumpText = params.get('text');
