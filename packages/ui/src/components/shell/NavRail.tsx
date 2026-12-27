@@ -11,7 +11,7 @@ import {
   Task01Icon,
   ToolboxIcon,
 } from '@hugeicons/core-free-icons';
-import { newGoalId, type Goal, type GoalKind } from '@superfocus/core';
+import { createGoal, nextOrder, sortGoals, type Goal, type GoalKind } from '@superfocus/core';
 import { toast } from 'sonner';
 import { useGoals, useSaveGoal } from '../../data/queries';
 import { cn } from '../../lib/cn';
@@ -136,14 +136,10 @@ export function NavRail() {
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
   const goals = goalsQuery.data ?? [];
-  const seasonGoals = goals.filter((goal) => goal.kind === 'season' && !goal.archived);
-  const supportAreas = goals
-    .filter((goal) => (goal.kind === 'support' || goal.kind === 'inbox') && !goal.archived)
-    .sort((a, b) => {
-      if (a.kind === 'inbox' && b.kind !== 'inbox') return -1;
-      if (b.kind === 'inbox' && a.kind !== 'inbox') return 1;
-      return a.createdAt.localeCompare(b.createdAt);
-    });
+  const seasonGoals = sortGoals(goals.filter((goal) => goal.kind === 'season' && !goal.archived));
+  const supportAreas = sortGoals(
+    goals.filter((goal) => (goal.kind === 'support' || goal.kind === 'inbox') && !goal.archived),
+  );
 
   const onResizePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -183,15 +179,15 @@ export function NavRail() {
     if (!name) return;
     const goalKind: GoalKind = kind === 'season' ? 'season' : 'support';
     const color = NEW_GOAL_COLORS[goals.length % NEW_GOAL_COLORS.length] ?? 'blue';
-    await saveGoal.mutateAsync({
-      id: newGoalId(),
-      name,
-      kind: goalKind,
-      color,
-      icon: kind === 'season' ? 'target' : 'flag',
-      archived: false,
-      createdAt: new Date().toISOString(),
-    });
+    await saveGoal.mutateAsync(
+      createGoal({
+        name,
+        kind: goalKind,
+        color,
+        icon: kind === 'season' ? 'target' : 'flag',
+        order: nextOrder(goals.filter((goal) => goal.kind === goalKind)),
+      }),
+    );
     toast(`Added ${kind === 'season' ? 'season goal' : 'support area'} “${name}”`);
   };
 

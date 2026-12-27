@@ -36,17 +36,25 @@ export function PopoverItem({
   icon,
   label,
   onSelect,
+  disabled = false,
+  destructive = false,
 }: {
   icon?: ReactNode;
   label: string;
   onSelect: () => void;
+  disabled?: boolean;
+  destructive?: boolean;
 }) {
   return (
     <RadixPopover.Close asChild>
       <button
         type="button"
+        disabled={disabled}
         onClick={onSelect}
-        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-body text-popover-foreground transition-colors hover:bg-overlay-hover focus-visible:bg-overlay-hover focus-visible:outline-none"
+        className={cn(
+          'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-body transition-colors hover:bg-overlay-hover focus-visible:bg-overlay-hover focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40',
+          destructive ? 'text-destructive-text' : 'text-popover-foreground',
+        )}
       >
         {icon ? <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">{icon}</span> : null}
         <span className="min-w-0 flex-1 truncate">{label}</span>

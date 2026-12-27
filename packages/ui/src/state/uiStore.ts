@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { toDateKey, type BlockId, type DateKey, type GoalId } from '@superfocus/core';
+import { toDateKey, type BlockId, type DateKey, type GoalId, type TaskId } from '@superfocus/core';
 
 export type Theme = 'light' | 'dark';
 export type CalendarView = 'day' | 'week' | 'month';
+export type SeasonFlow = 'plan' | 'wrap' | 'restart';
 
 export const DEFAULT_RAIL_WIDTH = 224;
 export const MIN_RAIL_WIDTH = 180;
@@ -35,6 +36,15 @@ interface UiState {
   clearGoalFilter: () => void;
   allDayCollapsed: boolean;
   toggleAllDay: () => void;
+  selectedTaskId: TaskId | null;
+  selectTask: (taskId: TaskId | null) => void;
+  tasksShowCompleted: boolean;
+  toggleTasksShowCompleted: () => void;
+  showArchivedGoals: boolean;
+  toggleShowArchivedGoals: () => void;
+  seasonFlow: SeasonFlow | null;
+  openSeasonFlow: (flow: SeasonFlow) => void;
+  closeSeasonFlow: () => void;
 }
 
 export const useUiStore = create<UiState>()(
@@ -66,6 +76,15 @@ export const useUiStore = create<UiState>()(
       clearGoalFilter: () => set({ selectedGoalId: null }),
       allDayCollapsed: false,
       toggleAllDay: () => set((state) => ({ allDayCollapsed: !state.allDayCollapsed })),
+      selectedTaskId: null,
+      selectTask: (selectedTaskId) => set({ selectedTaskId }),
+      tasksShowCompleted: false,
+      toggleTasksShowCompleted: () => set((state) => ({ tasksShowCompleted: !state.tasksShowCompleted })),
+      showArchivedGoals: false,
+      toggleShowArchivedGoals: () => set((state) => ({ showArchivedGoals: !state.showArchivedGoals })),
+      seasonFlow: null,
+      openSeasonFlow: (seasonFlow) => set({ seasonFlow }),
+      closeSeasonFlow: () => set({ seasonFlow: null }),
     }),
     {
       name: 'superfocus-clone:ui',
