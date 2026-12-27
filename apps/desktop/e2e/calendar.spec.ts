@@ -15,6 +15,7 @@ import {
   launchApp,
   mondayOf,
   navRail,
+  plannedTasksForToday,
   resizeBlock,
   scrollGrid,
   setView,
@@ -75,30 +76,40 @@ test('creates a block by double-clicking the day column and edits it in Block de
   expect(edited?.goalId).toBe(backtestGoal?.id);
   expect(edited?.type).toBe('task');
 
+  const planned = await plannedTasksForToday(session, today);
+  const scoreFor = (completedMinutes: number) =>
+    Math.round((completedMinutes / (completedMinutes + planned.minutes)) * 100);
+
   await detail.getByRole('switch', { name: 'Completed', exact: true }).click();
-  await expect.poll(() => focusScore(page)).toBe('50% | 1 tasks completed | 1 remaining');
+  await expect
+    .poll(() => focusScore(page))
+    .toBe(`${scoreFor(60)}% | 1 tasks completed | ${planned.count} remaining`);
 
   await detail.getByLabel('Start time').fill('15:00');
   await expect(blockLabel(page, 'Write spec')).toHaveAttribute('aria-label', 'Write spec, 15:00 - 17:00');
   await detail.getByLabel('End time').fill('16:30');
   await expect(blockLabel(page, 'Write spec')).toHaveAttribute('aria-label', 'Write spec, 15:00 - 16:30');
-  await expect.poll(() => focusScore(page)).toBe('60% | 1 tasks completed | 1 remaining');
+  await expect
+    .poll(() => focusScore(page))
+    .toBe(`${scoreFor(90)}% | 1 tasks completed | ${planned.count} remaining`);
 
   await detail.getByRole('switch', { name: 'All-day', exact: true }).click();
   await expect(page.getByTestId('all-day-row')).toContainText('Write spec');
   await expect(detail.getByText(`All-day · ${today}`)).toBeVisible();
   await expect(detail.getByLabel('Start time')).toHaveCount(0);
-  await expect.poll(() => focusScore(page)).toBe('0% | 0 tasks completed | 1 remaining');
+  await expect.poll(() => focusScore(page)).toBe(`0% | 0 tasks completed | ${planned.count} remaining`);
 
   await detail.getByRole('switch', { name: 'All-day', exact: true }).click();
   await expect(blockLabel(page, 'Write spec')).toHaveAttribute('aria-label', 'Write spec, 09:00 - 10:00');
-  await expect.poll(() => focusScore(page)).toBe('50% | 1 tasks completed | 1 remaining');
+  await expect
+    .poll(() => focusScore(page))
+    .toBe(`${scoreFor(60)}% | 1 tasks completed | ${planned.count} remaining`);
 
   await detail.getByRole('button', { name: 'Delete block', exact: true }).click();
   await expectToast(page, 'Deleted block.');
   await expect(page.locator('[data-block-id]').filter({ hasText: 'Write spec' })).toHaveCount(0);
   await expect(detail).toHaveCount(0);
-  await expect.poll(() => focusScore(page)).toBe('0% | 0 tasks completed | 1 remaining');
+  await expect.poll(() => focusScore(page)).toBe(`0% | 0 tasks completed | ${planned.count} remaining`);
 
   store = await waitForStore(session, (value) => Object.keys(value.collections.blocks ?? {}).length === 11);
   expect(Object.values(store.collections.blocks ?? {}).some((block) => block.title === 'Write spec')).toBe(false);
@@ -187,23 +198,36 @@ test('completes blocks and planned tasks and updates the focus score', async () 
   const today = await todayKey(page);
 
   await setView(page, 'Day');
-  expect(await focusScore(page)).toBe('0% | 0 tasks completed | 1 remaining');
+  const planned = await plannedTasksForToday(session, today);
+  const scoreFor = (completedMinutes: number, blockMinutes = 60) =>
+    Math.round((completedMinutes / (blockMinutes + planned.minutes)) * 100);
+  expect(await focusScore(page)).toBe(`0% | 0 tasks completed | ${planned.count} remaining`);
 
   await createBlockAt(page, today, 16);
   await page.getByRole('button', { name: 'Complete New block', exact: true }).click();
-  await expect.poll(() => focusScore(page)).toBe('50% | 1 tasks completed | 1 remaining');
+  await expect
+    .poll(() => focusScore(page))
+    .toBe(`${scoreFor(60)}% | 1 tasks completed | ${planned.count} remaining`);
   await expect(page.getByRole('button', { name: 'Reopen New block', exact: true })).toBeVisible();
 
   await page
     .getByRole('button', { name: 'Complete Configuring GitHub Copilot and Stripe tax settings', exact: true })
     .click();
-  await expect.poll(() => focusScore(page)).toBe('100% | Day complete');
+  if (planned.count === 1) {
+    await expect.poll(() => focusScore(page)).toBe('100% | Day complete');
+  } else {
+    await expect
+      .poll(() => focusScore(page))
+      .toBe(`${scoreFor(120, 60)}% | 2 tasks completed | ${planned.count - 1} remaining`);
+  }
   await expect(
     page.getByRole('button', { name: 'Complete Configuring GitHub Copilot and Stripe tax settings', exact: true }),
   ).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Reopen New block', exact: true }).click();
-  await expect.poll(() => focusScore(page)).toBe('50% | 1 tasks completed | 1 remaining');
+  await expect
+    .poll(() => focusScore(page))
+    .toBe(`${scoreFor(60)}% | 1 tasks completed | ${planned.count} remaining`);
 
   const store = await waitForStore(session, (value) => {
     const tasks = Object.values(value.collections.tasks ?? {});

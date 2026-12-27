@@ -89,6 +89,22 @@ export async function waitForStore(
   throw new Error(`Store condition not met within ${timeout}ms. Last counts: ${JSON.stringify(counts)}`);
 }
 
+export interface PlannedSummary {
+  count: number;
+  minutes: number;
+}
+
+export async function plannedTasksForToday(session: AppSession, today: string): Promise<PlannedSummary> {
+  const store = await waitForStore(session, (value) => Object.keys(value.collections.tasks ?? {}).length >= 9);
+  const tasks = Object.values(store.collections.tasks ?? {}).filter(
+    (task) => task.plannedFor === today && task.estimatedMinutes !== null && task.isHabit !== true,
+  );
+  return {
+    count: tasks.length,
+    minutes: tasks.reduce((sum, task) => sum + Number(task.estimatedMinutes ?? 0), 0),
+  };
+}
+
 export async function waitForBlock(
   session: AppSession,
   title: string,

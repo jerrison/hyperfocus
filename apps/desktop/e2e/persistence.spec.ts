@@ -9,6 +9,7 @@ import {
   focusScore,
   launchApp,
   navRail,
+  plannedTasksForToday,
   readStore,
   setView,
   todayKey,
@@ -41,8 +42,10 @@ test('persists blocks, goals, theme, and display settings across a restart witho
   const detail = blockDetail(first.page);
   await detail.getByLabel('Block title').fill('Persist me');
   await detail.getByLabel('Block title').press('Enter');
+  const planned = await plannedTasksForToday(first, today);
+  const expectedScore = `${Math.round((60 / (60 + planned.minutes)) * 100)}% | 1 tasks completed | ${planned.count} remaining`;
   await detail.getByRole('switch', { name: 'Completed', exact: true }).click();
-  await expect.poll(() => focusScore(first.page)).toBe('50% | 1 tasks completed | 1 remaining');
+  await expect.poll(() => focusScore(first.page)).toBe(expectedScore);
 
   await first.page.getByRole('button', { name: 'New goal', exact: true }).click();
   const goalInput = first.page.getByRole('textbox', { name: 'New goal', exact: true });
@@ -84,7 +87,7 @@ test('persists blocks, goals, theme, and display settings across a restart witho
   );
   await expect(blockLabel(second.page, 'Persist me')).toHaveAttribute('aria-label', 'Persist me, 4:00 PM - 5:00 PM');
   await expect(navRail(second.page).getByRole('button', { name: 'Persist goal', exact: true })).toBeVisible();
-  expect(await focusScore(second.page)).toBe('50% | 1 tasks completed | 1 remaining');
+  expect(await focusScore(second.page)).toBe(expectedScore);
   await expect(
     second.page.locator('[data-block-id]').filter({ hasText: 'lunch' }).locator('[data-block-select]'),
   ).toHaveAttribute('aria-label', 'lunch, 11:15 AM - 12:30 PM');
