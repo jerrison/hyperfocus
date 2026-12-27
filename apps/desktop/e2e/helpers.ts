@@ -39,6 +39,14 @@ export async function launchApp(options: { userDataDir?: string } = {}): Promise
       BrowserWindow.getAllWindows()[0];
     win?.setBounds({ x: 20, y: 20, width: size.width, height: size.height });
   }, VIEWPORT);
+  // Small CI displays clamp the native window, so pin the renderer viewport too.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: VIEWPORT.width,
+    height: VIEWPORT.height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
   await page.waitForFunction(
     (size) => window.innerWidth === size.width && window.innerHeight === size.height,
     VIEWPORT,
