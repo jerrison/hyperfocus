@@ -1,0 +1,5 @@
+{
+  "autoReview": ["open", "push"],
+  "statusCheck": true,
+  "shouldUpdateDescription": false
+}
