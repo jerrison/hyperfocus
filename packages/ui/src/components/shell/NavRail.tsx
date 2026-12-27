@@ -14,7 +14,7 @@ import {
 } from '@hugeicons/core-free-icons';
 import { createGoal, nextOrder, sortGoals, type Goal, type GoalKind } from '@superfocus/core';
 import { toast } from 'sonner';
-import { useGoals, useSaveGoal } from '../../data/queries';
+import { useAppSettings, useGoals, useSaveGoal } from '../../data/queries';
 import { cn } from '../../lib/cn';
 import { resolveGoalColors } from '../../lib/goalColors';
 import { goalIcon, Icon, type IconSvgElement } from '../../lib/icons';
@@ -23,12 +23,17 @@ import { IconButton } from '../ui/IconButton';
 import { Popover, PopoverHeading, PopoverItem } from '../ui/Popover';
 import { HelpPopover } from './popovers';
 
-const NAV_ITEMS: readonly { to: '/season' | '/toolkit' | '/tasks' | '/journal' | '/focus'; label: string; icon: IconSvgElement }[] = [
-  { to: '/season', label: 'Season', icon: Compass },
-  { to: '/toolkit', label: 'Toolkit', icon: ToolboxIcon },
-  { to: '/tasks', label: 'Tasks', icon: Task01Icon },
-  { to: '/journal', label: 'Journal', icon: BookOpen },
-  { to: '/focus', label: 'Focus', icon: Timer01Icon },
+const NAV_ITEMS: readonly {
+  to: '/season' | '/toolkit' | '/tasks' | '/journal' | '/focus';
+  label: string;
+  icon: IconSvgElement;
+  tourId: string;
+}[] = [
+  { to: '/season', label: 'Season', icon: Compass, tourId: 'nav-season' },
+  { to: '/toolkit', label: 'Toolkit', icon: ToolboxIcon, tourId: 'nav-toolkit' },
+  { to: '/tasks', label: 'Tasks', icon: Task01Icon, tourId: 'nav-tasks' },
+  { to: '/journal', label: 'Journal', icon: BookOpen, tourId: 'nav-journal' },
+  { to: '/focus', label: 'Focus', icon: Timer01Icon, tourId: 'nav-focus' },
 ];
 
 const NEW_GOAL_COLORS = ['blue', 'green', 'teal', 'purple', 'pink', 'orange', 'indigo', 'yellow', 'red'];
@@ -48,6 +53,7 @@ function NavItem({
   active,
   collapsed,
   badge,
+  tourId,
   onClick,
 }: {
   label: string;
@@ -55,11 +61,13 @@ function NavItem({
   active: boolean;
   collapsed: boolean;
   badge?: boolean;
+  tourId?: string;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
+      data-tour={tourId}
       title={collapsed ? label : undefined}
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
@@ -125,9 +133,17 @@ export function NavRail() {
   const toggleGoalFilter = useUiStore((state) => state.toggleGoalFilter);
   const theme = useUiStore((state) => state.theme);
   const toggleTheme = useUiStore((state) => state.toggleTheme);
+  const openSettings = useUiStore((state) => state.openSettings);
+  const showCompletedGoals = useUiStore((state) => state.showCompletedGoals);
+  const startWalkthrough = useUiStore((state) => state.startWalkthrough);
+  const toggleShortcutsHelp = useUiStore((state) => state.toggleShortcutsHelp);
+  const requestJournalIntent = useUiStore((state) => state.requestJournalIntent);
   const goalsQuery = useGoals();
   const saveGoal = useSaveGoal();
+  const appSettings = useAppSettings().data;
   const isDark = theme === 'dark';
+  const displayName = appSettings?.profile.displayName.trim() || 'Friend';
+  const showTasksShortcut = appSettings?.sidebarTasksShortcut ?? true;
 
   const [adding, setAdding] = useState<'season' | 'support' | null>(null);
   const [draftName, setDraftName] = useState('');
@@ -138,10 +154,10 @@ export function NavRail() {
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
   const goals = goalsQuery.data ?? [];
-  const seasonGoals = sortGoals(goals.filter((goal) => goal.kind === 'season' && !goal.archived));
-  const supportAreas = sortGoals(
-    goals.filter((goal) => (goal.kind === 'support' || goal.kind === 'inbox') && !goal.archived),
-  );
+  const visibleGoals = goals.filter((goal) => !goal.archived && (showCompletedGoals || !goal.completedAt));
+  const seasonGoals = sortGoals(visibleGoals.filter((goal) => goal.kind === 'season'));
+  const supportAreas = sortGoals(visibleGoals.filter((goal) => goal.kind === 'support' || goal.kind === 'inbox'));
+  const navItems = NAV_ITEMS.filter((item) => item.to !== '/tasks' || showTasksShortcut);
 
   const onResizePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -283,11 +299,12 @@ export function NavRail() {
           !railCollapsed && 'transition-[width] duration-200 ease-out motion-reduce:transition-none',
         )}
       >
-        {NAV_ITEMS.map((item) => (
+        {navItems.map((item) => (
           <NavItem
             key={item.to}
             label={item.label}
             icon={item.icon}
+            tourId={item.tourId}
             active={pathname === item.to || pathname.startsWith(`${item.to}/`)}
             collapsed={railCollapsed}
             badge={item.to === '/season'}
@@ -313,18 +330,51 @@ export function NavRail() {
                   )}
                 >
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-caption font-medium text-foreground">
-                    {initials('Jerrison Li')}
+                    {initials(displayName)}
                   </span>
                   {railCollapsed ? null : (
-                    <span className="min-w-0 flex-1 truncate text-body font-medium text-foreground">Jerrison Li</span>
+                    <span className="min-w-0 flex-1 truncate text-body font-medium text-foreground">{displayName}</span>
                   )}
                 </button>
               }
             >
               <div className="px-2 py-1.5">
-                <p className="truncate text-body font-medium">Jerrison Li</p>
-                <p className="truncate text-caption text-muted-foreground">Local-first · no account</p>
+                <p className="truncate text-body font-medium">{displayName}</p>
+                <p className="truncate text-caption text-muted-foreground">
+                  {appSettings?.profile.email.trim() || 'Local-first · no account'}
+                </p>
               </div>
+              <div className="my-1 h-px bg-border" />
+              <PopoverItem
+                icon={<Icon icon={BookOpen} size={15} />}
+                label="Brain dump"
+                onSelect={() => {
+                  void navigate({ to: '/journal' });
+                  requestJournalIntent('braindump');
+                }}
+              />
+              {!showTasksShortcut ? (
+                <PopoverItem
+                  icon={<Icon icon={Task01Icon} size={15} />}
+                  label="Tasks"
+                  onSelect={() => void navigate({ to: '/tasks' })}
+                />
+              ) : null}
+              <PopoverItem
+                icon={<Icon icon={Task01Icon} size={15} />}
+                label="Import tasks"
+                onSelect={() => openSettings('import-tasks')}
+              />
+              <PopoverItem
+                icon={<Icon icon={Compass} size={15} />}
+                label="Replay walkthrough"
+                onSelect={startWalkthrough}
+              />
+              <PopoverItem
+                icon={<Icon icon={Settings01Icon} size={15} />}
+                label="Keyboard shortcuts"
+                onSelect={toggleShortcutsHelp}
+              />
               <div className="my-1 h-px bg-border" />
               <PopoverHeading>Appearance</PopoverHeading>
               <PopoverItem
@@ -335,12 +385,12 @@ export function NavRail() {
               <PopoverItem
                 icon={<Icon icon={Settings01Icon} size={15} />}
                 label="Settings"
-                onSelect={() => toast('Settings lands in GTD-283.')}
+                onSelect={() => openSettings()}
               />
             </Popover>
             <div className={cn('flex shrink-0 items-center', railCollapsed && 'flex-col-reverse gap-2')}>
               <HelpPopover variant="icon" />
-              <IconButton label="Settings" onClick={() => toast('Settings lands in GTD-283.')}>
+              <IconButton label="Settings" data-tour="nav-settings" onClick={() => openSettings()}>
                 <Icon icon={Settings01Icon} size={16} />
               </IconButton>
             </div>

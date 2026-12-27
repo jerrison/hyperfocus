@@ -4,9 +4,10 @@ import {
   addMonths,
   fromDateKey,
   isSameMonth,
-  monthGridKeys,
-  startOfWeek,
+  monthGridKeysOn,
+  startOfWeekOn,
   type DateKey,
+  type WeekStart,
 } from '@superfocus/core';
 import type { CalendarView } from '../state/uiStore';
 
@@ -69,19 +70,27 @@ export function layoutDayBlocks(items: LayoutInput[]): Map<string, SlotLayout> {
   return result;
 }
 
-export function visibleDates(view: CalendarView, currentDate: DateKey): DateKey[] {
+export function visibleDates(
+  view: CalendarView,
+  currentDate: DateKey,
+  weekStartsOn: WeekStart = 'monday',
+): DateKey[] {
   if (view === 'day') return [currentDate];
   if (view === 'week') {
-    const start = startOfWeek(currentDate);
+    const start = startOfWeekOn(currentDate, weekStartsOn);
     return Array.from({ length: 7 }, (_, index) => addDays(start, index));
   }
-  return monthGridKeys(currentDate);
+  return monthGridKeysOn(currentDate, weekStartsOn);
 }
 
-export function viewTitle(view: CalendarView, currentDate: DateKey): string {
+export function viewTitle(
+  view: CalendarView,
+  currentDate: DateKey,
+  weekStartsOn: WeekStart = 'monday',
+): string {
   if (view === 'day') return format(fromDateKey(currentDate), 'EEE, MMM d');
   if (view === 'month') return format(fromDateKey(currentDate), 'MMMM yyyy');
-  const start = startOfWeek(currentDate);
+  const start = startOfWeekOn(currentDate, weekStartsOn);
   const end = addDays(start, 6);
   if (isSameMonth(start, end)) return format(fromDateKey(start), 'MMMM yyyy');
   return `${format(fromDateKey(start), 'MMM d')} – ${format(fromDateKey(end), 'MMM d, yyyy')}`;

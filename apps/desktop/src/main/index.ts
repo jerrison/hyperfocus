@@ -1,4 +1,5 @@
 import { app, ipcMain, shell } from 'electron';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { collectionNames, type CollectionName, type DesktopCommand, type SpotlightMode } from '@superfocus/core';
 import type { ReminderCommand } from '../shared/bridge';
@@ -11,9 +12,12 @@ import {
   assertBudgetUsage,
   assertDateKey,
   assertDesktopCommand,
+  assertExportFileName,
+  assertExternalUrl,
   assertFiniteNumber,
   assertReminderCommand,
   assertRoute,
+  assertShortcutMap,
   assertSize,
   assertSpotlightMode,
   assertString,
@@ -172,6 +176,26 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.reminderCommand, (_event, command: ReminderCommand) =>
     desktopRuntime.handleReminderCommand(assertReminderCommand(command)),
   );
+
+  ipcMain.handle(IPC.appInfo, () => desktopRuntime.getAppInfo());
+  ipcMain.handle(IPC.setOpenAtLogin, (_event, enabled: boolean) =>
+    desktopRuntime.setOpenAtLogin(assertBoolean(enabled, 'openAtLogin')),
+  );
+  ipcMain.handle(IPC.setShortcuts, (_event, shortcuts: unknown) =>
+    desktopRuntime.applyShortcuts(assertShortcutMap(shortcuts)),
+  );
+  ipcMain.handle(IPC.writeExport, async (_event, fileName: unknown, contents: unknown) => {
+    const safeName = assertExportFileName(fileName);
+    const text = assertString(contents, 'contents', true);
+    const exportDir = join(app.getPath('userData'), 'exports');
+    await mkdir(exportDir, { recursive: true });
+    const filePath = join(exportDir, safeName);
+    await writeFile(filePath, text, 'utf8');
+    return { path: filePath };
+  });
+  ipcMain.handle(IPC.openExternal, async (_event, url: unknown) => {
+    await shell.openExternal(assertExternalUrl(url));
+  });
 
   const main = createMainWindow();
   main.once('ready-to-show', () => {

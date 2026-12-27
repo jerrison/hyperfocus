@@ -1,15 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  defaultAppSettings,
   defaultCalendarSettings,
   defaultDesktopSettings,
   defaultFocusSettings,
   defaultMusicSettings,
   defaultReminderSettings,
+  defaultToolkitSettings,
+  deleteLoop,
+  saveLoop,
+  type AppSettings,
   type Block,
   type CalendarSettings,
+  type CoachMemoryEntry,
+  type CoachMessage,
+  type CoachSync,
+  type CoachThread,
   type DesktopSettings,
   type FocusSettings,
   type Goal,
+  type JournalEntry,
+  type Loop,
+  type LoopRun,
   type Milestone,
   type MusicSettings,
   type Notice,
@@ -17,7 +29,9 @@ import {
   type Season,
   type SeasonPlan,
   type Subtask,
+  type SyncSession,
   type Task,
+  type ToolkitSettings,
 } from '@superfocus/core';
 import { useLocalStore } from './LocalStoreContext';
 
@@ -37,6 +51,15 @@ export const queryKeys = {
   musicSettings: ['musicSettings'] as const,
   desktopSettings: ['desktopSettings'] as const,
   notices: ['notices'] as const,
+  coachThreads: ['coachThreads'] as const,
+  coachMessages: ['coachMessages'] as const,
+  coachMemory: ['coachMemory'] as const,
+  coachSyncs: ['coachSyncs'] as const,
+  syncSessions: ['syncSessions'] as const,
+  loops: ['loops'] as const,
+  loopRuns: ['loopRuns'] as const,
+  toolkitSettings: ['toolkitSettings'] as const,
+  appSettings: ['appSettings'] as const,
 };
 
 export function useSeasons() {
@@ -331,9 +354,189 @@ export function useSaveCalendarSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (settings: CalendarSettings) => store.settings.save(settings),
-    onSuccess: (_result, settings) => {
+    onMutate: (settings) => {
       queryClient.setQueryData<CalendarSettings>(queryKeys.settings, settings);
+    },
+    onError: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
     },
   });
+}
+
+export function useJournalEntries() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.journalEntries, queryFn: () => store.journalEntries.list() });
+}
+
+export function useSaveJournalEntry() {
+  const store = useLocalStore();
+  return useSaveEntity<JournalEntry>(queryKeys.journalEntries, (entry) => store.journalEntries.save(entry));
+}
+
+export function useDeleteJournalEntry() {
+  const store = useLocalStore();
+  return useDeleteEntity<JournalEntry>(queryKeys.journalEntries, (id) => store.journalEntries.delete(id));
+}
+
+export function useCoachThreads() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.coachThreads,
+    queryFn: async () => {
+      const threads = await store.coachThreads.list();
+      return threads.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
+    },
+  });
+}
+
+export function useCoachMessages() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.coachMessages,
+    queryFn: async () => {
+      const messages = await store.coachMessages.list();
+      return messages.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    },
+  });
+}
+
+export function useSaveCoachThread() {
+  const store = useLocalStore();
+  return useSaveEntity<CoachThread>(queryKeys.coachThreads, (thread) => store.coachThreads.save(thread));
+}
+
+export function useSaveCoachMessage() {
+  const store = useLocalStore();
+  return useSaveEntity<CoachMessage>(queryKeys.coachMessages, (message) => store.coachMessages.save(message));
+}
+
+export function useCoachMemory() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.coachMemory,
+    queryFn: async () => {
+      const entries = await store.coachMemory.list();
+      return entries.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    },
+  });
+}
+
+export function useSaveCoachMemory() {
+  const store = useLocalStore();
+  return useSaveEntity<CoachMemoryEntry>(queryKeys.coachMemory, (entry) => store.coachMemory.save(entry));
+}
+
+export function useDeleteCoachMemory() {
+  const store = useLocalStore();
+  return useDeleteEntity<CoachMemoryEntry>(queryKeys.coachMemory, (id) => store.coachMemory.delete(id));
+}
+
+export function useCoachSyncs() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.coachSyncs,
+    queryFn: async () => {
+      const syncs = await store.coachSyncs.list();
+      if (syncs.length > 0) {
+        return syncs.sort((a, b) => {
+          const rank = (sync: CoachSync) => (sync.id === 'daily' ? 0 : sync.id === 'weekly' ? 1 : 2);
+          return rank(a) - rank(b) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+        });
+      }
+      return [];
+    },
+  });
+}
+
+export function useSaveCoachSync() {
+  const store = useLocalStore();
+  return useSaveEntity<CoachSync>(queryKeys.coachSyncs, (sync) => store.coachSyncs.save(sync));
+}
+
+export function useDeleteCoachSync() {
+  const store = useLocalStore();
+  return useDeleteEntity<CoachSync>(queryKeys.coachSyncs, (id) => store.coachSyncs.delete(id));
+}
+
+export function useSyncSessions() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.syncSessions,
+    queryFn: async () => {
+      const sessions = await store.syncSessions.list();
+      return sessions.sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id));
+    },
+  });
+}
+
+export function useSaveSyncSession() {
+  const store = useLocalStore();
+  return useSaveEntity<SyncSession>(queryKeys.syncSessions, (session) => store.syncSessions.save(session));
+}
+
+export function useLoops() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.loops,
+    queryFn: async () => {
+      const loops = await store.loops.list();
+      return loops.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    },
+  });
+}
+
+export function useSaveLoop() {
+  const store = useLocalStore();
+  return useSaveEntity<Loop>(queryKeys.loops, async (loop) => {
+    await saveLoop(store, loop);
+  });
+}
+
+export function useDeleteLoop() {
+  const store = useLocalStore();
+  return useDeleteEntity<Loop>(queryKeys.loops, (id) => deleteLoop(store, id));
+}
+
+export function useLoopRuns() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.loopRuns,
+    queryFn: async () => {
+      const runs = await store.loopRuns.list();
+      return runs.sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.id.localeCompare(b.id));
+    },
+  });
+}
+
+export function useSaveLoopRun() {
+  const store = useLocalStore();
+  return useSaveEntity<LoopRun>(queryKeys.loopRuns, (run) => store.loopRuns.save(run));
+}
+
+export function useToolkitSettings() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.toolkitSettings,
+    queryFn: async () => (await store.toolkitSettings.get('toolkit')) ?? defaultToolkitSettings,
+  });
+}
+
+export function useSaveToolkitSettings() {
+  const store = useLocalStore();
+  return useSaveSingleton<ToolkitSettings>(queryKeys.toolkitSettings, (settings) =>
+    store.toolkitSettings.save(settings),
+  );
+}
+
+export function useAppSettings() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.appSettings,
+    queryFn: async () => (await store.appSettings.get('app')) ?? defaultAppSettings,
+  });
+}
+
+export function useSaveAppSettings() {
+  const store = useLocalStore();
+  return useSaveSingleton<AppSettings>(queryKeys.appSettings, (settings) => store.appSettings.save(settings));
 }

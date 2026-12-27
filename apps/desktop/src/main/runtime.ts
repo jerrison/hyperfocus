@@ -1,17 +1,24 @@
-import { app, nativeTheme } from 'electron';
+import { app, nativeTheme, systemPreferences } from 'electron';
 import {
   createLocalStore,
+  defaultAppSettings,
   defaultFocusSettings,
   defaultPomodoroPreference,
   defaultReminderSettings,
+  defaultShortcuts,
+  effectiveShortcuts,
   expandBlocks,
+  getAppSettings,
   getDesktopSettings,
   getFocusSettings,
   getReminderSettings,
   newNoticeId,
+  runDueLoops,
   toDateKey,
+  saveAppSettings,
   saveDesktopSettings,
   saveFocusSettings,
+  type AppSettings,
   type CollectionName,
   type DesktopCommand,
   type DesktopSnapshot,
@@ -22,6 +29,8 @@ import {
   type Notice,
   type ReminderSettings,
   type ReminderWindowData,
+  type ShortcutAction,
+  type ShortcutMap,
   type SpotlightDayBlock,
   type SpotlightGoalData,
   type SpotlightMode,
@@ -29,7 +38,7 @@ import {
   type TrayMenuState,
 } from '@superfocus/core';
 import { IPC } from '../shared/ipc';
-import type { ReminderCommand, TrayState } from '../shared/bridge';
+import type { DesktopAppInfo, ReminderCommand, TrayState } from '../shared/bridge';
 import { FocusEngine } from './focusEngine';
 import { ReminderScheduler } from './reminderScheduler';
 import { ReminderWindowController } from './reminderWindow';
@@ -60,10 +69,15 @@ export class DesktopRuntime {
   readonly #scheduler: ReminderScheduler;
   #focusSettings: FocusSettings = defaultFocusSettings;
   #reminderSettings: ReminderSettings = defaultReminderSettings;
+  #appSettings: AppSettings = defaultAppSettings;
   #receivedAt = Date.now();
   #pendingNavigate: NavigatePayload | null = null;
   #rendererReady = false;
   #shortcutsRegistered: Record<string, boolean> = {};
+  #appliedOpenAtLogin: boolean | null = null;
+  #shortcuts: ShortcutMap = defaultShortcuts(process.platform === 'darwin');
+  #loopTimer: ReturnType<typeof setInterval> | null = null;
+  #loopRunning = false;
   #started = false;
   #userHidden = false;
   #prevStatus: DesktopSnapshot['status'] = 'idle';
@@ -133,23 +147,24 @@ export class DesktopRuntime {
     await this.#refreshSettings();
     this.#widget.ensure();
     this.#tray.start();
-    this.#shortcutsRegistered = registerDesktopShortcuts({
-      newTask: () => this.#spotlight.toggle('task'),
-      newJournalEntry: () => this.#spotlight.toggle('journal'),
-      askCoach: () => this.#spotlight.toggle('coach'),
-      toggleWidget: () => this.toggleWidget(),
-      showMain: () => showMainWindow(),
-    });
+    this.#shortcuts = effectiveShortcuts(this.#appSettings, process.platform === 'darwin');
+    this.#registerShortcuts();
+    this.#applyOpenAtLogin(this.#appSettings.desktop.openAtLogin);
     await this.#scheduler.start();
     await this.#engine.start();
     await this.#primeNotifications();
     await this.#pushSpotlightData();
+    this.#startLoopScheduler();
     nativeTheme.on('updated', () => {
       void this.#engine.refresh();
     });
   }
 
   stop(): void {
+    if (this.#loopTimer) {
+      clearInterval(this.#loopTimer);
+      this.#loopTimer = null;
+    }
     this.#engine.stop();
     this.#scheduler.dispose();
     this.#tray.stop();
@@ -159,17 +174,122 @@ export class DesktopRuntime {
     this.#reminderWindow.destroy();
   }
 
+  #registerShortcuts(): void {
+    unregisterDesktopShortcuts();
+    this.#shortcutsRegistered = registerDesktopShortcuts(
+      {
+        newTask: () => this.#spotlight.toggle('task'),
+        newJournalEntry: () => this.#spotlight.toggle('journal'),
+        askCoach: () => this.#spotlight.toggle('coach'),
+        toggleWidget: () => this.toggleWidget(),
+        showMain: () => showMainWindow(),
+      },
+      this.#shortcuts,
+    );
+  }
+
+  #applyOpenAtLogin(enabled: boolean): void {
+    if (!app.isPackaged) return;
+    if (this.#appliedOpenAtLogin === enabled) return;
+    try {
+      app.setLoginItemSettings({ openAtLogin: enabled });
+      this.#appliedOpenAtLogin = enabled;
+    } catch {
+      // Login items are best effort; the setting still persists locally.
+    }
+  }
+
+  #startLoopScheduler(): void {
+    if (this.#loopTimer) return;
+    void this.#runDueLoops();
+    this.#loopTimer = setInterval(() => void this.#runDueLoops(), 60_000);
+  }
+
+  async #runDueLoops(): Promise<void> {
+    if (this.#loopRunning) return;
+    this.#loopRunning = true;
+    try {
+      const results = await runDueLoops(this.#store);
+      if (results.length === 0) return;
+      for (const result of results) {
+        if (result.run.status === 'failed') continue;
+        const firstLine = result.run.summary.split('\n')[0] ?? result.run.summary;
+        const notice: Notice = {
+          id: newNoticeId(),
+          type: 'coach_reminder',
+          title: result.loop.name,
+          body: firstLine.length > 140 ? `${firstLine.slice(0, 139)}…` : firstLine,
+          route: '/coach',
+          createdAt: new Date().toISOString(),
+          readAt: null,
+        };
+        await this.#store.notices.save(notice);
+      }
+      this.#broadcastStoreChanged(['loops', 'loopRuns', 'coachThreads', 'coachMessages', 'notices']);
+    } catch {
+      // Loop scheduling is best effort and never interrupts focus.
+    } finally {
+      this.#loopRunning = false;
+    }
+  }
+
+  async applyShortcuts(overrides: Record<string, string>): Promise<Record<string, boolean>> {
+    await saveAppSettings(this.#store, {
+      desktop: { ...this.#appSettings.desktop, shortcuts: overrides },
+    });
+    await this.#refreshSettings();
+    this.#shortcuts = effectiveShortcuts(this.#appSettings, process.platform === 'darwin');
+    this.#registerShortcuts();
+    this.#broadcastStoreChanged(['appSettings']);
+    return this.#shortcutsRegistered;
+  }
+
+  async setOpenAtLogin(enabled: boolean): Promise<{ openAtLogin: boolean }> {
+    await saveAppSettings(this.#store, {
+      desktop: { ...this.#appSettings.desktop, openAtLogin: enabled },
+    });
+    await this.#refreshSettings();
+    this.#applyOpenAtLogin(enabled);
+    this.#broadcastStoreChanged(['appSettings']);
+    return { openAtLogin: enabled };
+  }
+
+  getAppInfo(): DesktopAppInfo {
+    let screenPermission = 'unknown';
+    let accessibilityPermission = false;
+    try {
+      screenPermission = systemPreferences.getMediaAccessStatus('screen');
+      accessibilityPermission = systemPreferences.isTrustedAccessibilityClient(false);
+    } catch {
+      // Permission probes are unavailable on some platforms.
+    }
+    return {
+      platform: process.platform,
+      version: app.getVersion(),
+      openAtLogin: this.#appSettings.desktop.openAtLogin,
+      screenPermission,
+      accessibilityPermission,
+      shortcutsRegistered: this.#shortcutsRegistered,
+    };
+  }
+
+  getShortcutsRegistered(): Record<ShortcutAction, boolean> {
+    return this.#shortcutsRegistered as Record<ShortcutAction, boolean>;
+  }
+
   #theme(): DesktopTheme {
     return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   }
 
   async #refreshSettings(): Promise<void> {
-    const [focusSettings, reminderSettings] = await Promise.all([
+    const [focusSettings, reminderSettings, appSettings] = await Promise.all([
       getFocusSettings(this.#store),
       getReminderSettings(this.#store),
+      getAppSettings(this.#store),
     ]);
     this.#focusSettings = focusSettings;
     this.#reminderSettings = reminderSettings;
+    this.#appSettings = appSettings;
   }
 
   #trayMenuState(): TrayMenuState {
@@ -327,6 +447,16 @@ export class DesktopRuntime {
     this.#broadcastStoreChanged([collection]);
     if (collection === 'goals' || collection === 'blocks' || collection === 'tasks') {
       await this.#pushSpotlightData();
+    }
+    if (collection === 'appSettings') {
+      const previousShortcuts = this.#shortcuts;
+      await this.#refreshSettings();
+      const nextShortcuts = effectiveShortcuts(this.#appSettings, process.platform === 'darwin');
+      if (JSON.stringify(previousShortcuts) !== JSON.stringify(nextShortcuts)) {
+        this.#shortcuts = nextShortcuts;
+        this.#registerShortcuts();
+      }
+      this.#applyOpenAtLogin(this.#appSettings.desktop.openAtLogin);
     }
     if (
       collection === 'focusSessions' ||

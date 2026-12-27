@@ -57,6 +57,15 @@ export interface ReminderBridge {
   onData(callback: (data: ReminderWindowData) => void): () => void;
 }
 
+export interface DesktopAppInfo {
+  platform: string;
+  version: string;
+  openAtLogin: boolean;
+  screenPermission: string;
+  accessibilityPermission: boolean;
+  shortcutsRegistered: Record<string, boolean>;
+}
+
 export interface DesktopBridge {
   readonly platform: string;
   openWindow(kind: DesktopWindowKind): Promise<void>;
@@ -74,6 +83,11 @@ export interface DesktopBridge {
     limitMinutes: number;
     usedMinutes: number;
   }): Promise<{ sent: boolean; message: string | null }>;
+  getAppInfo?(): Promise<DesktopAppInfo>;
+  setOpenAtLogin?(enabled: boolean): Promise<{ openAtLogin: boolean }>;
+  setShortcuts?(shortcuts: Record<string, string>): Promise<Record<string, boolean>>;
+  writeExport?(fileName: string, contents: string): Promise<{ path: string }>;
+  openExternal?(url: string): Promise<void>;
   widget?: WidgetBridge;
   spotlight?: SpotlightBridge;
   reminder?: ReminderBridge;

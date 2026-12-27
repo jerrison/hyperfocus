@@ -30,6 +30,24 @@ export type JournalEntryId = z.infer<typeof journalEntryIdSchema>;
 export const noticeIdSchema = z.uuid().brand<'NoticeId'>();
 export type NoticeId = z.infer<typeof noticeIdSchema>;
 
+export const coachThreadIdSchema = z.uuid().brand<'CoachThreadId'>();
+export type CoachThreadId = z.infer<typeof coachThreadIdSchema>;
+
+export const coachMessageIdSchema = z.uuid().brand<'CoachMessageId'>();
+export type CoachMessageId = z.infer<typeof coachMessageIdSchema>;
+
+export const coachMemoryIdSchema = z.uuid().brand<'CoachMemoryId'>();
+export type CoachMemoryId = z.infer<typeof coachMemoryIdSchema>;
+
+export const loopIdSchema = z.uuid().brand<'LoopId'>();
+export type LoopId = z.infer<typeof loopIdSchema>;
+
+export const loopRunIdSchema = z.uuid().brand<'LoopRunId'>();
+export type LoopRunId = z.infer<typeof loopRunIdSchema>;
+
+export const syncSessionIdSchema = z.uuid().brand<'SyncSessionId'>();
+export type SyncSessionId = z.infer<typeof syncSessionIdSchema>;
+
 export function newSeasonId(): SeasonId {
   return seasonIdSchema.parse(crypto.randomUUID());
 }
@@ -68,4 +86,28 @@ export function newJournalEntryId(): JournalEntryId {
 
 export function newNoticeId(): NoticeId {
   return noticeIdSchema.parse(crypto.randomUUID());
+}
+
+export function newCoachThreadId(): CoachThreadId {
+  return coachThreadIdSchema.parse(crypto.randomUUID());
+}
+
+export function newCoachMessageId(): CoachMessageId {
+  return coachMessageIdSchema.parse(crypto.randomUUID());
+}
+
+export function newCoachMemoryId(): CoachMemoryId {
+  return coachMemoryIdSchema.parse(crypto.randomUUID());
+}
+
+export function newLoopId(): LoopId {
+  return loopIdSchema.parse(crypto.randomUUID());
+}
+
+export function newLoopRunId(): LoopRunId {
+  return loopRunIdSchema.parse(crypto.randomUUID());
+}
+
+export function newSyncSessionId(): SyncSessionId {
+  return syncSessionIdSchema.parse(crypto.randomUUID());
 }

@@ -212,6 +212,8 @@ interface GoalGroupProps {
   onDuplicateGoal: (goal: Goal) => void;
   onMoveGoal: (goal: Goal, direction: 'up' | 'down') => void;
   onArchiveGoal: (goal: Goal) => void;
+  onCompleteGoal: (goal: Goal) => void;
+  onReopenGoal: (goal: Goal) => void;
   onDeleteGoal: (goal: Goal) => void;
 }
 
@@ -238,6 +240,8 @@ function GoalGroup({
   onDuplicateGoal,
   onMoveGoal,
   onArchiveGoal,
+  onCompleteGoal,
+  onReopenGoal,
   onDeleteGoal,
 }: GoalGroupProps) {
   const theme = useUiStore((state) => state.theme);
@@ -290,6 +294,8 @@ function GoalGroup({
           onMoveUp={() => onMoveGoal(goal, 'up')}
           onMoveDown={() => onMoveGoal(goal, 'down')}
           onArchive={() => onArchiveGoal(goal)}
+          onComplete={() => onCompleteGoal(goal)}
+          onReopen={() => onReopenGoal(goal)}
           onDelete={() => onDeleteGoal(goal)}
         />
       </div>
@@ -390,6 +396,8 @@ export function TasksPage() {
     saveGoalDraft,
     duplicate: duplicateGoalAction,
     archive: archiveGoal,
+    complete: completeGoal,
+    reopen: reopenGoal,
     remove: removeGoal,
     move: moveGoal,
     addMilestone,
@@ -403,6 +411,7 @@ export function TasksPage() {
   const selectTask = useUiStore((state) => state.selectTask);
   const tasksShowCompleted = useUiStore((state) => state.tasksShowCompleted);
   const toggleTasksShowCompleted = useUiStore((state) => state.toggleTasksShowCompleted);
+  const showCompletedGoals = useUiStore((state) => state.showCompletedGoals);
   const todayKey = toDateKey(new Date());
 
   const [selectedIds, setSelectedIds] = useState<Set<TaskId>>(new Set());
@@ -412,13 +421,14 @@ export function TasksPage() {
 
   const selectedTask = selectedTaskId ? (tasks.find((task) => task.id === selectedTaskId) ?? null) : null;
 
-  const seasonGoals = useMemo(
-    () => sortGoals(goals.filter((goal) => goal.kind === 'season' && !goal.archived)),
-    [goals],
+  const visibleGoals = useMemo(
+    () => goals.filter((goal) => !goal.archived && (showCompletedGoals || !goal.completedAt)),
+    [goals, showCompletedGoals],
   );
+  const seasonGoals = useMemo(() => sortGoals(visibleGoals.filter((goal) => goal.kind === 'season')), [visibleGoals]);
   const supportAreas = useMemo(
-    () => sortGoals(goals.filter((goal) => (goal.kind === 'support' || goal.kind === 'inbox') && !goal.archived)),
-    [goals],
+    () => sortGoals(visibleGoals.filter((goal) => goal.kind === 'support' || goal.kind === 'inbox')),
+    [visibleGoals],
   );
 
   const toggleSelect = (taskId: TaskId) => {
@@ -527,6 +537,8 @@ export function TasksPage() {
         onDuplicateGoal={(target) => setDuplicateTarget(target)}
         onMoveGoal={moveGoal}
         onArchiveGoal={archiveGoal}
+        onCompleteGoal={completeGoal}
+        onReopenGoal={reopenGoal}
         onDeleteGoal={(target) => setDeleteTarget(target)}
       />
     );

@@ -15,3 +15,10 @@ export function AppEnvironmentProvider({ value, children }: { value: AppEnvironm
 export function useAppEnvironment(): AppEnvironment {
   return useContext(AppEnvironmentContext);
 }
+
+export function isMacPlatform(platform: string): boolean {
+  if (platform === 'darwin') return true;
+  if (platform !== 'web') return false;
+  if (typeof navigator === 'undefined') return false;
+  return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+}

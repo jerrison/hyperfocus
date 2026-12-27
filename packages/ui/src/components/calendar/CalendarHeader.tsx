@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Refresh01Icon } from '@hugeicons/core-free-icons';
-import type { CalendarSettings, DateKey } from '@superfocus/core';
+import type { CalendarSettings, DateKey, WeekStart } from '@superfocus/core';
 import { toast } from 'sonner';
 import { viewTitle } from '../../lib/calendar';
 import { Icon } from '../../lib/icons';
@@ -12,6 +12,7 @@ export interface CalendarHeaderProps {
   currentDate: DateKey;
   showTodayButton: boolean;
   settings: CalendarSettings;
+  weekStartsOn?: WeekStart;
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
@@ -29,6 +30,7 @@ export function CalendarHeader({
   currentDate,
   showTodayButton,
   settings,
+  weekStartsOn = 'monday',
   onPrev,
   onNext,
   onToday,
@@ -43,7 +45,7 @@ export function CalendarHeader({
       <IconButton label={`Next ${period}`} onClick={onNext}>
         <Icon icon={ArrowRight} size={16} />
       </IconButton>
-      <h2 className="ml-1.5 text-body font-semibold text-foreground">{viewTitle(view, currentDate)}</h2>
+      <h2 className="ml-1.5 text-body font-semibold text-foreground">{viewTitle(view, currentDate, weekStartsOn)}</h2>
       {showTodayButton ? (
         <button
           type="button"

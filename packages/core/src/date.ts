@@ -28,15 +28,25 @@ export function addMonths(key: DateKey, months: number): DateKey {
   return toDateKey(date);
 }
 
-export function startOfWeek(key: DateKey): DateKey {
+export type WeekStart = 'monday' | 'sunday';
+
+export function startOfWeekOn(key: DateKey, weekStartsOn: WeekStart = 'monday'): DateKey {
   const date = fromDateKey(key);
-  const offset = (date.getDay() + 6) % 7;
+  const offset = weekStartsOn === 'sunday' ? date.getDay() : (date.getDay() + 6) % 7;
   date.setDate(date.getDate() - offset);
   return toDateKey(date);
 }
 
+export function endOfWeekOn(key: DateKey, weekStartsOn: WeekStart = 'monday'): DateKey {
+  return addDays(startOfWeekOn(key, weekStartsOn), 6);
+}
+
+export function startOfWeek(key: DateKey): DateKey {
+  return startOfWeekOn(key, 'monday');
+}
+
 export function endOfWeek(key: DateKey): DateKey {
-  return addDays(startOfWeek(key), 6);
+  return endOfWeekOn(key, 'monday');
 }
 
 export function startOfMonth(key: DateKey): DateKey {
@@ -49,14 +59,18 @@ export function endOfMonth(key: DateKey): DateKey {
   return toDateKey(date);
 }
 
-export function monthGridKeys(key: DateKey): DateKey[] {
-  const start = startOfWeek(startOfMonth(key));
-  const end = endOfWeek(endOfMonth(key));
+export function monthGridKeysOn(key: DateKey, weekStartsOn: WeekStart = 'monday'): DateKey[] {
+  const start = startOfWeekOn(startOfMonth(key), weekStartsOn);
+  const end = endOfWeekOn(endOfMonth(key), weekStartsOn);
   const keys: DateKey[] = [];
   for (let cursor = start; cursor <= end; cursor = addDays(cursor, 1)) {
     keys.push(cursor);
   }
   return keys;
+}
+
+export function monthGridKeys(key: DateKey): DateKey[] {
+  return monthGridKeysOn(key, 'monday');
 }
 
 export function isSameMonth(a: DateKey, b: DateKey): boolean {

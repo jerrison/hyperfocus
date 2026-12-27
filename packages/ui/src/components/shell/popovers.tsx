@@ -18,6 +18,8 @@ import { Popover, PopoverHeading, PopoverItem } from '../ui/Popover';
 import { ProgressBar } from '../ui/ProgressBar';
 
 export function HelpPopover({ variant = 'pill' }: { variant?: 'pill' | 'icon' }) {
+  const startWalkthrough = useUiStore((state) => state.startWalkthrough);
+  const toggleShortcutsHelp = useUiStore((state) => state.toggleShortcutsHelp);
   return (
     <Popover
       trigger={
@@ -38,6 +40,16 @@ export function HelpPopover({ variant = 'pill' }: { variant?: 'pill' | 'icon' })
       }
     >
       <PopoverHeading>Help us improve</PopoverHeading>
+      <PopoverItem
+        icon={<Icon icon={BulbIcon} size={15} />}
+        label="Replay walkthrough"
+        onSelect={startWalkthrough}
+      />
+      <PopoverItem
+        icon={<Icon icon={BulbIcon} size={15} />}
+        label="Keyboard shortcuts"
+        onSelect={toggleShortcutsHelp}
+      />
       <PopoverItem
         icon={<Icon icon={BulbIcon} size={15} />}
         label="Request a feature"

@@ -14,10 +14,12 @@ import {
 } from '@superfocus/core';
 import { App } from './App';
 import { createAppRouter } from './router';
+import { seedCompletedOnboarding } from './test/helpers';
 import { useUiStore } from './state/uiStore';
 
 function renderApp(options: { storage?: MemoryStorageAdapter; path?: string } = {}) {
   const storage = options.storage ?? new MemoryStorageAdapter();
+  seedCompletedOnboarding(storage);
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [options.path ?? '/'] }) });
   render(<App router={router} storage={storage} environment={{ platform: 'darwin' }} />);
   return { router, storage };

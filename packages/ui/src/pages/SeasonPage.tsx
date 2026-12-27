@@ -83,6 +83,8 @@ export function SeasonPage() {
   const closeSeasonFlow = useUiStore((state) => state.closeSeasonFlow);
   const showArchivedGoals = useUiStore((state) => state.showArchivedGoals);
   const toggleShowArchivedGoals = useUiStore((state) => state.toggleShowArchivedGoals);
+  const showCompletedGoals = useUiStore((state) => state.showCompletedGoals);
+  const toggleShowCompletedGoals = useUiStore((state) => state.toggleShowCompletedGoals);
   const theme = useUiStore((state) => state.theme);
   const isDark = theme === 'dark';
 
@@ -91,6 +93,8 @@ export function SeasonPage() {
     duplicate,
     archive,
     restore,
+    complete,
+    reopen,
     remove,
     move,
     addMilestone,
@@ -182,10 +186,10 @@ export function SeasonPage() {
   };
 
   const dayInfo = active ? seasonDayInfo(active, todayKey) : null;
-  const seasonGoals = sortGoals(goals.filter((goal) => goal.kind === 'season' && !goal.archived));
-  const supportAreas = sortGoals(
-    goals.filter((goal) => (goal.kind === 'support' || goal.kind === 'inbox') && !goal.archived),
-  );
+  const activeGoals = goals.filter((goal) => !goal.archived && (showCompletedGoals || !goal.completedAt));
+  const seasonGoals = sortGoals(activeGoals.filter((goal) => goal.kind === 'season'));
+  const supportAreas = sortGoals(activeGoals.filter((goal) => goal.kind === 'support' || goal.kind === 'inbox'));
+  const completedGoals = sortGoals(goals.filter((goal) => !goal.archived && goal.completedAt !== null));
   const archivedGoals = sortGoals(goals.filter((goal) => goal.archived));
   const pastSeasons = [...seasons]
     .filter((season) => season.status === 'completed')
@@ -226,6 +230,8 @@ export function SeasonPage() {
             onMoveUp={() => move(goal, 'up')}
             onMoveDown={() => move(goal, 'down')}
             onArchive={() => archive(goal)}
+            onComplete={() => complete(goal)}
+            onReopen={() => reopen(goal)}
             onDelete={() => setDeleteTarget(goal)}
           />
         </div>
@@ -243,6 +249,18 @@ export function SeasonPage() {
       </div>
     );
   };
+
+  const completedToggle =
+    completedGoals.length > 0 ? (
+      <button
+        type="button"
+        aria-pressed={showCompletedGoals}
+        onClick={toggleShowCompletedGoals}
+        className="inline-flex h-8 items-center self-start rounded-full border border-border bg-card px-3 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+      >
+        {showCompletedGoals ? 'Hide completed' : `Show completed (${completedGoals.length})`}
+      </button>
+    ) : null;
 
   const archivedSection =
     archivedGoals.length > 0 ? (
@@ -416,6 +434,7 @@ export function SeasonPage() {
                 )}
               </section>
 
+              {completedToggle}
               {archivedSection}
 
               {pastSeasons.length > 0 ? <PastSeasons seasons={pastSeasons} /> : null}
@@ -450,6 +469,7 @@ export function SeasonPage() {
                   </button>
                 </div>
               </div>
+              {completedToggle}
               {archivedSection}
               {pastSeasons.length > 0 ? <PastSeasons seasons={pastSeasons} /> : null}
             </div>

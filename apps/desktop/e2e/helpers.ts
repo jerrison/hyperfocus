@@ -20,7 +20,7 @@ export interface AppSession {
   cleanup: () => Promise<void>;
 }
 
-export async function launchApp(options: { userDataDir?: string } = {}): Promise<AppSession> {
+export async function launchApp(options: { userDataDir?: string; skipOnboarding?: boolean } = {}): Promise<AppSession> {
   const userDataDir = options.userDataDir ?? (await mkdtemp(join(tmpdir(), 'superfocus-e2e-')));
   const app = await electron.launch({
     args: ['.'],
@@ -31,6 +31,16 @@ export async function launchApp(options: { userDataDir?: string } = {}): Promise
   const page = await app.firstWindow();
   await page.waitForSelector('[aria-label="Calendar"]');
   await page.waitForFunction(() => !document.body.innerText.includes('Loading…'));
+  if (options.skipOnboarding !== false) {
+    const welcome = page.getByRole('dialog', { name: 'Welcome to Superfocus' });
+    if (await welcome.isVisible().catch(() => false)) {
+      await welcome.getByRole('button', { name: 'Continue with sample data', exact: true }).click();
+      await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
+      await welcome.getByRole('button', { name: /I'll plan later/ }).click();
+      await welcome.getByRole('button', { name: 'Skip tour', exact: true }).click();
+      await expect(welcome).toBeHidden();
+    }
+  }
   // Let the OS settle any initial window tiling before pinning a deterministic size.
   await page.waitForTimeout(1500);
   await app.evaluate(({ BrowserWindow }, size) => {

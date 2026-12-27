@@ -2,9 +2,10 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import { RouterProvider } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  bootstrapStore,
   createBrowserStorageAdapter,
   createLocalStore,
-  ensureSampleData,
+  ensureCoachSyncs,
   toDateKey,
   type LocalStore,
   type StorageAdapter,
@@ -30,7 +31,8 @@ function StoreBootstrap({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    ensureSampleData(store, toDateKey(new Date()))
+    bootstrapStore(store, toDateKey(new Date()))
+      .then(() => ensureCoachSyncs(store))
       .then(() => queryClient.invalidateQueries())
       .catch((error: unknown) => {
         console.error('Failed to prepare the local store', error);
