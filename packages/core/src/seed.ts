@@ -369,7 +369,7 @@ export function createSampleData(todayKey: DateKey, now: Date = new Date()): Sam
 
 export async function seedSampleData(store: LocalStore, todayKey: DateKey, now: Date = new Date()): Promise<SampleData> {
   const data = createSampleData(todayKey, now);
-  await Promise.all([
+  const results = await Promise.allSettled([
     store.seasons.save(data.season),
     ...data.goals.map((goal) => store.goals.save(goal)),
     ...data.tasks.map((task) => store.tasks.save(task)),
@@ -378,6 +378,19 @@ export async function seedSampleData(store: LocalStore, todayKey: DateKey, now: 
     ...data.focusSessions.map((session) => store.focusSessions.save(session)),
     ...data.journalEntries.map((entry) => store.journalEntries.save(entry)),
   ]);
+  const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+  if (failure) {
+    await Promise.allSettled([
+      store.seasons.clear(),
+      store.goals.clear(),
+      store.tasks.clear(),
+      store.subtasks.clear(),
+      store.blocks.clear(),
+      store.focusSessions.clear(),
+      store.journalEntries.clear(),
+    ]);
+    throw failure.reason;
+  }
   return data;
 }
 
@@ -387,8 +400,16 @@ export function ensureSampleData(store: LocalStore, todayKey: DateKey, now: Date
   const existing = seedPromises.get(store);
   if (existing) return existing;
   const promise = (async () => {
-    const [seasons, goals] = await Promise.all([store.seasons.list(), store.goals.list()]);
-    if (seasons.length > 0 || goals.length > 0) return false;
+    const existing = await Promise.all([
+      store.seasons.list(),
+      store.goals.list(),
+      store.tasks.list(),
+      store.subtasks.list(),
+      store.blocks.list(),
+      store.focusSessions.list(),
+      store.journalEntries.list(),
+    ]);
+    if (existing.some((items) => items.length > 0)) return false;
     await seedSampleData(store, todayKey, now);
     return true;
   })();

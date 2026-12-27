@@ -3,8 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  blockCard,
   blockDetail,
+  blockLabel,
   createBlockAt,
   focusScore,
   launchApp,
@@ -82,13 +82,12 @@ test('persists blocks, goals, theme, and display settings across a restart witho
     'aria-pressed',
     'true',
   );
-  await expect(blockCard(second.page, 'Persist me')).toHaveAttribute('aria-label', 'Persist me, 4:00 PM - 5:00 PM');
+  await expect(blockLabel(second.page, 'Persist me')).toHaveAttribute('aria-label', 'Persist me, 4:00 PM - 5:00 PM');
   await expect(navRail(second.page).getByRole('button', { name: 'Persist goal', exact: true })).toBeVisible();
   expect(await focusScore(second.page)).toBe('50% | 1 tasks completed | 1 remaining');
-  await expect(second.page.locator('[data-block-id]').filter({ hasText: 'lunch' })).toHaveAttribute(
-    'aria-label',
-    'lunch, 11:15 AM - 12:30 PM',
-  );
+  await expect(
+    second.page.locator('[data-block-id]').filter({ hasText: 'lunch' }).locator('[data-block-select]'),
+  ).toHaveAttribute('aria-label', 'lunch, 11:15 AM - 12:30 PM');
   const gridHeight = await second.page.evaluate(() =>
     Math.round(document.querySelector('.calendar-content > div')?.getBoundingClientRect().height ?? 0),
   );

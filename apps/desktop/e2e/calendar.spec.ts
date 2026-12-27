@@ -4,6 +4,8 @@ import {
   blockCard,
   blockCardInColumn,
   blockDetail,
+  blockLabel,
+  blockLabelInColumn,
   calendarHeading,
   column,
   createBlockAt,
@@ -41,7 +43,7 @@ test('creates a block by double-clicking the day column and edits it in Block de
   await setView(page, 'Day');
   await createBlockAt(page, today, 16);
 
-  const card = blockCard(page, 'New block');
+  const card = blockLabel(page, 'New block');
   await expect(card).toHaveAttribute('aria-label', 'New block, 16:00 - 17:00');
   const detail = blockDetail(page);
   const titleInput = detail.getByLabel('Block title');
@@ -49,7 +51,7 @@ test('creates a block by double-clicking the day column and edits it in Block de
 
   await titleInput.fill('Write spec');
   await titleInput.press('Enter');
-  await expect(blockCard(page, 'Write spec')).toHaveAttribute('aria-label', 'Write spec, 16:00 - 17:00');
+  await expect(blockLabel(page, 'Write spec')).toHaveAttribute('aria-label', 'Write spec, 16:00 - 17:00');
 
   const typeGroup = detail.getByRole('group', { name: 'Block type' });
   await typeGroup.getByRole('button', { name: 'Event', exact: true }).click();
@@ -77,9 +79,9 @@ test('creates a block by double-clicking the day column and edits it in Block de
   await expect.poll(() => focusScore(page)).toBe('50% | 1 tasks completed | 1 remaining');
 
   await detail.getByLabel('Start time').fill('15:00');
-  await expect(blockCard(page, 'Write spec')).toHaveAttribute('aria-label', 'Write spec, 15:00 - 17:00');
+  await expect(blockLabel(page, 'Write spec')).toHaveAttribute('aria-label', 'Write spec, 15:00 - 17:00');
   await detail.getByLabel('End time').fill('16:30');
-  await expect(blockCard(page, 'Write spec')).toHaveAttribute('aria-label', 'Write spec, 15:00 - 16:30');
+  await expect(blockLabel(page, 'Write spec')).toHaveAttribute('aria-label', 'Write spec, 15:00 - 16:30');
   await expect.poll(() => focusScore(page)).toBe('60% | 1 tasks completed | 1 remaining');
 
   await detail.getByRole('switch', { name: 'All-day', exact: true }).click();
@@ -89,7 +91,7 @@ test('creates a block by double-clicking the day column and edits it in Block de
   await expect.poll(() => focusScore(page)).toBe('0% | 0 tasks completed | 1 remaining');
 
   await detail.getByRole('switch', { name: 'All-day', exact: true }).click();
-  await expect(blockCard(page, 'Write spec')).toHaveAttribute('aria-label', 'Write spec, 09:00 - 10:00');
+  await expect(blockLabel(page, 'Write spec')).toHaveAttribute('aria-label', 'Write spec, 09:00 - 10:00');
   await expect.poll(() => focusScore(page)).toBe('50% | 1 tasks completed | 1 remaining');
 
   await detail.getByRole('button', { name: 'Delete block', exact: true }).click();
@@ -109,28 +111,34 @@ test('moves and resizes blocks with 0.25h snapping and a 15 minute minimum', asy
 
   await setView(page, 'Day');
   await createBlockAt(page, today, 16);
-  await expect(blockCard(page, 'New block')).toHaveAttribute('aria-label', 'New block, 16:00 - 17:00');
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 16:00 - 17:00');
 
   await dragBlock(page, 'New block', { y: 72 });
-  await expect(blockCard(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:00 - 18:00');
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:00 - 18:00');
 
   await dragBlock(page, 'New block', { y: 18 });
-  await expect(blockCard(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:15 - 18:15');
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:15 - 18:15');
 
   await dragBlock(page, 'New block', { y: 10 });
-  await expect(blockCard(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:30 - 18:30');
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:30 - 18:30');
 
   await dragBlock(page, 'New block', { y: 3 });
-  await expect(blockCard(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:30 - 18:30');
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:30 - 18:30');
 
   await resizeBlock(page, 'New block', 'end', 36);
-  await expect(blockCard(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:30 - 19:00');
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:30 - 19:00');
 
   await resizeBlock(page, 'New block', 'start', -36);
-  await expect(blockCard(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:00 - 19:00');
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:00 - 19:00');
 
   await resizeBlock(page, 'New block', 'end', -1000);
-  await expect(blockCard(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:00 - 17:15');
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:00 - 17:15');
+
+  await resizeBlock(page, 'New block', 'end', 36);
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:00 - 17:45');
+
+  await resizeBlock(page, 'New block', 'end', -1000);
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 17:00 - 17:15');
 
   const store = await waitForStore(session, (value) => {
     const blocks = Object.values(value.collections.blocks ?? {});
@@ -141,6 +149,36 @@ test('moves and resizes blocks with 0.25h snapping and a 15 minute minimum', asy
     return start.getHours() === 17 && start.getMinutes() === 0 && end.getHours() === 17 && end.getMinutes() === 15;
   });
   expect(Object.keys(store.collections.blocks ?? {})).toHaveLength(12);
+});
+
+test('completes a scheduled task block together with its task and keeps it out of the reality lane', async () => {
+  session = await launchApp();
+  const { page } = session;
+  const today = await todayKey(page);
+  const monday = mondayOf(today);
+  const offset = Math.round(
+    (new Date(`${today}T12:00:00`).getTime() - new Date(`${monday}T12:00:00`).getTime()) / 86_400_000,
+  );
+
+  await setView(page, 'Day');
+  for (let index = 0; index < offset; index += 1) {
+    await page.keyboard.press('ArrowLeft');
+  }
+  await expect(calendarHeading(page)).toContainText('Mon');
+  await expect(page.getByRole('button', { name: 'Complete Morning run', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Complete Backtest PMT strategy v2', exact: true })).toHaveCount(1);
+  expect(await focusScore(page)).toBe('0% | 0 tasks completed | 1 remaining');
+
+  await page.getByRole('button', { name: 'Complete Backtest PMT strategy v2', exact: true }).click();
+  await expect.poll(() => focusScore(page)).toBe('100% | Day complete');
+
+  await waitForStore(session, (value) => {
+    const tasks = Object.values(value.collections.tasks ?? {});
+    const task = tasks.find((item) => item.title === 'Backtest PMT strategy v2');
+    const blocks = Object.values(value.collections.blocks ?? {});
+    const block = blocks.find((item) => item.title === 'Backtest PMT strategy v2');
+    return Boolean(task?.completedAt) && block?.isCompleted === true;
+  });
 });
 
 test('completes blocks and planned tasks and updates the focus score', async () => {
@@ -261,13 +299,13 @@ test('moves blocks across days and times in Week view', async () => {
   if (!mondayBox) throw new Error('No Monday column');
 
   await dragBlock(page, 'Backtest PMT strategy v2', { x: mondayBox.width, y: 0 }, { scrollTo: 13 * 72 - 300 });
-  await expect(blockCardInColumn(page, tuesday, 'Backtest PMT strategy v2')).toHaveAttribute(
+  await expect(blockLabelInColumn(page, tuesday, 'Backtest PMT strategy v2')).toHaveAttribute(
     'aria-label',
     'Backtest PMT strategy v2, 13:00 - 14:30',
   );
 
   await dragBlock(page, 'Backtest PMT strategy v2', { y: 72 }, { scrollTo: 13 * 72 - 300 });
-  await expect(blockCardInColumn(page, tuesday, 'Backtest PMT strategy v2')).toHaveAttribute(
+  await expect(blockLabelInColumn(page, tuesday, 'Backtest PMT strategy v2')).toHaveAttribute(
     'aria-label',
     'Backtest PMT strategy v2, 14:00 - 15:30',
   );
@@ -330,7 +368,7 @@ test('moves contained blocks with protected time and respects the setting', asyn
 
   await scrollGrid(page, 9 * 72 - 300);
   await dragBlock(page, 'Deep work', { y: 72 }, { scrollTo: 9 * 72 - 300, grabY: 10 });
-  await expect(blockCardInColumn(page, monday, 'New block')).toHaveAttribute('aria-label', 'New block, 10:30 - 11:30');
+  await expect(blockLabelInColumn(page, monday, 'New block')).toHaveAttribute('aria-label', 'New block, 10:30 - 11:30');
 
   let store = await waitForStore(session, (value) => {
     const blocks = Object.values(value.collections.blocks ?? {});
@@ -351,8 +389,8 @@ test('moves contained blocks with protected time and respects the setting', asyn
   await page.keyboard.press('Escape');
 
   await dragBlock(page, 'Deep work', { y: 72 }, { scrollTo: 10 * 72 - 300, grabY: 10 });
-  await expect(blockCardInColumn(page, monday, 'Deep work')).toHaveAttribute('aria-label', 'Deep work, 11:00 - 13:00');
-  await expect(blockCardInColumn(page, monday, 'New block')).toHaveAttribute('aria-label', 'New block, 10:30 - 11:30');
+  await expect(blockLabelInColumn(page, monday, 'Deep work')).toHaveAttribute('aria-label', 'Deep work, 11:00 - 13:00');
+  await expect(blockLabelInColumn(page, monday, 'New block')).toHaveAttribute('aria-label', 'New block, 10:30 - 11:30');
 
   store = await waitForStore(session, (value) => {
     const blocks = Object.values(value.collections.blocks ?? {});
@@ -405,7 +443,7 @@ test('changes display density and clock format', async () => {
 
   await setView(page, 'Day');
   expect(await gridHeight()).toBe(1728);
-  await expect(page.locator('[data-block-id]').filter({ hasText: 'lunch' })).toHaveAttribute(
+  await expect(page.locator('[data-block-id]').filter({ hasText: 'lunch' }).locator('[data-block-select]')).toHaveAttribute(
     'aria-label',
     'lunch, 11:15 - 12:30',
   );
@@ -414,7 +452,7 @@ test('changes display density and clock format', async () => {
   await page.getByRole('button', { name: 'Compact', exact: true }).click();
   await expect.poll(gridHeight).toBe(1152);
   await page.getByRole('button', { name: '12-hour', exact: true }).click();
-  await expect(page.locator('[data-block-id]').filter({ hasText: 'lunch' })).toHaveAttribute(
+  await expect(page.locator('[data-block-id]').filter({ hasText: 'lunch' }).locator('[data-block-select]')).toHaveAttribute(
     'aria-label',
     'lunch, 11:15 AM - 12:30 PM',
   );
@@ -431,7 +469,7 @@ test('changes display density and clock format', async () => {
   await page.getByRole('button', { name: 'Default', exact: true }).click();
   await page.getByRole('button', { name: '24-hour', exact: true }).click();
   await expect.poll(gridHeight).toBe(1728);
-  await expect(page.locator('[data-block-id]').filter({ hasText: 'lunch' })).toHaveAttribute(
+  await expect(page.locator('[data-block-id]').filter({ hasText: 'lunch' }).locator('[data-block-select]')).toHaveAttribute(
     'aria-label',
     'lunch, 11:15 - 12:30',
   );

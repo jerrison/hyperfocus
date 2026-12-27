@@ -135,7 +135,7 @@ On first launch `ensureSampleData(store, today)` seeds the Winter 2026 sample se
 - **Blocks**: double-click an empty column to create a 1-hour block; drag to move (0.25 h snap, 5 px threshold, cross-day in Week view); drag the top/bottom handle to resize (15-minute minimum); complete/reopen from the card or Block detail; edit title, type (Task/Event/Protected), goal, start/end, notes, all-day, and delete in Block detail; recurring blocks split into a single-day exception when moved, resized, completed, or deleted ("this occurrence"), or delete the whole series.
 - **Protected time**: show/hide, "Move blocks with protected time" (dragging a protected block carries the blocks inside it), and the reality-lane toggle in Day view.
 - **Focus score**: the original's formula (completed minutes ÷ planned minutes over counted blocks and planned tasks, excluding protected, all-day, and excluded blocks) shown in the right panel, the top-bar popover, and updated live as blocks and planned tasks are completed.
-- **Persistence**: blocks, tasks, goals, calendar settings, and the UI state (view, date, theme, rail width, right panel) survive a restart; sample data is not reseeded.
+- **Persistence**: blocks, tasks, goals, calendar settings, and the UI state (view, theme, rail width, right panel) survive a restart; sample data is not reseeded.
 - **Keyboard shortcuts**: `D` / `W` / `M` switch views, `T` jumps to today, `←` / `→` move by day/week/month, `Esc` clears the selection, `Cmd/Ctrl+B` toggles the right panel.
 - **Placeholders**: Season, Toolkit, Tasks, Journal routes render placeholder cards; the top-bar pills, coach bar, settings gear, and sync button show toasts for their follow-up tickets.
 
@@ -160,11 +160,12 @@ $ eslint .
 $ pnpm test
 ✓ |core| src/ids.test.ts (2 tests)
 ✓ |core| src/store.test.ts (5 tests)
-✓ |core| src/adapters.test.ts (5 tests)
-✓ |core| src/calendar.test.ts (14 tests)
-✓ |ui| src/App.test.tsx (9 tests)
-Test Files  5 passed (5)
-Tests       35 passed (35)
+✓ |core| src/adapters.test.ts (7 tests)
+✓ |core| src/calendar.test.ts (16 tests)
+✓ |ui| src/lib/calendar.test.ts (10 tests)
+✓ |ui| src/App.test.tsx (10 tests)
+Test Files  6 passed (6)
+Tests       50 passed (50)
 
 $ pnpm test:e2e
 $ pnpm build && pnpm --filter @superfocus/desktop test:e2e
@@ -172,14 +173,14 @@ dist/web/index.html + assets (705.87 kB JS, 44.58 kB CSS)
 out/main/index.js  182.72 kB
 out/preload/index.js 0.93 kB
 out/renderer/index.html + mini/ + reminder/ + shield/ + spotlight/
-Running 24 tests using 1 worker
-  24 passed (1.0m)
+Running 26 tests using 1 worker
+  26 passed (1.0m)
 ```
 
 What the E2E suite (`apps/desktop/e2e`, Playwright `_electron` against the built app, isolated `SUPERFOCUS_USER_DATA_DIR` per test) covers:
 
 - **Shell** (`shell.spec.ts`): launch + sample-data seed to disk, Day/Week/Month switch, prev/next + Today in all three views, keyboard shortcuts (`D`/`W`/`M`/`T`/arrows/`Esc`/`Cmd-Ctrl+B`), rail collapse/expand/resize/reset, goal filter, new season goal and support area, theme toggle, top-bar/coach/settings toasts and popovers, placeholder routes.
-- **Calendar** (`calendar.spec.ts`): create by double-click, Block detail edits (title, type, goal, start/end, notes, completed, all-day, delete), drag move with 0.25 h snapping and 5 px threshold, resize with 15-minute minimum, complete/reopen blocks and planned tasks with focus-score updates, recurring occurrence complete/delete and series delete, cross-day drag in Week view, overlap lanes, protected-time drag moving contained blocks (and the setting off), protected-time and reality-lane toggles, display density and 12/24-hour clock, all-day row deadlines/blocks/collapse, Month cell → Day, goal filter.
+- **Calendar** (`calendar.spec.ts`): create by double-click, Block detail edits (title, type, goal, start/end, notes, completed, all-day, delete), drag move with 0.25 h snapping and 5 px threshold, resize with 15-minute minimum (including resizing a 15-minute block back up), complete/reopen blocks and planned tasks with focus-score updates, completing a scheduled task block together with its task (and keeping scheduled tasks out of the reality lane), recurring occurrence complete/delete and series delete, cross-day drag in Week view, overlap lanes, protected-time drag moving contained blocks (and the setting off), protected-time and reality-lane toggles, display density and 12/24-hour clock, all-day row deadlines/blocks/collapse, Month cell → Day, goal filter.
 - **Persistence** (`persistence.spec.ts`): block, goal, theme, density, clock, and view survive a restart with the same user data dir and the sample data is not reseeded; the store is written inside the configured user data directory.
 
 What is not covered by automated tests: real OS-level window tiling/positioning, the original app's live data (never touched), Windows/Android/iOS builds and runtime (CI builds them; only macOS runs the E2E suite), and the placeholder surfaces' future behavior.
@@ -194,7 +195,7 @@ Screenshots of the running app (Day, Week, Month, dark Day, Day after restart) a
 | --- | --- | --- | --- |
 | `quality` | ubuntu-latest | `pnpm install --frozen-lockfile`, typecheck, lint, test, web build. | — |
 | `desktop-macos` | macos-latest | Desktop build + unsigned `electron-builder --mac --dir`. | Apple Developer ID certificate + notarization secrets (GTD-275). |
-| `e2e` | macos-latest | `pnpm test:e2e`: build the desktop app and run the Playwright `_electron` suite (24 tests). | — |
+| `e2e` | macos-latest | `pnpm test:e2e`: build the desktop app and run the Playwright `_electron` suite (26 tests). | — |
 | `desktop-windows` | windows-latest | Desktop build + unsigned `electron-builder --win --dir`. | Windows code-signing certificate (GTD-277). |
 | `android` | ubuntu-latest | Web build, `cap add android`, `cap sync android`, `./gradlew assembleDebug`. | Android SDK + JDK 21 on the runner; upload keystore secrets for release (GTD-278). |
 | `ios` | macos-latest | Web build, `cap add ios`, `cap sync ios`, unsigned simulator `xcodebuild`. | Xcode on the runner; Apple team, certificates, provisioning profiles for device/TestFlight (GTD-276). |

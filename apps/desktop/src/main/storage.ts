@@ -24,6 +24,10 @@ export function createDesktopStorage(): JsonFileStorageAdapter {
       await writeFile(tempPath, contents, 'utf8');
       await rename(tempPath, filePath);
     },
+    async backup(contents) {
+      await mkdir(dirname(filePath), { recursive: true });
+      await writeFile(`${filePath}.corrupt-${Date.now()}.bak`, contents, 'utf8');
+    },
   };
   return new JsonFileStorageAdapter(io);
 }

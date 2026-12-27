@@ -1,7 +1,17 @@
-import { expandBlocks, newBlockId, timestampFor, type Block, type DateKey } from '@superfocus/core';
+import { expandBlocks, newBlockId, timestampFor, type Block, type DateKey, type Task } from '@superfocus/core';
 
 export interface BlockSaver {
   mutateAsync: (block: Block) => Promise<unknown>;
+}
+
+export interface TaskSaver {
+  mutateAsync: (task: Task) => Promise<unknown>;
+}
+
+export async function setTaskCompleted(task: Task, completed: boolean, save: TaskSaver): Promise<Task> {
+  const updated: Task = { ...task, completedAt: completed ? new Date().toISOString() : null };
+  await save.mutateAsync(updated);
+  return updated;
 }
 
 export async function setBlockOccurrenceCompleted(

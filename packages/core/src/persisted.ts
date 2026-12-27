@@ -13,6 +13,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+export function isPersistedStore(raw: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) && isRecord(parsed.collections);
+  } catch {
+    return false;
+  }
+}
+
 export function parsePersistedStore(raw: string | null): PersistedStore {
   if (!raw) return emptyPersistedStore();
   try {

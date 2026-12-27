@@ -11,6 +11,7 @@ import {
   fromDateKey,
   monthGridKeys,
   parseRecurrence,
+  seedSampleData,
   startOfWeek,
   timestampFor,
   toDateKey,
@@ -175,5 +176,40 @@ describe('sample data', () => {
     expect(await store.goals.list()).toHaveLength(7);
     expect(await store.blocks.list()).toHaveLength(11);
     expect(await store.seasons.list()).toHaveLength(1);
+  });
+
+  it('does not reseed after goals and seasons are deleted while other data remains', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    expect(await ensureSampleData(store, TODAY)).toBe(true);
+    await store.seasons.clear();
+    await store.goals.clear();
+    expect(await ensureSampleData(store, TODAY)).toBe(false);
+    expect(await store.goals.list()).toHaveLength(0);
+    expect(await store.blocks.list()).toHaveLength(11);
+  });
+
+  it('rolls back a failed seed so the next attempt can retry', async () => {
+    const base = new MemoryStorageAdapter();
+    let failNextBlock = true;
+    const flaky = {
+      get: (collection: Parameters<typeof base.get>[0], id: string) => base.get(collection, id),
+      put: async (collection: Parameters<typeof base.put>[0], id: string, value: unknown) => {
+        if (collection === 'blocks' && failNextBlock) {
+          failNextBlock = false;
+          throw new Error('disk full');
+        }
+        return base.put(collection, id, value);
+      },
+      delete: (collection: Parameters<typeof base.delete>[0], id: string) => base.delete(collection, id),
+      list: (collection: Parameters<typeof base.list>[0]) => base.list(collection),
+      clear: (collection: Parameters<typeof base.clear>[0]) => base.clear(collection),
+    };
+    const store = createLocalStore(flaky);
+    await expect(seedSampleData(store, TODAY)).rejects.toThrow('disk full');
+    expect(await store.seasons.list()).toHaveLength(0);
+    expect(await store.goals.list()).toHaveLength(0);
+    expect(await store.blocks.list()).toHaveLength(0);
+    expect(await ensureSampleData(store, TODAY)).toBe(true);
+    expect(await store.blocks.list()).toHaveLength(11);
   });
 });

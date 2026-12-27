@@ -22,16 +22,22 @@ function fakeKeyValueStorage(): KeyValueStorage {
   };
 }
 
-function fakeJsonFileIO(initial: string | null = null): JsonFileIO & { contents: string | null; writes: number } {
+function fakeJsonFileIO(
+  initial: string | null = null,
+): JsonFileIO & { contents: string | null; writes: number; backups: string[] } {
   const io = {
     contents: initial,
     writes: 0,
+    backups: [] as string[],
     async read() {
       return io.contents;
     },
     async write(contents: string) {
       io.writes += 1;
       io.contents = contents;
+    },
+    async backup(contents: string) {
+      io.backups.push(contents);
     },
   };
   return io;
@@ -108,5 +114,27 @@ describe('JsonFileStorageAdapter', () => {
     expect(await missing.list('blocks')).toEqual([]);
     const corrupt = new JsonFileStorageAdapter(fakeJsonFileIO('{oops'));
     expect(await corrupt.list('blocks')).toEqual([]);
+  });
+
+  it('backs up a corrupt file before the first write overwrites it', async () => {
+    const io = fakeJsonFileIO('{oops');
+    const adapter = new JsonFileStorageAdapter(io);
+    expect(await adapter.list('tasks')).toEqual([]);
+    await adapter.put('tasks', 'a', { id: 'a', title: 'One' });
+    expect(io.backups).toEqual(['{oops']);
+    expect(io.contents).toContain('One');
+    await adapter.put('tasks', 'b', { id: 'b', title: 'Two' });
+    expect(io.backups).toEqual(['{oops']);
+  });
+
+  it('propagates read errors instead of resetting the file', async () => {
+    const io = fakeJsonFileIO('{"version":1,"collections":{}}');
+    io.read = async () => {
+      throw new Error('EACCES');
+    };
+    const adapter = new JsonFileStorageAdapter(io);
+    await expect(adapter.list('tasks')).rejects.toThrow('EACCES');
+    await expect(adapter.put('tasks', 'a', { id: 'a' })).rejects.toThrow('EACCES');
+    expect(io.writes).toBe(0);
   });
 });

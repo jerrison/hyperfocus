@@ -118,6 +118,22 @@ test('navigates days, weeks, and months with prev/next and Today', async () => {
   await expect(heading).toHaveText(monthTitle);
 });
 
+test('keeps the current date when switching views from the top bar', async () => {
+  session = await launchApp();
+  const { page } = session;
+  const heading = calendarHeading(page);
+
+  await setView(page, 'Day');
+  const todayTitle = await heading.innerText();
+  await page.getByRole('button', { name: 'Next day', exact: true }).click();
+  const nextTitle = await heading.innerText();
+  expect(nextTitle).not.toBe(todayTitle);
+
+  await setView(page, 'Week');
+  await setView(page, 'Day');
+  await expect(heading).toHaveText(nextTitle);
+});
+
 test('keyboard shortcuts switch views, navigate, clear selection, and toggle the right panel', async () => {
   session = await launchApp();
   const { page } = session;

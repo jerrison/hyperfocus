@@ -62,7 +62,7 @@ export function layoutDayBlocks(items: LayoutInput[]): Map<string, SlotLayout> {
       laneEnds[lane] = item.end;
     }
     const capped = Math.min(lane, MAX_LANES);
-    const left = capped * LANE_INDENT_PCT;
+    const left = Math.min(capped * LANE_INDENT_PCT, 100 - MIN_LANE_WIDTH_PCT);
     const width = Math.max(100 - left, MIN_LANE_WIDTH_PCT);
     result.set(item.id, { left, width, zIndex: capped + 1 });
   }

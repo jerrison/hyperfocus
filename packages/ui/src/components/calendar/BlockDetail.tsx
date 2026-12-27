@@ -3,13 +3,21 @@ import { Cancel01Icon, Delete01Icon } from '@hugeicons/core-free-icons';
 import {
   addDays,
   dateKeyOfTimestamp,
+  defaultCalendarSettings,
   timestampFor,
   type Block,
   type BlockOccurrence,
   type BlockType,
 } from '@superfocus/core';
 import { toast } from 'sonner';
-import { useDeleteBlock, useGoals, useSaveBlock } from '../../data/queries';
+import {
+  useCalendarSettings,
+  useDeleteBlock,
+  useGoals,
+  useSaveBlock,
+  useSaveTask,
+  useTasks,
+} from '../../data/queries';
 import { setBlockOccurrenceCompleted } from '../../lib/blockActions';
 import { formatTimeRange } from '../../lib/calendar';
 import { Icon } from '../../lib/icons';
@@ -38,11 +46,14 @@ function inputToMinutes(value: string): number | null {
 
 export function BlockDetail({ block, occurrence }: { block: Block; occurrence: BlockOccurrence }) {
   const goals = useGoals().data ?? [];
+  const tasks = useTasks().data ?? [];
+  const settings = useCalendarSettings().data ?? defaultCalendarSettings;
   const saveBlock = useSaveBlock();
+  const saveTask = useSaveTask();
   const deleteBlock = useDeleteBlock();
   const clearSelection = useUiStore((state) => state.clearSelection);
   const selectBlock = useUiStore((state) => state.selectBlock);
-  const clock24 = true;
+  const clock24 = settings.timeFormat === '24h';
 
   const [title, setTitle] = useState(block.title);
   const [notes, setNotes] = useState(block.notes);
@@ -231,6 +242,10 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
           onCheckedChange={(checked) => {
             void setBlockOccurrenceCompleted(block, occurrence.dateKey, checked, saveBlock).then((updated) => {
               if (updated.id !== block.id) selectBlock(updated.id, occurrence.dateKey);
+              if (block.taskId) {
+                const task = tasks.find((item) => item.id === block.taskId);
+                if (task) saveTask.mutate({ ...task, completedAt: checked ? new Date().toISOString() : null });
+              }
             });
           }}
         />

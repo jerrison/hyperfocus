@@ -184,6 +184,14 @@ export function blockCardInColumn(page: Page, dateKey: string, title: string) {
   return page.locator(`[data-date="${dateKey}"] [data-block-id]`).filter({ hasText: title }).first();
 }
 
+export function blockLabel(page: Page, title: string) {
+  return blockCard(page, title).locator('[data-block-select]');
+}
+
+export function blockLabelInColumn(page: Page, dateKey: string, title: string) {
+  return blockCardInColumn(page, dateKey, title).locator('[data-block-select]');
+}
+
 export async function dragBlock(
   page: Page,
   title: string,

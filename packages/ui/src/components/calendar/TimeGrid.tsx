@@ -172,6 +172,7 @@ export function TimeGrid({
   ) => {
     if (event.button !== 0) return;
     event.stopPropagation();
+    const captureTarget = event.currentTarget;
     const dayIndex = dates.indexOf(occurrenceDate);
     const columnWidth = (columnsRef.current?.clientWidth ?? 0) / Math.max(dates.length, 1);
     dragRef.current = {
@@ -198,6 +199,11 @@ export function TimeGrid({
       if (!current.started) {
         if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
         current.started = true;
+        try {
+          captureTarget.setPointerCapture?.(moveEvent.pointerId);
+        } catch {
+          // Pointer capture is best effort; window listeners still handle the drag.
+        }
       }
       const deltaHours = snapHours(dy / hourHeight);
       if (current.mode === 'move') {
@@ -227,10 +233,15 @@ export function TimeGrid({
       });
     };
 
-    const onUp = () => {
+    const onUp = (upEvent: PointerEvent) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      try {
+        captureTarget.releasePointerCapture?.(upEvent.pointerId);
+      } catch {
+        // Capture may already be released.
+      }
       const current = dragRef.current;
       dragRef.current = null;
       setPreview(null);

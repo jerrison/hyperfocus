@@ -1,4 +1,4 @@
-import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import { CheckIcon } from '@hugeicons/core-free-icons';
 import type { Block, DateKey } from '@superfocus/core';
 import { formatTimeRange, type SlotLayout } from '../../lib/calendar';
@@ -49,6 +49,7 @@ export function BlockCard({
   const showTime = height >= 55;
   const twoLines = height >= 72;
   const isTask = block.type === 'task' || block.type === 'habit';
+  const label = `${block.title}, ${formatTimeRange(startHours * 60, endHours * 60, clock24)}`;
 
   const style: CSSProperties = isProtected
     ? {
@@ -75,46 +76,41 @@ export function BlockCard({
         color: selected ? '#ffffff' : colors.textColor,
       };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      onSelect();
-    }
-  };
-
   return (
     <div
-      role="button"
-      tabIndex={0}
       data-block-id={block.id}
       data-block-type={block.type}
-      aria-label={`${block.title}, ${formatTimeRange(startHours * 60, endHours * 60, clock24)}`}
-      aria-pressed={selected}
-      onClick={onSelect}
-      onKeyDown={handleKeyDown}
       onPointerDown={onPointerDownBody}
       className={cn(
-        'pointer-events-auto absolute cursor-pointer overflow-hidden rounded-md border text-left transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'pointer-events-auto absolute cursor-pointer overflow-hidden rounded-md border text-left transition-colors select-none',
         dragging && 'shadow-lg',
         block.isCompleted && !isProtected && 'opacity-80',
       )}
       style={style}
     >
-      {!isProtected && height >= 24 ? (
+      {!isProtected ? (
         <>
           <div
-            className="absolute inset-x-0 top-0 z-10 h-1.5 cursor-ns-resize"
+            className={cn('absolute inset-x-0 top-0 z-10 cursor-ns-resize', compact ? 'h-1' : 'h-1.5')}
             onPointerDown={onPointerDownResizeStart}
           />
           <div
-            className="absolute inset-x-0 bottom-0 z-10 h-1.5 cursor-ns-resize"
+            className={cn('absolute inset-x-0 bottom-0 z-10 cursor-ns-resize', compact ? 'h-1' : 'h-1.5')}
             onPointerDown={onPointerDownResizeEnd}
           />
         </>
       ) : null}
+      <button
+        type="button"
+        data-block-select=""
+        aria-label={label}
+        aria-pressed={selected}
+        onClick={onSelect}
+        className="absolute inset-0 z-0 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      />
       <div
         className={cn(
-          'flex h-full flex-col overflow-hidden',
+          'pointer-events-none relative flex h-full flex-col overflow-hidden',
           compact ? 'justify-center px-2' : showTime ? 'px-3 py-2' : 'px-2 py-1',
         )}
       >

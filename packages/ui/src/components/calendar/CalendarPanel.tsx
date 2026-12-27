@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import {
   addDays,
+  dateKeyOfTimestamp,
   defaultCalendarSettings,
   expandBlocks,
   fromDateKey,
@@ -23,7 +24,7 @@ import {
   useSaveTask,
   useTasks,
 } from '../../data/queries';
-import { setBlockOccurrenceCompleted } from '../../lib/blockActions';
+import { setBlockOccurrenceCompleted, setTaskCompleted } from '../../lib/blockActions';
 import { layoutDayBlocks, shiftDate, visibleDates } from '../../lib/calendar';
 import { resolveGoalColors } from '../../lib/goalColors';
 import { useUiStore } from '../../state/uiStore';
@@ -166,18 +167,24 @@ export function CalendarPanel() {
   const stackByDate = useMemo(() => {
     const map = new Map<DateKey, Task[]>();
     for (const dateKey of dates) {
+      const scheduledTaskIds = new Set(
+        expandBlocks(blocks, dateKey, addDays(dateKey, 60))
+          .filter((occurrence) => !occurrence.block.isAllDay && occurrence.block.taskId !== null)
+          .map((occurrence) => occurrence.block.taskId),
+      );
       const items = tasks
         .filter(
           (task) =>
             task.plannedFor === dateKey &&
             task.completedAt === null &&
+            !scheduledTaskIds.has(task.id) &&
             (!selectedGoalId || task.goalId === selectedGoalId),
         )
         .sort((a, b) => (a.plannedOrder ?? 0) - (b.plannedOrder ?? 0));
       if (items.length > 0) map.set(dateKey, items);
     }
     return map;
-  }, [dates, tasks, selectedGoalId]);
+  }, [dates, tasks, blocks, selectedGoalId]);
 
   const monthCounts = useMemo(() => {
     const map = new Map<DateKey, number>();
@@ -298,12 +305,26 @@ export function CalendarPanel() {
   };
 
   const toggleBlockComplete = async (block: Block, occurrenceDate: DateKey) => {
-    const updated = await setBlockOccurrenceCompleted(block, occurrenceDate, !block.isCompleted, saveBlock);
+    const completed = !block.isCompleted;
+    const updated = await setBlockOccurrenceCompleted(block, occurrenceDate, completed, saveBlock);
     if (updated.id !== block.id) selectBlock(updated.id, occurrenceDate);
+    if (block.taskId) {
+      const task = tasks.find((item) => item.id === block.taskId);
+      if (task) await setTaskCompleted(task, completed, saveTask);
+    }
   };
 
   const toggleTaskComplete = (task: Task) => {
-    saveTask.mutate({ ...task, completedAt: task.completedAt ? null : new Date().toISOString() });
+    const completed = task.completedAt === null;
+    void setTaskCompleted(task, completed, saveTask);
+    for (const block of blocks) {
+      if (block.taskId !== task.id) continue;
+      if (block.recurrence) {
+        void setBlockOccurrenceCompleted(block, dateKeyOfTimestamp(block.startTime), completed, saveBlock);
+      } else {
+        saveBlock.mutate({ ...block, isCompleted: completed });
+      }
+    }
   };
 
   const updateSettings = (next: CalendarSettings) => {
@@ -328,6 +349,7 @@ export function CalendarPanel() {
       ) {
         return;
       }
+      if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
       if (event.metaKey || event.ctrlKey || event.altKey) {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'b') {
           event.preventDefault();

@@ -1,9 +1,10 @@
-import { cloneValue, parsePersistedStore, type PersistedStore } from './persisted';
+import { cloneValue, isPersistedStore, parsePersistedStore, type PersistedStore } from './persisted';
 import type { CollectionName, StorageAdapter } from './storage';
 
 export interface JsonFileIO {
   read(): Promise<string | null>;
   write(contents: string): Promise<void>;
+  backup?(contents: string): Promise<void>;
 }
 
 export class JsonFileStorageAdapter implements StorageAdapter {
@@ -11,6 +12,7 @@ export class JsonFileStorageAdapter implements StorageAdapter {
   #data: PersistedStore | null = null;
   #loading: Promise<PersistedStore> | null = null;
   #writeChain: Promise<void> = Promise.resolve();
+  #corruptRaw: string | null = null;
 
   constructor(io: JsonFileIO) {
     this.#io = io;
@@ -19,21 +21,28 @@ export class JsonFileStorageAdapter implements StorageAdapter {
   async #load(): Promise<PersistedStore> {
     if (this.#data) return this.#data;
     if (!this.#loading) {
-      this.#loading = this.#io
-        .read()
-        .then((raw) => parsePersistedStore(raw))
-        .catch(() => parsePersistedStore(null))
-        .then((data) => {
-          this.#data = data;
-          return data;
-        });
+      this.#loading = this.#io.read().then((raw) => {
+        if (raw !== null && raw.trim().length > 0 && !isPersistedStore(raw)) {
+          this.#corruptRaw = raw;
+        }
+        const data = parsePersistedStore(raw);
+        this.#data = data;
+        return data;
+      });
     }
     return this.#loading;
   }
 
   async #persist(): Promise<void> {
     const snapshot = JSON.stringify(this.#data, null, 2);
-    const write = () => this.#io.write(snapshot);
+    const corruptRaw = this.#corruptRaw;
+    this.#corruptRaw = null;
+    const write = async () => {
+      if (corruptRaw !== null && this.#io.backup) {
+        await this.#io.backup(corruptRaw);
+      }
+      await this.#io.write(snapshot);
+    };
     this.#writeChain = this.#writeChain.then(write, write);
     await this.#writeChain;
   }

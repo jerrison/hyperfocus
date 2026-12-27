@@ -1,6 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
 import { PanelLeftClose, PanelLeftOpen } from '@hugeicons/core-free-icons';
-import { toDateKey } from '@superfocus/core';
 import { toast } from 'sonner';
 import { useAppEnvironment } from '../../environment';
 import { cn } from '../../lib/cn';
@@ -22,12 +21,10 @@ export function TopBar() {
   const toggleRail = useUiStore((state) => state.toggleRail);
   const view = useUiStore((state) => state.view);
   const setView = useUiStore((state) => state.setView);
-  const setCurrentDate = useUiStore((state) => state.setCurrentDate);
   const navigate = useNavigate();
 
   const changeView = (next: CalendarView) => {
     setView(next);
-    setCurrentDate(toDateKey(new Date()));
     void navigate({ to: '/' });
   };
 

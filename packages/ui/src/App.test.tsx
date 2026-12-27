@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MemoryStorageAdapter, toDateKey } from '@superfocus/core';
 import { App } from './App';
@@ -146,6 +146,37 @@ describe('App shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tasks' }));
     expect(await screen.findByRole('heading', { name: 'Tasks' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tasks' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('completes a scheduled task block together with its task', async () => {
+    const storage = new MemoryStorageAdapter();
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    const now = new Date();
+    const mondayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
+    mondayDate.setDate(mondayDate.getDate() - ((mondayDate.getDay() + 6) % 7));
+    act(() => useUiStore.setState({ currentDate: toDateKey(mondayDate) }));
+
+    const card = await screen.findByTestId('focus-score-card');
+    expect(within(card).getByText('0%')).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Complete Backtest PMT strategy v2' }));
+    await waitFor(() => expect(within(card).getByText('100%')).toBeInTheDocument());
+    expect(within(card).getByText('Day complete')).toBeInTheDocument();
+
+    await waitFor(async () => {
+      const tasks = await storage.list('tasks');
+      const task = tasks.find((item) => (item as { title: string }).title === 'Backtest PMT strategy v2') as
+        | { completedAt: string | null }
+        | undefined;
+      expect(task?.completedAt).not.toBeNull();
+    });
+    const blocks = await storage.list('blocks');
+    const block = blocks.find((item) => (item as { title: string }).title === 'Backtest PMT strategy v2') as
+      | { isCompleted: boolean }
+      | undefined;
+    expect(block?.isCompleted).toBe(true);
   });
 
   it('persists created blocks to the storage adapter', async () => {
