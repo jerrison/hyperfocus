@@ -456,6 +456,67 @@ describe('BlockingController', () => {
     expect(h.shield.hidden).toBe(1);
   });
 
+  it('blocks every app when allowlists do not overlap', async () => {
+    const h = await setup();
+    await createBlockingPreset(
+      h.store,
+      {
+        name: 'Focus allow',
+        mode: 'allow',
+        desktopApps: [{ bundleId: 'com.apple.Safari', name: 'Safari', icon: null }],
+        locksDuring: { focus: true },
+      },
+      NOW,
+    );
+    await createBlockingPreset(
+      h.store,
+      {
+        name: 'Protected allow',
+        mode: 'allow',
+        desktopApps: [{ bundleId: 'com.apple.Mail', name: 'Mail', icon: null }],
+        locksDuring: { protectedTime: true },
+      },
+      NOW,
+    );
+    await h.store.focusSessions.save(
+      focusSessionSchema.parse({
+        id: newFocusSessionId(),
+        blockId: null,
+        taskId: null,
+        status: 'active',
+        startedAt: new Date(NOW.getTime() - 60_000).toISOString(),
+        plannedDurationMs: null,
+        pauses: [],
+        endedAt: null,
+        actualFocusDurationMs: null,
+      }),
+    );
+    await h.store.blocks.save(
+      blockSchema.parse({
+        id: newBlockId(),
+        title: 'Deep work block',
+        notes: '',
+        type: 'protected',
+        startTime: new Date(NOW.getTime() - 30 * 60_000).toISOString(),
+        endTime: new Date(NOW.getTime() + 30 * 60_000).toISOString(),
+        goalId: null,
+        taskId: null,
+        isCompleted: false,
+        isAllDay: false,
+        ritual: null,
+        recurrence: null,
+        recurrenceExceptions: [],
+        excludedFromFocusScore: false,
+        energyRating: null,
+        reflection: null,
+        source: 'local',
+        externalId: null,
+      }),
+    );
+    await h.controller.refresh();
+    expect(h.helper.last('shield')?.args).toEqual(['shield', '--apps', 'com.apple.mail,com.apple.safari', '--block-all']);
+  });
+
   it('shows an active lock before a reached budget for the same app', async () => {
     const h = await setup();
     await addFocusLock(h);

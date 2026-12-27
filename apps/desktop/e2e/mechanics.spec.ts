@@ -311,6 +311,7 @@ test('native helper dry-run matches the mechanics', async () => {
   ) as { targets?: Array<{ bundleId: string }> };
   expect(emptyAllow.targets).toEqual([]);
 
+
   const watchDry = JSON.parse(
     (await runHelper(['watch', '--apps', 'com.tinyspeck.slackmacgap', '--dry-run'])).stdout,
   ) as { dryRun?: boolean; front?: string | null };
@@ -327,6 +328,16 @@ test('native helper dry-run matches the mechanics', async () => {
     'com.apple.screenshot.launcher',
     'com.apple.voiceoverutility',
   ]);
+  const blockAll = JSON.parse(
+    (await runHelper(['shield', '--apps', 'com.tinyspeck.slackmacgap', '--block-all', '--dry-run'])).stdout,
+  ) as { blockAll?: boolean; targets?: Array<{ bundleId: string }> };
+  expect(blockAll.blockAll).toBe(true);
+  const expectedBlockAll = running
+    .filter((app) => app.bundleId && !exempt.has(app.bundleId.toLowerCase()))
+    .map((app) => app.bundleId!.toLowerCase())
+    .sort();
+  expect((blockAll.targets ?? []).map((target) => target.bundleId.toLowerCase()).sort()).toEqual(expectedBlockAll);
+
   const candidate = running.find((app) => app.bundleId && !exempt.has(app.bundleId.toLowerCase()));
   if (candidate?.bundleId) {
     const id = candidate.bundleId;

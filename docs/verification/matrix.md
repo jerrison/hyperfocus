@@ -155,7 +155,7 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 | --- | --- | --- | --- |
 | Presets: block/allow, websites, desktop apps, duplicate/edit/delete | ✅ | `e2e/blocking.spec.ts`; `ui/BlockingSettings.test.tsx`; `core/blocking.test.ts` | Allowlist presets do not block websites (only blocklist presets and budgets) — accepted limit |
 | Lock during focus sessions, protected time, sleep, Top Thing | ✅ | `e2e/blocking.spec.ts` focus/protected/Top Thing; `core/blocking.test.ts` sleep; `ui/BlockingSettings.test.tsx` | — |
-| Shield window 420 px, centred one third down, lock/budget/focus/top-thing cards | ✅ | `e2e/mechanics.spec.ts`; `e2e/blocking.spec.ts`; `main/shieldWindow.test.ts`; `core/mechanics.test.ts`; render `clone/22` | — |
+| Shield window 420 px, centred one third down (repositions when resized), lock/budget/focus/top-thing cards | ✅ | `e2e/mechanics.spec.ts`; `e2e/blocking.spec.ts`; `main/shieldWindow.test.ts`; `core/mechanics.test.ts`; render `clone/22` | — |
 | Hold-to-unlock opt-in (10/20/30/60 s, default off) | ✅ | `e2e/blocking.spec.ts` hold-off default and hold-on; `ui/BlockingSettings.test.tsx`; `ui/ShieldWindow.test.tsx`; `core/mechanics.test.ts` | — |
 | Timed 5-minute unlock clamped to protected end | ✅ | `main/blockingController.test.ts` timed-clamp test; `core/mechanics.test.ts`; `e2e/blocking.spec.ts` covers the timed unlock flow | — |
 | Reason unlock saved to Journal (500-char cap) | ✅ | `e2e/blocking.spec.ts`; `core/mechanics.test.ts`; `main/blockingController.test.ts` | — |
@@ -163,7 +163,7 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 | Force unlock from Settings | ✅ | `e2e/blocking.spec.ts`; `core/blocking.test.ts` | — |
 | Focus lock cannot unlock, only pause/finish | ✅ | `e2e/blocking.spec.ts`; `core/mechanics.test.ts` | — |
 | Lock priority: earliest started first, budget last | ✅ | `core/mechanics.test.ts`; `core/blocking.test.ts` | — |
-| Native helper: exempt apps, block/allow, app folders/depth, hide vs quit, 0.3 s poll, empty allow list closes nothing, force-quit fallback | ✅ | `main/helper.test.ts`; `main/mechanics.test.ts` Swift source; `e2e/mechanics.spec.ts` dry-run; `core/mechanics.test.ts` | Real OS hiding/closing not exercised (verification gap) |
+| Native helper: exempt apps, block/allow, app folders/depth, hide vs quit, 0.3 s poll, empty allow list closes nothing, disjoint allowlists block every app (`--block-all`), force-quit fallback | ✅ | `main/helper.test.ts`; `main/mechanics.test.ts` Swift source; `main/blockingController.test.ts` disjoint allowlists; `e2e/mechanics.spec.ts` dry-run; `core/mechanics.test.ts` | Real OS hiding/closing not exercised (verification gap) |
 | Website blocking: managed hosts block + generated MV3 extension + localhost config/shield | ✅ | `e2e/blocking.spec.ts`; `main/websiteBlocker.test.ts`; `core/websites.test.ts` | Real `/etc/hosts` admin prompt and loading the extension in a real browser not exercised (verification gap) |
 | Windows helper | ⬜ | — | GTD-277 |
 

@@ -186,7 +186,10 @@ export class BlockingController {
     this.#shieldKey = key;
     if (args.apps.length === 0 && args.allow === null) return;
     const helperArgs = ['shield', '--apps', args.apps.join(',')];
-    if (args.allow !== null) helperArgs.push('--allow', args.allow.join(','));
+    if (args.allow !== null) {
+      if (args.allow.length === 0) helperArgs.push('--block-all');
+      else helperArgs.push('--allow', args.allow.join(','));
+    }
     const process = this.#deps.helper.spawnStream(
       helperArgs,
       (event) => this.#handleHelperEvent(event),

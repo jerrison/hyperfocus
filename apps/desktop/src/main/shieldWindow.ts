@@ -97,7 +97,10 @@ export class ShieldWindowController {
   resize(height: number): void {
     const window = this.getWindow();
     if (!window) return;
-    window.setContentSize(SHIELD_WIDTH, clampShieldHeight(height));
+    const clamped = clampShieldHeight(height);
+    window.setContentSize(SHIELD_WIDTH, clamped);
+    const position = shieldPosition(this.#workArea(), { width: SHIELD_WIDTH, height: clamped });
+    window.setPosition(position.x, position.y, false);
     this.#revealIfPending();
   }
 

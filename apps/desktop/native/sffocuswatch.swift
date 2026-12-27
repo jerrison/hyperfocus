@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 // sffocuswatch — the Superfocus Clone macOS helper.
-// Subcommands: installed-apps, list-apps, shield --apps <csv> [--allow <csv>], watch --apps <csv>
+// Subcommands: installed-apps, list-apps, shield --apps <csv> [--allow <csv>] [--block-all], watch --apps <csv>
 // Every subcommand accepts --dry-run, which prints what it would do and exits without touching any app.
 
 let helperVersion = "1.0.0"
@@ -47,7 +47,7 @@ func usage() -> String {
   Usage:
     sffocuswatch installed-apps
     sffocuswatch list-apps
-    sffocuswatch shield --apps <bundleIds> [--allow <bundleIds>] [--exempt <bundleIds>] [--dry-run]
+    sffocuswatch shield --apps <bundleIds> [--allow <bundleIds>] [--block-all] [--exempt <bundleIds>] [--dry-run]
     sffocuswatch watch --apps <bundleIds> [--dry-run]
     sffocuswatch --version
   """
@@ -65,6 +65,7 @@ struct ParsedArgs {
   var apps: [String] = []
   var allow: [String] = []
   var allowSpecified = false
+  var blockAll = false
   var exempt: [String] = []
   var dryRun = false
 }
@@ -82,6 +83,8 @@ func parseArgs(_ arguments: [String]) -> ParsedArgs {
       parsed.allowSpecified = true
       index += 1
       if index < arguments.count { parsed.allow = splitList(arguments[index]) }
+    case "--block-all":
+      parsed.blockAll = true
     case "--exempt":
       index += 1
       if index < arguments.count { parsed.exempt = splitList(arguments[index]) }
@@ -192,16 +195,18 @@ final class ShieldRunner {
   let apps: Set<String>
   let allow: Set<String>
   let allowSpecified: Bool
+  let blockAll: Bool
   let exempt: Set<String>
   let dryRun: Bool
   var knownPids = Set<pid_t>()
   var timer: Timer?
   var observer: NSObjectProtocol?
 
-  init(apps: Set<String>, allow: Set<String>, allowSpecified: Bool, exempt: Set<String>, dryRun: Bool) {
+  init(apps: Set<String>, allow: Set<String>, allowSpecified: Bool, blockAll: Bool, exempt: Set<String>, dryRun: Bool) {
     self.apps = apps
     self.allow = allow
     self.allowSpecified = allowSpecified
+    self.blockAll = blockAll
     self.exempt = exempt
     self.dryRun = dryRun
   }
@@ -210,6 +215,7 @@ final class ShieldRunner {
     let id = bundleId.lowercased()
     if id.isEmpty { return false }
     if exempt.contains(id) { return false }
+    if blockAll { return true }
     if allowSpecified { return !allow.isEmpty && !allow.contains(id) }
     return apps.contains(id)
   }
@@ -225,6 +231,7 @@ final class ShieldRunner {
         "dryRun": true,
         "apps": Array(apps).sorted(),
         "allow": Array(allow).sorted(),
+        "blockAll": blockAll,
         "targets": targets,
       ])
       return
@@ -354,6 +361,7 @@ case "shield":
     apps: Set(parsed.apps),
     allow: Set(parsed.allow),
     allowSpecified: parsed.allowSpecified,
+    blockAll: parsed.blockAll,
     exempt: exempt,
     dryRun: parsed.dryRun
   )

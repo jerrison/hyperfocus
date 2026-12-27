@@ -159,6 +159,19 @@ describe('ShieldWindowController', () => {
     expect(window.size).toEqual([420, SHIELD_MAX_HEIGHT]);
   });
 
+  it('repositions a visible shield when its height changes', () => {
+    const { controller, windows } = createHarness();
+    controller.show(DATA);
+    const window = windows[0]!;
+    window.finishLoad();
+    controller.ready();
+    vi.advanceTimersByTime(600);
+    expect(window.position).toEqual([510, 187]);
+    controller.resize(520);
+    expect(window.size).toEqual([420, 520]);
+    expect(window.position).toEqual([510, 127]);
+  });
+
   it('hides and clears data, and ignores late ready calls', () => {
     const { controller, windows } = createHarness();
     controller.show(DATA);

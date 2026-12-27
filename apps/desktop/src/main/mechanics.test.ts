@@ -24,8 +24,10 @@ describe('mechanics: native helper source', () => {
     expect(helperSource).toContain('app.forceTerminate()');
   });
 
-  it('treats an empty allow list as closing nothing', () => {
+  it('treats an empty allow list as closing nothing and supports blocking every app', () => {
     expect(helperSource).toContain('if allowSpecified { return !allow.isEmpty && !allow.contains(id) }');
+    expect(helperSource).toContain('if blockAll { return true }');
+    expect(helperSource).toContain('case "--block-all":');
   });
 
   it('exempts itself, Finder, System Settings, Screenshot and VoiceOver Utility', () => {
