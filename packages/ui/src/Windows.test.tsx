@@ -270,7 +270,7 @@ describe('MiniWindow', () => {
     await waitFor(() => expect(harness.widget.resize).toHaveBeenLastCalledWith(96, 16));
   });
 
-  it('stays expanded while dragging or resizing even if hover reports outside', async () => {
+  it('stays expanded while dragging or resizing and collapses only when released outside', async () => {
     const store = await seededStore();
     const blocks = await store.blocks.list();
     const block = blocks.find((item) => item.title === 'Backtest PMT strategy v2') as Block;
@@ -288,7 +288,8 @@ describe('MiniWindow', () => {
     await waitFor(() => expect(harness.widget.getBounds).toHaveBeenCalled());
     act(() => harness.hover(false));
     expect(mini).toHaveAttribute('data-mini', 'false');
-    fireEvent.pointerUp(dragHandle, { pointerId: 1 });
+    fireEvent.pointerMove(dragHandle, { screenX: 260, screenY: 240, clientX: 2000, clientY: 100, pointerId: 1 });
+    fireEvent.pointerUp(dragHandle, { clientX: 2000, clientY: 100, pointerId: 1 });
     await waitFor(() => expect(mini).toHaveAttribute('data-mini', 'true'));
 
     act(() => harness.hover(true));
@@ -298,7 +299,14 @@ describe('MiniWindow', () => {
     await waitFor(() => expect(harness.widget.getBounds).toHaveBeenCalledTimes(2));
     act(() => harness.hover(false));
     expect(mini).toHaveAttribute('data-mini', 'false');
-    fireEvent.pointerUp(resizeHandle, { pointerId: 2 });
+    fireEvent.pointerMove(resizeHandle, { screenX: 480, clientX: 100, clientY: 100, pointerId: 2 });
+    fireEvent.pointerUp(resizeHandle, { clientX: 100, clientY: 100, pointerId: 2 });
+    expect(mini).toHaveAttribute('data-mini', 'false');
+
+    fireEvent.pointerDown(resizeHandle, { button: 0, screenX: 400, pointerId: 3 });
+    await waitFor(() => expect(harness.widget.getBounds).toHaveBeenCalledTimes(3));
+    fireEvent.pointerMove(resizeHandle, { screenX: 480, clientX: 2000, clientY: 100, pointerId: 3 });
+    fireEvent.pointerUp(resizeHandle, { clientX: 2000, clientY: 100, pointerId: 3 });
     await waitFor(() => expect(mini).toHaveAttribute('data-mini', 'true'));
   });
 

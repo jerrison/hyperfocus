@@ -66,7 +66,7 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   } | null>(null);
   const resizeRef = useRef<{ pointerId: number; startX: number; width: number; ready: boolean } | null>(null);
   const dragMovedRef = useRef(false);
-  const hoverOutsideRef = useRef(false);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
 
   const running = snapshot.status !== 'idle';
   const summary = snapshot.summary;
@@ -95,16 +95,10 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   useEffect(() => {
     const unsubscribe = bridge?.widget?.onHover?.((inside) => {
       if (inside) {
-        hoverOutsideRef.current = false;
         setHoverExpanded(true);
         return;
       }
-      if (dragRef.current || resizeRef.current) {
-        hoverOutsideRef.current = true;
-        return;
-      }
-      hoverOutsideRef.current = false;
-      setHoverExpanded(false);
+      if (!dragRef.current && !resizeRef.current) setHoverExpanded(false);
     });
     return () => unsubscribe?.();
   }, [bridge]);
@@ -213,7 +207,6 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   const toggleMini = () => {
     const next = !miniPref;
     setMiniPref(next);
-    hoverOutsideRef.current = false;
     setHoverExpanded(false);
     void bridge?.widget?.setMini(next);
   };
@@ -237,6 +230,7 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
     const startX = event.screenX;
     const startY = event.screenY;
     dragMovedRef.current = false;
+    lastPointerRef.current = null;
     const drag = { pointerId, startX, startY, x: 0, y: 0, moved: false, ready: false };
     dragRef.current = drag;
     try {
@@ -258,18 +252,25 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   const moveDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag || !drag.ready || event.pointerId !== drag.pointerId) return;
+    lastPointerRef.current = { x: event.clientX, y: event.clientY };
     const dx = event.screenX - drag.startX;
     const dy = event.screenY - drag.startY;
     if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
     void bridge?.widget?.move(drag.x + dx, drag.y + dy);
   };
 
+  const finishGesture = () => {
+    const pointer = lastPointerRef.current;
+    lastPointerRef.current = null;
+    if (!pointer) return;
+    const inside =
+      pointer.x >= 0 && pointer.x <= window.innerWidth && pointer.y >= 0 && pointer.y <= window.innerHeight;
+    if (!inside) setHoverExpanded(false);
+  };
+
   const endDrag = () => {
     dragRef.current = null;
-    if (!resizeRef.current && hoverOutsideRef.current) {
-      hoverOutsideRef.current = false;
-      setHoverExpanded(false);
-    }
+    if (!resizeRef.current) finishGesture();
   };
 
   const startResize = async (event: ReactPointerEvent<HTMLElement>) => {
@@ -279,6 +280,7 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
     const handle = event.currentTarget;
     const pointerId = event.pointerId;
     const startX = event.screenX;
+    lastPointerRef.current = null;
     const resize = { pointerId, startX, width: 0, ready: false };
     resizeRef.current = resize;
     try {
@@ -299,15 +301,13 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   const moveResize = (event: ReactPointerEvent<HTMLElement>) => {
     const resize = resizeRef.current;
     if (!resize || !resize.ready || event.pointerId !== resize.pointerId) return;
+    lastPointerRef.current = { x: event.clientX, y: event.clientY };
     void bridge?.widget?.setWidth(resize.width + (event.screenX - resize.startX));
   };
 
   const endResize = () => {
     resizeRef.current = null;
-    if (!dragRef.current && hoverOutsideRef.current) {
-      hoverOutsideRef.current = false;
-      setHoverExpanded(false);
-    }
+    if (!dragRef.current) finishGesture();
   };
 
   if (bubble) {
@@ -325,7 +325,8 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
           onPointerEnter={() => setHoverExpanded(true)}
           onPointerDown={(event) => void startDrag(event, true)}
           onPointerMove={moveDrag}
-          onPointerUp={() => {
+          onPointerUp={(event) => {
+            lastPointerRef.current = { x: event.clientX, y: event.clientY };
             dragMovedRef.current = dragRef.current?.moved ?? false;
             endDrag();
           }}
@@ -408,7 +409,8 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
             className="flex items-start gap-2.5"
             onPointerDown={(event) => void startDrag(event)}
             onPointerMove={moveDrag}
-            onPointerUp={() => {
+            onPointerUp={(event) => {
+              lastPointerRef.current = { x: event.clientX, y: event.clientY };
               dragMovedRef.current = dragRef.current?.moved ?? false;
               endDrag();
             }}
@@ -642,7 +644,10 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
         data-testid="widget-resize-handle"
         onPointerDown={(event) => void startResize(event)}
         onPointerMove={moveResize}
-        onPointerUp={endResize}
+        onPointerUp={(event) => {
+          lastPointerRef.current = { x: event.clientX, y: event.clientY };
+          endResize();
+        }}
         onPointerCancel={endResize}
         className="absolute top-3 right-0 bottom-3 w-2 cursor-ew-resize"
       />
