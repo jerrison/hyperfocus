@@ -96,6 +96,37 @@ export function assertRoute(value: unknown): string {
   return value;
 }
 
+const SHORTCUT_ACTIONS = new Set(['newTask', 'newJournalEntry', 'askCoach', 'toggleWidget', 'showMain']);
+
+export function assertShortcutMap(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid shortcuts');
+  const result: Record<string, string> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!SHORTCUT_ACTIONS.has(key)) throw new Error('Invalid shortcut action');
+    if (typeof raw !== 'string' || raw.trim().length === 0 || raw.length > 64) {
+      throw new Error('Invalid shortcut accelerator');
+    }
+    result[key] = raw.trim();
+  }
+  return result;
+}
+
+export function assertExportFileName(value: unknown): string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 120) {
+    throw new Error('Invalid export file name');
+  }
+  if (value.includes('/') || value.includes('\\') || value.includes('..') || value.startsWith('.')) {
+    throw new Error('Invalid export file name');
+  }
+  if (!/^[A-Za-z0-9._-]+$/.test(value)) throw new Error('Invalid export file name');
+  return value;
+}
+
+export function assertExternalUrl(value: unknown): string {
+  if (typeof value !== 'string' || !isAllowedExternalUrl(value)) throw new Error('Invalid external URL');
+  return value;
+}
+
 export function assertBudgetUsage(value: unknown): { title: string; limitMinutes: number; usedMinutes: number } {
   if (!value || typeof value !== 'object') throw new Error('Invalid budget usage');
   const input = value as Record<string, unknown>;

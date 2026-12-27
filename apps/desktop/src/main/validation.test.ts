@@ -3,9 +3,12 @@ import {
   assertBudgetUsage,
   assertDateKey,
   assertDesktopCommand,
+  assertExportFileName,
+  assertExternalUrl,
   assertFiniteNumber,
   assertReminderCommand,
   assertRoute,
+  assertShortcutMap,
   assertSize,
   assertSpotlightMode,
   isAllowedExternalUrl,
@@ -72,6 +75,34 @@ describe('IPC payload validation', () => {
     expect(() => assertRoute('https://evil.example')).toThrow('Invalid route');
     expect(assertSpotlightMode('journal')).toBe('journal');
     expect(() => assertSpotlightMode('brain-dump')).toThrow('Invalid spotlight mode');
+  });
+
+  it('validates shortcut maps, export file names and external URLs', () => {
+    expect(assertShortcutMap({ newTask: ' Command+Shift+K ', showMain: 'Command+Shift+S' })).toEqual({
+      newTask: 'Command+Shift+K',
+      showMain: 'Command+Shift+S',
+    });
+    expect(assertShortcutMap({})).toEqual({});
+    expect(() => assertShortcutMap(null)).toThrow('Invalid shortcuts');
+    expect(() => assertShortcutMap([])).toThrow('Invalid shortcuts');
+    expect(() => assertShortcutMap({ nope: 'Command+A' })).toThrow('Invalid shortcut action');
+    expect(() => assertShortcutMap({ newTask: '' })).toThrow('Invalid shortcut accelerator');
+    expect(() => assertShortcutMap({ newTask: 5 })).toThrow('Invalid shortcut accelerator');
+    expect(() => assertShortcutMap({ newTask: 'x'.repeat(65) })).toThrow('Invalid shortcut accelerator');
+
+    expect(assertExportFileName('superfocus-data-2026-12-26.json')).toBe('superfocus-data-2026-12-26.json');
+    expect(() => assertExportFileName('')).toThrow('Invalid export file name');
+    expect(() => assertExportFileName('../escape.json')).toThrow('Invalid export file name');
+    expect(() => assertExportFileName('nested/file.json')).toThrow('Invalid export file name');
+    expect(() => assertExportFileName('nested\\file.json')).toThrow('Invalid export file name');
+    expect(() => assertExportFileName('.hidden.json')).toThrow('Invalid export file name');
+    expect(() => assertExportFileName('bad name.json')).toThrow('Invalid export file name');
+    expect(() => assertExportFileName('x'.repeat(121))).toThrow('Invalid export file name');
+
+    expect(assertExternalUrl('https://www.superfocus.me/privacy')).toBe('https://www.superfocus.me/privacy');
+    expect(() => assertExternalUrl('file:///etc/passwd')).toThrow('Invalid external URL');
+    expect(() => assertExternalUrl('javascript:alert(1)')).toThrow('Invalid external URL');
+    expect(() => assertExternalUrl(42)).toThrow('Invalid external URL');
   });
 
   it('validates reminder commands', () => {

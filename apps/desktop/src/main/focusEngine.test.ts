@@ -40,6 +40,8 @@ function makeBlock(overrides: Partial<Block> = {}): Block {
     excludedFromFocusScore: false,
     energyRating: null,
     reflection: null,
+    source: 'local',
+    externalId: null,
     ...overrides,
   };
 }

@@ -75,6 +75,15 @@ export interface TrayState {
   shortcutsRegistered: Record<string, boolean>;
 }
 
+export interface DesktopAppInfo {
+  platform: string;
+  version: string;
+  openAtLogin: boolean;
+  screenPermission: string;
+  accessibilityPermission: boolean;
+  shortcutsRegistered: Record<string, boolean>;
+}
+
 export interface SuperfocusBridge {
   readonly platform: string;
   readonly versions: {
@@ -98,6 +107,11 @@ export interface SuperfocusBridge {
     limitMinutes: number;
     usedMinutes: number;
   }): Promise<{ sent: boolean; message: string | null }>;
+  getAppInfo(): Promise<DesktopAppInfo>;
+  setOpenAtLogin(enabled: boolean): Promise<{ openAtLogin: boolean }>;
+  setShortcuts(shortcuts: Record<string, string>): Promise<Record<string, boolean>>;
+  writeExport(fileName: string, contents: string): Promise<{ path: string }>;
+  openExternal(url: string): Promise<void>;
   readonly widget: WidgetBridge;
   readonly spotlight: SpotlightBridge;
   readonly reminder: ReminderBridge;

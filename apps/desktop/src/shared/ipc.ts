@@ -40,4 +40,9 @@ export const IPC = {
   reminderReady: 'reminder:ready',
   reminderCommand: 'reminder:command',
   reminderData: 'reminder:data',
+  appInfo: 'app:get-info',
+  setOpenAtLogin: 'app:set-open-at-login',
+  setShortcuts: 'app:set-shortcuts',
+  writeExport: 'app:write-export',
+  openExternal: 'app:open-external',
 } as const;
