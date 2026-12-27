@@ -23,6 +23,11 @@ export interface GoalDraft {
   icon: string;
 }
 
+export type GoalDialogState =
+  | { mode: 'create'; kind: 'season' | 'support' }
+  | { mode: 'edit'; goal: Goal }
+  | null;
+
 function goalNoun(goal: Goal | null | undefined, fallbackKind: 'season' | 'support'): string {
   const kind = goal?.kind ?? fallbackKind;
   return kind === 'support' ? 'support area' : 'goal';

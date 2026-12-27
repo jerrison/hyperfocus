@@ -14,17 +14,12 @@ import {
   addTasksToStack,
   canCompleteTask,
   completeTasks,
-  createGoal,
-  createMilestone,
   createTask,
-  deleteGoal,
   deleteTasksCascade,
   describeRecurrence,
-  duplicateGoal,
   goalProgress,
   goalTasks,
   milestonesForGoal,
-  moveOrdered,
   moveTasksToGoal,
   nextOrder,
   removeTasksFromStack,
@@ -46,22 +41,17 @@ import {
   DuplicateGoalDialog,
   GoalDialog,
   GoalMenu,
-  type GoalDraft,
+  type GoalDialogState,
 } from '../components/goals/GoalDialogs';
+import { useGoalActions } from '../components/goals/useGoalActions';
 import { MilestoneList } from '../components/tasks/MilestoneList';
 import { StackSection } from '../components/tasks/StackSection';
 import { TaskDetail } from '../components/tasks/TaskDetail';
 import { IconButton } from '../components/ui/IconButton';
 import { useLocalStore } from '../data/LocalStoreContext';
 import {
-  useDeleteMilestone,
   useGoals,
   useMilestones,
-  useSaveGoal,
-  useSaveGoals,
-  useSaveMilestone,
-  useSaveMilestones,
-  useSaveSubtasks,
   useSaveTask,
   useSaveTasks,
   useSubtasks,
@@ -72,8 +62,6 @@ import { formatDeadline, formatEstimate } from '../lib/format';
 import { resolveGoalColors } from '../lib/goalColors';
 import { Icon, goalIcon } from '../lib/icons';
 import { useUiStore } from '../state/uiStore';
-
-type GoalDialogState = { mode: 'create'; kind: 'season' | 'support' } | { mode: 'edit'; goal: Goal } | null;
 
 function TaskRow({
   task,
@@ -386,14 +374,20 @@ export function TasksPage() {
   const tasks = useTasks().data ?? [];
   const milestones = useMilestones().data ?? [];
   const subtasks = useSubtasks().data ?? [];
-  const saveGoal = useSaveGoal();
-  const saveGoals = useSaveGoals();
-  const saveMilestone = useSaveMilestone();
-  const saveMilestones = useSaveMilestones();
-  const deleteMilestoneMutation = useDeleteMilestone();
   const saveTask = useSaveTask();
   const saveTasks = useSaveTasks();
-  const saveSubtasks = useSaveSubtasks();
+  const {
+    saveGoalDraft,
+    duplicate: duplicateGoalAction,
+    archive: archiveGoal,
+    remove: removeGoal,
+    move: moveGoal,
+    addMilestone,
+    toggleMilestone,
+    moveMilestone,
+    updateMilestone,
+    deleteMilestone: removeMilestone,
+  } = useGoalActions();
 
   const selectedTaskId = useUiStore((state) => state.selectedTaskId);
   const selectTask = useUiStore((state) => state.selectTask);
@@ -434,90 +428,6 @@ export function TasksPage() {
   const addTask = (goalId: GoalId, title: string) => {
     const order = nextOrder(tasks.filter((task) => task.goalId === goalId));
     saveTask.mutate(createTask({ title, goalId, order, now: new Date() }));
-  };
-
-  const addMilestone = (goalId: GoalId, title: string) => {
-    const order = nextOrder(milestones.filter((milestone) => milestone.goalId === goalId));
-    saveMilestone.mutate(createMilestone({ goalId, title, order, now: new Date() }));
-  };
-
-  const toggleMilestone = (milestone: Milestone) => {
-    saveMilestone.mutate({
-      ...milestone,
-      completedAt: milestone.completedAt ? null : new Date().toISOString(),
-    });
-  };
-
-  const moveMilestone = (milestone: Milestone, direction: 'up' | 'down') => {
-    const list = milestonesForGoal(milestones, milestone.goalId);
-    saveMilestones.mutate(moveOrdered(list, milestone.id, direction));
-  };
-
-  const updateMilestone = (milestone: Milestone, changes: Partial<Pick<Milestone, 'title' | 'dueDate'>>) => {
-    saveMilestone.mutate({ ...milestone, ...changes });
-  };
-
-  const removeMilestone = (milestone: Milestone) => {
-    deleteMilestoneMutation.mutate(milestone.id);
-  };
-
-  const moveGoal = (goal: Goal, direction: 'up' | 'down') => {
-    if (goal.kind === 'inbox') return;
-    const group = sortGoals(goals.filter((item) => item.kind === goal.kind && !item.archived && item.kind !== 'inbox'));
-    saveGoals.mutate(moveOrdered(group, goal.id, direction));
-  };
-
-  const archiveGoal = (goal: Goal) => {
-    saveGoal.mutate({ ...goal, archived: true });
-    toast(`Archived “${goal.name}”`);
-  };
-
-  const handleSaveGoal = (draft: GoalDraft) => {
-    if (goalDialog?.mode === 'edit') {
-      saveGoal.mutate({
-        ...goalDialog.goal,
-        name: draft.name,
-        kind: draft.kind,
-        color: draft.color,
-        icon: draft.icon,
-      });
-      toast(`Updated “${draft.name}”`);
-      return;
-    }
-    const order = nextOrder(goals.filter((goal) => goal.kind === draft.kind));
-    saveGoal.mutate(createGoal({ ...draft, order, now: new Date() }));
-    toast(`Added ${draft.kind === 'season' ? 'season goal' : 'support area'} “${draft.name}”`);
-  };
-
-  const handleDuplicateGoal = (goal: Goal, includeMilestones: boolean, includeTasks: boolean) => {
-    const order = nextOrder(goals.filter((item) => item.kind === goal.kind));
-    const result = duplicateGoal({
-      goal,
-      milestones,
-      tasks,
-      subtasks,
-      includeMilestones,
-      includeTasks,
-      order,
-      now: new Date(),
-    });
-    saveGoal.mutate(result.goal);
-    if (result.milestones.length > 0) saveMilestones.mutate(result.milestones);
-    if (result.tasks.length > 0) saveTasks.mutate(result.tasks);
-    if (result.subtasks.length > 0) saveSubtasks.mutate(result.subtasks);
-    toast(`Duplicated “${goal.name}”`);
-  };
-
-  const handleDeleteGoal = async (goal: Goal) => {
-    const result = deleteGoal({ goal, goals, tasks, milestones, now: new Date() });
-    await store.goals.delete(goal.id);
-    for (const milestone of milestones.filter((item) => item.goalId === goal.id)) {
-      await store.milestones.delete(milestone.id);
-    }
-    for (const task of result.tasks) await store.tasks.save(task);
-    if (!goals.some((item) => item.kind === 'inbox')) await store.goals.save(result.inbox);
-    await queryClient.invalidateQueries();
-    toast(`Deleted “${goal.name}”`);
   };
 
   const clearSelection = () => setSelectedIds(new Set());
@@ -727,19 +637,19 @@ export function TasksPage() {
         onClose={() => setGoalDialog(null)}
         goal={goalDialog?.mode === 'edit' ? goalDialog.goal : null}
         defaultKind={goalDialog?.mode === 'create' ? goalDialog.kind : 'season'}
-        onSave={handleSaveGoal}
+        onSave={(draft) => saveGoalDraft(goalDialog, draft)}
       />
       <DuplicateGoalDialog
         goal={duplicateTarget}
         onClose={() => setDuplicateTarget(null)}
-        onDuplicate={handleDuplicateGoal}
+        onDuplicate={duplicateGoalAction}
       />
       <DeleteGoalDialog
         goal={deleteTarget}
         taskCount={deleteTaskCount}
         milestoneCount={deleteMilestoneCount}
         onClose={() => setDeleteTarget(null)}
-        onDelete={(goal) => void handleDeleteGoal(goal)}
+        onDelete={(goal) => void removeGoal(goal)}
         onArchive={archiveGoal}
       />
     </>
