@@ -66,6 +66,7 @@ export function FocusProvider({ bridge, store, children }: FocusProviderProps) {
   const [localSpotlight, setLocalSpotlight] = useState<SpotlightMode | null>(null);
   const summarySessionRef = useRef<FocusSessionId | null>(null);
   const lastBreakChimeRef = useRef<string | null>(null);
+  const chimeInitializedRef = useRef(false);
   const chimeListeners = useRef(new Set<(chime: FocusChime) => void>());
   const themeRef = useRef(theme);
   themeRef.current = theme;
@@ -153,16 +154,19 @@ export function FocusProvider({ bridge, store, children }: FocusProviderProps) {
       const current = new Date();
       const result = await tickFocusInStore(store, current);
       if (cancelled) return;
+      const key = breakChimeKey(result.session, current.getTime());
       if (result.transition === 'break-started') {
         const settings = await getFocusSettings(store);
         emitChime({ style: settings.chimeStyle, phase: 'focus-end' });
-      }
-      const key = breakChimeKey(result.session, current.getTime());
-      if (key && key !== lastBreakChimeRef.current) {
+        if (key) lastBreakChimeRef.current = key;
+      } else if (!chimeInitializedRef.current) {
+        lastBreakChimeRef.current = key;
+      } else if (key && key !== lastBreakChimeRef.current) {
         lastBreakChimeRef.current = key;
         const settings = await getFocusSettings(store);
         emitChime({ style: settings.chimeStyle, phase: 'break-end' });
       }
+      chimeInitializedRef.current = true;
       await refreshLocal(current.getTime());
     };
     void tick();

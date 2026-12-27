@@ -6,6 +6,7 @@ import {
   buildDesktopSnapshot,
   createLocalStore,
   executeFocusCommand,
+  newGoalId,
   seedSampleData,
   setFocusPomodoroInStore,
   startFocusInStore,
@@ -645,7 +646,9 @@ describe('SpotlightWindow', () => {
     const store = await seededStore();
     const goals = await store.goals.list();
     const finance = goals.find((goal) => goal.name === 'Finance & Admin') as (typeof goals)[number];
-    let dataCallback: ((data: { goals: { id: typeof finance.id; name: string; color: string }[] }) => void) | undefined;
+    let dataCallback:
+      | ((data: { goals: { id: typeof finance.id; name: string; color: string; archived: boolean }[] }) => void)
+      | undefined;
     let dayCallback:
       | ((data: { dateKey: string; blocks: { id: string; title: string; startTime: string; endTime: string; goalColor: string | null }[] }) => void)
       | undefined;
@@ -675,7 +678,9 @@ describe('SpotlightWindow', () => {
     render(<SpotlightWindow store={store} bridge={bridge} />);
     const spotlight = screen.getByTestId('spotlight-window');
     act(() => {
-      dataCallback?.({ goals: [{ id: finance.id, name: 'Finance & Admin', color: finance.color }] });
+      dataCallback?.({
+        goals: [{ id: finance.id, name: 'Finance & Admin', color: finance.color, archived: false }],
+      });
       dayCallback?.({
         dateKey: todayKey(),
         blocks: [
@@ -693,5 +698,56 @@ describe('SpotlightWindow', () => {
     fireEvent.change(within(spotlight).getByLabelText('Quick schedule'), { target: { value: 'Plan #fin' } });
     const listbox = await within(spotlight).findByRole('listbox', { name: 'Goals' });
     expect(within(listbox).getByText('Finance & Admin')).toBeInTheDocument();
+  });
+
+  it('hides archived pushed goals from suggestions and keeps drafts across modes', async () => {
+    const store = await seededStore();
+    const goals = await store.goals.list();
+    const active = goals[0]!;
+    let dataCallback:
+      | ((data: { goals: { id: typeof active.id; name: string; color: string; archived: boolean }[] }) => void)
+      | undefined;
+    const setPinned = vi.fn(async () => undefined);
+    const bridge: DesktopBridge = {
+      platform: 'darwin',
+      openWindow: async () => undefined,
+      spotlight: {
+        hide: vi.fn(async () => undefined),
+        resize: vi.fn(async () => undefined),
+        setPinned,
+        ready: vi.fn(async () => undefined),
+        onOpened: () => () => undefined,
+        onHidden: () => () => undefined,
+        onData: (callback) => {
+          dataCallback = callback;
+          return () => undefined;
+        },
+        onDayBlocks: () => () => undefined,
+        requestDayBlocks: vi.fn(async () => undefined),
+        handOffCoach: vi.fn(async () => undefined),
+        navigate: vi.fn(async () => undefined),
+      },
+    };
+    render(<SpotlightWindow store={store} bridge={bridge} />);
+    const spotlight = screen.getByTestId('spotlight-window');
+    act(() => {
+      dataCallback?.({
+        goals: [
+          { id: active.id, name: active.name, color: active.color, archived: false },
+          { id: newGoalId(), name: 'Archived Goal', color: '#000000', archived: true },
+        ],
+      });
+    });
+    const input = within(spotlight).getByLabelText('Quick schedule');
+    fireEvent.change(input, { target: { value: 'Plan #arch' } });
+    expect(within(spotlight).queryByRole('listbox', { name: 'Goals' })).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(async () => {
+      const tasks = await store.tasks.list();
+      expect(tasks.some((task) => task.title.includes('#arch') && task.goalId === null)).toBe(true);
+    });
+    fireEvent.change(input, { target: { value: 'Draft task' } });
+    fireEvent.click(within(spotlight).getByRole('tab', { name: 'Journal' }));
+    await waitFor(() => expect(setPinned).toHaveBeenLastCalledWith(true));
   });
 });

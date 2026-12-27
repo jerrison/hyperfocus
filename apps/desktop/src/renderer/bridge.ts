@@ -14,6 +14,7 @@ export function desktopBridgeFromPreload(preload: SuperfocusBridge | undefined):
     onStoreChanged: (callback) => preload.onStoreChanged(callback),
     onNavigate: (callback) => preload.onNavigate(callback),
     takePendingNavigation: () => preload.takePendingNavigation(),
+    rendererReady: () => preload.rendererReady(),
     onChime: (callback) => preload.onChime(callback),
     notifyBudgetUsage: (input) => preload.notifyBudgetUsage(input),
     widget: preload.widget,

@@ -1,6 +1,6 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MemoryStorageAdapter,
   startOfWeek,
@@ -320,5 +320,23 @@ describe('Spotlight integration in the app shell', () => {
 
     navigateCallback?.({ route: '/focus' });
     expect(await screen.findByRole('heading', { name: 'Focus' })).toBeInTheDocument();
+  });
+
+  it('signals renderer readiness before taking pending navigation', async () => {
+    const rendererReady = vi.fn(async () => undefined);
+    const takePendingNavigation = vi.fn(async () => ({ route: '/focus' }));
+    const bridge: DesktopBridge = {
+      platform: 'darwin',
+      openWindow: async () => undefined,
+      rendererReady,
+      takePendingNavigation,
+    };
+    renderApp({ bridge });
+    expect(await screen.findByRole('heading', { name: 'Focus' })).toBeInTheDocument();
+    expect(rendererReady).toHaveBeenCalled();
+    expect(takePendingNavigation).toHaveBeenCalled();
+    expect(rendererReady.mock.invocationCallOrder[0]).toBeLessThan(
+      takePendingNavigation.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
+    );
   });
 });

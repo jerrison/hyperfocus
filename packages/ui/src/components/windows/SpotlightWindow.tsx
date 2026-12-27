@@ -69,10 +69,11 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
   const blocks = useMemo(() => blocksQuery.data ?? [], [blocksQuery.data]);
   const [pushedGoals, setPushedGoals] = useState<SpotlightGoalData[] | null>(null);
   const [pushedDayBlocks, setPushedDayBlocks] = useState<SpotlightDayBlock[] | null>(null);
-  const goals = useMemo<readonly QuickTaskGoal[]>(
+  const goalRecords = useMemo(
     () => pushedGoals ?? goalsQuery.data ?? [],
     [goalsQuery.data, pushedGoals],
   );
+  const activeGoals = useMemo(() => goalRecords.filter((goal) => !goal.archived), [goalRecords]);
   const [mode, setMode] = useState<SpotlightMode>(initialMode);
   const [input, setInput] = useState('');
   const [journalText, setJournalText] = useState('');
@@ -122,8 +123,7 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
     });
   }, [bridge, queryClient]);
 
-  const hasDraft =
-    mode === 'task' ? input.trim().length > 0 : mode === 'journal' ? journalText.trim().length > 0 : coachText.trim().length > 0;
+  const hasDraft = input.trim().length > 0 || journalText.trim().length > 0 || coachText.trim().length > 0;
   useEffect(() => {
     void bridge?.spotlight?.setPinned(hasDraft);
   }, [bridge, hasDraft]);
@@ -156,15 +156,9 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
     return () => observer.disconnect();
   }, [bridge, mode]);
 
-  const parsed = useMemo(() => parseQuickTask(input, { now: new Date(), goals }), [input, goals]);
+  const parsed = useMemo(() => parseQuickTask(input, { now: new Date(), goals: activeGoals }), [input, activeGoals]);
   const goalQuery = goalTokenQuery(input);
-  const goalSuggestions =
-    goalQuery !== null
-      ? filterGoalsForToken(
-          goals.filter((goal) => !('archived' in goal && goal.archived)),
-          goalQuery,
-        )
-      : [];
+  const goalSuggestions = goalQuery !== null ? filterGoalsForToken(activeGoals, goalQuery) : [];
   const showSuggestions = mode === 'task' && goalQuery !== null && goalSuggestions.length > 0;
   const whenLabel = formatQuickTaskWhen(parsed);
 
@@ -185,7 +179,7 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
     if (!raw) return;
     const now = new Date();
     const todayKey = toDateKey(now);
-    const parsedTask = parseQuickTask(raw, { now, goals });
+    const parsedTask = parseQuickTask(raw, { now, goals: activeGoals });
     const dateKey = quickTaskDateKey(parsedTask);
     const task = createTask({
       title: parsedTask.title,
@@ -297,24 +291,25 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
   };
 
   const todayKey = toDateKey(new Date());
-  const localDayBlocks = useMemo<SpotlightDayBlock[]>(
-    () =>
-      expandBlocks([...blocks], todayKey, todayKey)
-        .filter(
-          (occurrence) =>
-            !occurrence.block.isCompleted &&
-            !occurrence.block.isAllDay &&
-            occurrence.block.type !== 'protected',
-        )
-        .map((occurrence) => ({
-          id: occurrence.block.id,
-          title: occurrence.block.title,
-          startTime: occurrence.startTime,
-          endTime: occurrence.endTime,
-          goalColor: null,
-        })),
-    [blocks, todayKey],
-  );
+  const localDayBlocks = useMemo<SpotlightDayBlock[]>(() => {
+    const goalColorById = new Map(goalRecords.map((goal) => [goal.id, goal.color]));
+    const archivedGoalIds = new Set(goalRecords.filter((goal) => goal.archived).map((goal) => goal.id));
+    return expandBlocks([...blocks], todayKey, todayKey)
+      .filter(
+        (occurrence) =>
+          !occurrence.block.isCompleted &&
+          !occurrence.block.isAllDay &&
+          occurrence.block.type !== 'protected' &&
+          !(occurrence.block.goalId && archivedGoalIds.has(occurrence.block.goalId)),
+      )
+      .map((occurrence) => ({
+        id: occurrence.block.id,
+        title: occurrence.block.title,
+        startTime: occurrence.startTime,
+        endTime: occurrence.endTime,
+        goalColor: occurrence.block.goalId ? (goalColorById.get(occurrence.block.goalId) ?? null) : null,
+      }));
+  }, [blocks, goalRecords, todayKey]);
   const dayBlocks = pushedDayBlocks ?? localDayBlocks;
 
   return (

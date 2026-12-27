@@ -262,6 +262,29 @@ describe('buildDesktopSnapshot', () => {
     expect(snapshot.sessionStartedAt).toBe(at(-30));
   });
 
+  it('excludes break pauses from the summary paused breakdown', () => {
+    const ended = session({
+      status: 'ended',
+      startedAt: at(-30),
+      endedAt: at(0),
+      actualFocusDurationMs: 25 * 60_000,
+      pauses: [
+        { pausedAt: at(-20), resumedAt: at(-15), reason: 'manual', breakEndsAt: null },
+        { pausedAt: at(-5), resumedAt: at(-1), reason: 'break', breakEndsAt: at(0) },
+      ],
+    });
+    const snapshot = buildDesktopSnapshot({
+      ...baseInput,
+      session: null,
+      summarySession: ended,
+      blocks: [],
+      tasks: [],
+      subtasks: [],
+      goals: [],
+    });
+    expect(snapshot.summary?.pausedMs).toBe(5 * 60_000);
+  });
+
   it('describes an active session with task, subtasks, schedule and pomodoro', () => {
     const research = goal();
     const activeTask = task({ title: 'Deep work', notes: 'Notes', goalId: research.id });

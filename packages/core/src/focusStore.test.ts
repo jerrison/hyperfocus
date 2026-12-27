@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { executeFocusCommand } from './commands';
+import { dateKeyOfTimestamp } from './date';
 import {
   blockSchema,
   defaultDesktopSettings,
@@ -425,12 +426,13 @@ describe('focus session edge cases', () => {
   it('finishes only the focused occurrence of a recurring block', async () => {
     const series = makeBlock({ title: 'Daily standup', recurrence: 'FREQ=DAILY' });
     await store.blocks.save(series);
+    const occurrenceDate = dateKeyOfTimestamp(series.startTime);
     const started = await startFocusInStore(store, {
       blockId: series.id,
-      occurrenceDate: '2026-12-26',
+      occurrenceDate,
       now: T0,
     });
-    expect(started.occurrenceDate).toBe('2026-12-26');
+    expect(started.occurrenceDate).toBe(occurrenceDate);
     const result = await finishFocusInStore(store, { now: at(30) });
     expect(result?.block?.id).not.toBe(series.id);
     expect(result?.block).toMatchObject({
@@ -439,9 +441,10 @@ describe('focus session edge cases', () => {
       startTime: T0.toISOString(),
       endTime: at(30).toISOString(),
     });
+    expect(result?.session.blockId).toBe(result?.block?.id);
     const storedSeries = await store.blocks.get(series.id);
     expect(storedSeries?.isCompleted).toBe(false);
-    expect(storedSeries?.recurrenceExceptions).toEqual(['2026-12-26']);
+    expect(storedSeries?.recurrenceExceptions).toEqual([occurrenceDate]);
     expect(storedSeries?.startTime).toBe(series.startTime);
     const blocks = await store.blocks.list();
     expect(blocks).toHaveLength(2);
@@ -450,15 +453,76 @@ describe('focus session edge cases', () => {
   it('keeps the series untouched when updateBlockTimes is off', async () => {
     const series = makeBlock({ title: 'Daily standup', recurrence: 'FREQ=DAILY' });
     await store.blocks.save(series);
+    const occurrenceDate = dateKeyOfTimestamp(series.startTime);
     await setUpdateBlockTimesInStore(store, false);
-    await startFocusInStore(store, { blockId: series.id, occurrenceDate: '2026-12-26', now: T0 });
+    await startFocusInStore(store, { blockId: series.id, occurrenceDate, now: T0 });
     const result = await finishFocusInStore(store, { now: at(30) });
     expect(result?.block).toMatchObject({
       isCompleted: true,
       startTime: series.startTime,
       endTime: series.endTime,
     });
-    expect((await store.blocks.get(series.id))?.recurrenceExceptions).toEqual(['2026-12-26']);
+    expect((await store.blocks.get(series.id))?.recurrenceExceptions).toEqual([occurrenceDate]);
+  });
+
+  it('leaves the series untouched when the focused occurrence was already split', async () => {
+    const series = makeBlock({ title: 'Daily standup', recurrence: 'FREQ=DAILY' });
+    await store.blocks.save(series);
+    const occurrenceDate = dateKeyOfTimestamp(series.startTime);
+    await startFocusInStore(store, { blockId: series.id, occurrenceDate, now: T0 });
+    const single = makeBlock({
+      title: series.title,
+      startTime: T0.toISOString(),
+      endTime: at(60).toISOString(),
+    });
+    await store.blocks.save(single);
+    await store.blocks.save({ ...series, recurrenceExceptions: [occurrenceDate] });
+    const result = await finishFocusInStore(store, { now: at(30) });
+    expect(result?.block?.id).toBe(single.id);
+    expect(result?.block?.isCompleted).toBe(true);
+    expect(result?.session.blockId).toBe(single.id);
+    const storedSeries = await store.blocks.get(series.id);
+    expect(storedSeries?.isCompleted).toBe(false);
+    expect(storedSeries?.startTime).toBe(series.startTime);
+    expect(storedSeries?.endTime).toBe(series.endTime);
+    expect(storedSeries?.recurrenceExceptions).toEqual([occurrenceDate]);
+  });
+
+  it('splits the occurrence when a recurring session has no occurrenceDate', async () => {
+    const series = makeBlock({ title: 'Daily standup', recurrence: 'FREQ=DAILY' });
+    await store.blocks.save(series);
+    const occurrenceDate = dateKeyOfTimestamp(series.startTime);
+    const started = await startFocusInStore(store, { blockId: series.id, now: T0 });
+    expect(started.occurrenceDate).toBeNull();
+    const result = await finishFocusInStore(store, { now: at(30) });
+    expect(result?.block?.recurrence).toBeNull();
+    expect(result?.block?.isCompleted).toBe(true);
+    const storedSeries = await store.blocks.get(series.id);
+    expect(storedSeries?.isCompleted).toBe(false);
+    expect(storedSeries?.recurrenceExceptions).toEqual([occurrenceDate]);
+  });
+
+  it('writes reflection and block notes to the split occurrence, not the series', async () => {
+    const series = makeBlock({ title: 'Daily standup', recurrence: 'FREQ=DAILY' });
+    await store.blocks.save(series);
+    const occurrenceDate = dateKeyOfTimestamp(series.startTime);
+    await startFocusInStore(store, { blockId: series.id, occurrenceDate, now: T0 });
+    const finished = await finishFocusInStore(store, { now: at(30) });
+    const singleId = finished?.block?.id;
+    expect(singleId).toBeTruthy();
+    await submitSessionReflectionInStore(store, finished!.session.id, {
+      energyRating: 'energizing',
+      reflection: 'Focused',
+    });
+    const single = await store.blocks.get(singleId!);
+    expect(single?.reflection).toBe('Focused');
+    expect(single?.energyRating).toBe('energizing');
+    const storedSeries = await store.blocks.get(series.id);
+    expect(storedSeries?.reflection).toBeNull();
+    expect(storedSeries?.energyRating).toBeNull();
+    await updateSessionNotesInStore(store, finished!.session.id, 'Occurrence notes');
+    expect((await store.blocks.get(singleId!))?.notes).toBe('Occurrence notes');
+    expect((await store.blocks.get(series.id))?.notes).toBe(series.notes);
   });
 
   it('rejects unknown, all-day and protected blocks without touching the open session', async () => {

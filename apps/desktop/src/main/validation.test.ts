@@ -28,6 +28,19 @@ describe('external URL allowlist', () => {
     expect(isInternalUrl('about:blank')).toBe(true);
     expect(isInternalUrl('https://evil.example/')).toBe(false);
   });
+
+  it('treats only the dev server origin as internal', () => {
+    const previous = process.env['ELECTRON_RENDERER_URL'];
+    process.env['ELECTRON_RENDERER_URL'] = 'http://localhost:5173';
+    try {
+      expect(isInternalUrl('http://localhost:5173/')).toBe(true);
+      expect(isInternalUrl('http://localhost:5173.evil.com/')).toBe(false);
+      expect(isInternalUrl('http://localhost:5173@evil.com/')).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env['ELECTRON_RENDERER_URL'];
+      else process.env['ELECTRON_RENDERER_URL'] = previous;
+    }
+  });
 });
 
 describe('IPC payload validation', () => {

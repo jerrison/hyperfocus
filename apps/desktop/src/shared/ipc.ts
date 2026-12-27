@@ -7,6 +7,7 @@ export const IPC = {
   getTrayState: 'desktop:get-tray-state',
   invokeTrayItem: 'desktop:invoke-tray-item',
   takePendingNavigation: 'desktop:take-pending-navigation',
+  rendererReady: 'desktop:renderer-ready',
   snapshot: 'desktop:snapshot',
   storeChanged: 'desktop:store-changed',
   navigate: 'desktop:navigate',

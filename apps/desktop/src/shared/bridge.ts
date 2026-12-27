@@ -91,6 +91,7 @@ export interface SuperfocusBridge {
   onStoreChanged(callback: (collection: CollectionName) => void): () => void;
   onNavigate(callback: (payload: NavigatePayload) => void): () => void;
   takePendingNavigation(): Promise<NavigatePayload | null>;
+  rendererReady(): Promise<void>;
   onChime(callback: (chime: { style: ChimeStyle; phase: ChimePhase }) => void): () => void;
   notifyBudgetUsage(input: {
     title: string;

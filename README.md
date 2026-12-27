@@ -160,7 +160,7 @@ On first launch `ensureSampleData(store, today)` seeds the Winter 2026 sample se
 - **Placeholders**: Toolkit and Journal routes render placeholder cards; the top-bar pills, coach bar, settings gear, and sync button show toasts for their follow-up tickets.
 - **Focus timer (GTD-286)**: start focus from a block in Block detail, a task in Task detail, a Stack row, or the Focus page (today's blocks, planned tasks, open tasks); the 44 px focus bar shows the goal color, task title, clock (or `Break · mm:ss` / `+mm:ss` overtime) and pause/resume/finish controls; the right panel shows a live session card with progress ring, live focus quality ring and today's focused time. Pausing freezes the clock; resuming continues. Finishing marks the block completed, moves its start/end times to the session's start and actual focused duration (when "Update block times after focus" is on), and opens the session summary: focus quality score and band copy, focused/paused breakdown, "Finished this task?" (completes or reopens the task), "How did it feel?" (energizing/draining) with a reflection, "Was your focus well assessed?" (thumbs up, or thumbs down with feedback), and "Start next" for remaining blocks and planned tasks. Finishing a recurring block splits that day into a single completed occurrence and leaves the series untouched. Focus quality is computed locally as `round(100 × min(focused, planned) / (planned + paused))` (or `focused / (focused + paused)` when there is no planned duration) with bands at 90/70/50, where paused time counts manual pauses only — scheduled pomodoro breaks do not lower the score. The summary owner (main dialog or floating timer) persists across restarts, starting the next session dismisses the previous summary, and old ended sessions are migrated as dismissed so an upgrade never opens a stale summary. The Focus page shows today's finished time, session count, today's average quality, a 7-day history bar chart, today's finished sessions, pomodoro rhythm controls, music controls, and focus/reminder settings.
 - **Pomodoro**: Off, 25/5, 50/10, and 90/15 rhythms from the Focus page or the tray; when the work phase ends the session pauses into a break automatically, plays the focus-end chime, counts down the break, plays the break-end chime, and runs into overtime (`+mm:ss`); the break is anchored to the end of the work stretch, so a delayed tick (sleep/wake) lands directly in overtime instead of starting a fresh break. "Skip break" / "Back to focus" resumes work with a fresh work phase.
-- **Floating timer**: appears when focus starts ("Show floating timer when focus starts"), collapses to a 68 px bubble in mini mode and expands on hover, shows the task title (click opens the main window; overtime reads "Break over"), clock, progress bar, pause/resume, finish, expand/collapse, minimise/keep expanded, music toggle and station menu (closes on outside click or Escape), block-ended prompt ("Stop focus" / "Keep going"), subtasks (toggle, add, delete), and notes that flush on blur, finish, or task switch. Drag the header (or bubble) to move it and the right-edge handle to resize it between 320 and 600 px; position and width persist in `floating-window-state.json` and native resizes are tracked. Finishing from the widget shows the summary in the widget; finishing from the main window shows it in the main dialog and hides the widget. Only the main window owns audio, so the hidden widget never doubles music or chimes.
+- **Floating timer**: appears when focus starts ("Show floating timer when focus starts"), collapses to a 68 px bubble in mini mode and expands on hover, shows the task title (click opens the main window; overtime reads "Break over"), clock, progress bar, pause/resume, finish, expand/collapse, minimise/keep expanded, music toggle and station menu (closes on outside click or Escape), block-ended prompt ("Stop focus" / "Keep going"), subtasks (toggle, add, delete), and notes that flush on blur, finish, or task switch. Drag the header to move it and the right-edge handle to resize it between 320 and 600 px; position and width persist in `floating-window-state.json` and native resizes are tracked. Finishing from the widget shows the summary in the widget; finishing from the main window shows it in the main dialog and hides the widget. Only the main window owns audio, so the hidden widget never doubles music or chimes.
 - **Tray**: macOS tray title ` mm:ss · task` (22-character task cap), tooltip, and menu with Pause/Resume/Finish, Focus on… (remaining blocks and planned tasks), Add task, Block reminders, Pomodoro submenu, auto-show and mini-mode checkboxes, Show/Hide floating timer for this session, Open Superfocus, version, and Quit. The tray ticks every second while active or counting a pomodoro phase. Closing the main window hides it to the tray; Open Superfocus or the dock icon brings it back with its state intact.
 - **Quick Schedule spotlight**: global shortcut (best-effort) and in-app `Cmd/Ctrl+Shift+A` (task), `Cmd/Ctrl+Shift+J` (journal), `Cmd/Ctrl+Shift+C` (coach), `Cmd/Ctrl+Shift+F` (toggle floating timer); the spotlight window parses natural-language tasks (today/tonight/tomorrow/next week/weekdays/next weekday/in N days/in N hours/minutes/month-day/day-month/ISO/M/D/at times/noon/midnight/morning/afternoon/evening/for durations/#goal/due by|due|by, including "at 2pm on friday" and "friday by 2pm"; invalid calendar dates are ignored and "tonight" rolls to tomorrow after 8pm), previews the parsed title/when/goal, suggests goals for `#` tokens (arrow keys + Enter), creates the task and timed block, opens the created block in the main window ("Open in Superfocus"), adds journal notes, and hands coach prompts off to the Coach page. It pins itself while a draft is present so clicking away does not lose it, and uses goals and today's schedule pushed by the main process (recurring occurrences included). `Tab` cycles modes, `Esc` hides. In the browser build the same spotlight opens as a modal from the shortcuts and invalidates the app's queries.
 - **Reminders and notices**: first launch primes notifications with a "Reminders are on" notice; block reminders appear in the top-right reminder window within the lead time (default 2 minutes; 0/1/2/5/10 minutes configurable), show countdown/"Starts now"/"Started N min ago" with a progress bar, and offer Start focus (or Start for sync blocks) and Dismiss; dismissing persists per block occurrence and rolls over daily; only the block in focus is suppressed (other blocks of the same task still remind). Notices (meeting/writing reports, coach reminders, budget, system) queue behind block reminders, linger 10 minutes, open their route in the main window and are marked read; unread notices reappear after a restart, and the reminder window requests the latest data on mount so a fast startup never drops it. `notifyBudgetUsage` sends a one-per-day heads-up notice when 5 minutes or less remain on an attention budget (hook for GTD-282).
@@ -197,21 +197,21 @@ $ pnpm test
 ✓ |core| src/reminders.test.ts (12 tests)
 ✓ |core| src/spotlight.test.ts (24 tests)
 ✓ |core| src/music.test.ts (6 tests)
-✓ |core| src/desktop.test.ts (23 tests)
-✓ |desktop| apps/desktop/src/main/focusEngine.test.ts (16 tests)
+✓ |core| src/desktop.test.ts (24 tests)
+✓ |desktop| apps/desktop/src/main/focusEngine.test.ts (18 tests)
 ✓ |desktop| apps/desktop/src/main/reminderScheduler.test.ts (10 tests)
 ✓ |desktop| apps/desktop/src/main/trayMenu.test.ts (3 tests)
-✓ |desktop| apps/desktop/src/main/validation.test.ts (6 tests)
+✓ |desktop| apps/desktop/src/main/validation.test.ts (7 tests)
 ✓ |ui| src/lib/format.test.ts (4 tests)
 ✓ |ui| src/lib/calendar.test.ts (10 tests)
 ✓ |ui| src/audio/musicEngine.test.ts (8 tests)
 ✓ |ui| src/App.test.tsx (17 tests)
 ✓ |ui| src/SeasonPage.test.tsx (10 tests)
 ✓ |ui| src/TasksPage.test.tsx (18 tests)
-✓ |ui| src/Focus.test.tsx (11 tests)
-✓ |ui| src/Windows.test.tsx (21 tests)
+✓ |ui| src/Focus.test.tsx (12 tests)
+✓ |ui| src/Windows.test.tsx (22 tests)
 Test Files  25 passed (25)
-Tests       329 passed (329)
+Tests       338 passed (338)
 
 $ pnpm test:e2e
 $ pnpm build && pnpm --filter @superfocus/desktop test:e2e
@@ -220,7 +220,7 @@ out/main/index.js  182.72 kB
 out/preload/index.js 0.93 kB
 out/renderer/index.html + mini/ + reminder/ + shield/ + spotlight/
 Running 46 tests using 1 worker
-  46 passed (2.1m)
+  46 passed (2.2m)
 ```
 
 What the E2E suite (`apps/desktop/e2e`, Playwright `_electron` against the built app, isolated `SUPERFOCUS_USER_DATA_DIR` per test) covers:

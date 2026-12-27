@@ -482,4 +482,38 @@ describe('FocusEngine', () => {
     expect(upgraded.engine.snapshot.summary).toBeNull();
     expect((await store.focusSessions.get(ended[0]!.id))?.summaryDismissedAt).not.toBeNull();
   });
+
+  it('keeps the current summary owner when finish runs while idle', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const block = makeBlock();
+    await store.blocks.save(block);
+    const harness = createHarness(store, () => 'widget');
+    engines.push(harness.engine);
+    await harness.engine.start();
+    await harness.engine.handleCommand({ type: 'startBlock', blockId: block.id });
+    harness.setNow(new Date(NOW.getTime() + 5 * 60_000));
+    await harness.engine.handleCommand({ type: 'finish', origin: 'widget' });
+    expect(harness.engine.snapshot.summaryOwner).toBe('widget');
+    await harness.engine.handleCommand({ type: 'finish', origin: 'main' });
+    expect(harness.engine.snapshot.summaryOwner).toBe('widget');
+    expect(harness.engine.snapshot.summary).not.toBeNull();
+  });
+
+  it('clears the summary session when the session record is deleted', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const block = makeBlock();
+    await store.blocks.save(block);
+    const harness = createHarness(store);
+    engines.push(harness.engine);
+    await harness.engine.start();
+    await harness.engine.handleCommand({ type: 'startBlock', blockId: block.id });
+    harness.setNow(new Date(NOW.getTime() + 5 * 60_000));
+    await harness.engine.handleCommand({ type: 'finish', origin: 'main' });
+    const sessionId = harness.engine.summarySessionId;
+    expect(sessionId).toBeTruthy();
+    await store.focusSessions.delete(sessionId!);
+    await harness.engine.refresh();
+    expect(harness.engine.summarySessionId).toBeNull();
+    expect(harness.engine.snapshot.summary).toBeNull();
+  });
 });

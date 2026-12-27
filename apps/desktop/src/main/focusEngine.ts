@@ -161,12 +161,11 @@ export class FocusEngine {
       store.musicSettings.get('music'),
     ]);
     let summarySession = this.#summarySessionId ? await store.focusSessions.get(this.#summarySessionId) : null;
-    if (summarySession && summarySession.summaryDismissedAt !== null) {
+    if (summarySession && summarySession.summaryDismissedAt !== null) summarySession = null;
+    if (!summarySession) {
       this.#summarySessionId = null;
       this.#summaryOwner = null;
-      summarySession = null;
     }
-    if (!summarySession) this.#summaryOwner = null;
     const snapshot = buildDesktopSnapshot({
       session,
       summarySession,
@@ -213,12 +212,11 @@ export class FocusEngine {
 
     const now = this.#deps.now?.() ?? new Date();
     const previousSummaryId = this.#summarySessionId;
-    if (command.type === 'finish') {
-      this.#summaryOwner = this.#deps.resolveSummaryOwner?.(command) ?? 'main';
-    }
+    const owner = command.type === 'finish' ? (this.#deps.resolveSummaryOwner?.(command) ?? 'main') : null;
     const result = await executeFocusCommand(this.#deps.store, command, { now });
     if (result.summarySessionId) {
       this.#summarySessionId = result.summarySessionId;
+      this.#summaryOwner = owner ?? this.#summaryOwner ?? 'main';
       await saveDesktopSettings(this.#deps.store, { summaryOwner: this.#summaryOwner });
     }
     const dismissed = result.events.find((event) => event.type === 'summary-dismissed');
@@ -229,11 +227,6 @@ export class FocusEngine {
     }
     if (result.events.some((event) => event.type === 'session-started')) {
       if (previousSummaryId) await dismissSessionSummaryInStore(this.#deps.store, previousSummaryId, now);
-      this.#summarySessionId = null;
-      this.#summaryOwner = null;
-      await saveDesktopSettings(this.#deps.store, { summaryOwner: null });
-    }
-    if (command.type === 'dismissSummary' && command.sessionId === previousSummaryId) {
       this.#summarySessionId = null;
       this.#summaryOwner = null;
       await saveDesktopSettings(this.#deps.store, { summaryOwner: null });
