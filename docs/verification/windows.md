@@ -19,7 +19,7 @@ Scope: the Windows desktop client built from the shared codebase — Electron sh
 
 ## CI evidence
 
-Run: [CI run on `ticket/gtd-277-windows-client`](https://github.com/jerrison/hyperfocus/actions/runs/RUN_ID) (job `desktop-windows`, `windows-latest`). The same job runs on every pull request and push to `main`.
+Run: [CI run on `ticket/gtd-277-windows-client`](https://github.com/jerrison/hyperfocus/actions/runs/52140326027) (job `desktop-windows`, `windows-latest`). The same job runs on every pull request and push to `main`.
 
 | Step | What it proves | Result |
 | --- | --- | --- |
@@ -29,11 +29,11 @@ Run: [CI run on `ticket/gtd-277-windows-client`](https://github.com/jerrison/hyp
 | `electron-builder --win --publish never` | Unsigned NSIS installer and `win-unpacked/` with `sffocuswatch.exe`, `tray-win.ico` and `icon.ico` in `resources/` | PASSED |
 | `node apps/desktop/scripts/verify-packaged-windows.mjs` | Launches the packaged `Superfocus Clone.exe` with an isolated `SUPERFOCUS_USER_DATA_DIR`: `app.isPackaged` true, no application menu, `sffocuswatch.exe` bundled and `--version` prints `sffocuswatch 1.0.0`, `tray-win.ico` and `icon.ico` bundled, `blocking.getStatus().helperAvailable` true with the helper path in `resources`, `getAppInfo()` reports `win32` with granted permissions and all five shortcuts, sample data seeded, default `%APPDATA%\superfocus-clone` untouched, screenshot `packaged-day.png` | PASSED |
 
-Artifacts uploaded by the job: `desktop-windows-installer` (NSIS `.exe`), `desktop-windows-unsigned` (`win-unpacked/`), `desktop-windows-screenshots` (25 PNGs), `desktop-windows-packaged` (`packaged-verification.json`, `packaged-day.png`), and `desktop-windows-e2e-failure` on failure.
+Artifacts uploaded by the job: `desktop-windows-installer` (NSIS `.exe`), `desktop-windows-unsigned` (`win-unpacked/`), `desktop-windows-screenshots` (25 PNGs: 18 main-window screens at 1280×1049 and 7 overlay screens at their native window sizes), `desktop-windows-packaged` (`packaged-verification.json`, `packaged-day.png`), and `desktop-windows-e2e-failure` on failure.
 
 ## Screenshots and side-by-side comparison
 
-`apps/desktop/e2e/screenshots.spec.ts` captures the same 25 desktop screens as the GTD-279 macOS renders (Day/Week/Month, Tasks, Journal, Toolkit, Season, Settings tabs, Coach, Focus page, Spotlight task/journal/coach, floating bubble/card, summary dialog, reminder, shield, shortcuts dialog, restored day, onboarding welcome) at 1280×1049 logical. On the 100%-scale Windows runner the PNGs are 1280×1049 for the 13 main-window screens and the overlay windows' native sizes (e.g. spotlight 480×239, shield 420×446); the macOS GTD-279 renders are 2560×2098 at 2×. The Windows artifact is in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-277/windows/`; the side-by-side composites against the HYPE-2 original renders are in `renders/GTD-277/side-by-side/` (the Windows side is scaled 2× to the 2560×2098 reference) with notes in `renders/GTD-277/comparison.md`.
+`apps/desktop/e2e/screenshots.spec.ts` captures the same 25 desktop screens as the GTD-279 macOS renders (Day/Week/Month, Tasks, Journal, Toolkit, Season, Settings tabs, Coach, Focus page, Spotlight task/journal/coach, floating bubble/card, summary dialog, reminder, shield, shortcuts dialog, restored day, onboarding welcome) at 1280×1049 logical. On the 100%-scale Windows runner the PNGs are 1280×1049 for the 18 main-window screens and the overlay windows' native sizes (spotlight 480×239 / 480×176 / 720×176, floating timer 320×112, reminder 380×96, shield 420×446); the macOS GTD-279 renders are 2560×2098 at 2×. The Windows artifact is in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-277/windows/`; the side-by-side composites against the HYPE-2 original renders are in `renders/GTD-277/side-by-side/` (the Windows side is scaled 2× to the 2560×2098 reference) with notes in `renders/GTD-277/comparison.md`.
 
 The original Superfocus.app is macOS-only in this environment (HYPE-2 is a macOS capture); the original's Windows renderer is the same web bundle, so the reference column is the HYPE-2 macOS capture (code-derived where no original screenshot exists), and the Windows clone column shows the same UI rendered on Windows.
 
