@@ -258,7 +258,8 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
   };
 
   const toggleWeekday = (day: number) => {
-    const current = parseRecurrence(latestTask().recurrence)?.weekdays ?? [];
+    const parsed = parseRecurrence(latestTask().recurrence) ?? { frequency: 'weekly' as const, interval: 1, weekdays: [1] };
+    const current = parsed.weekdays ?? [];
     const next = current.includes(day) ? current.filter((item) => item !== day) : [...current, day].sort((a, b) => a - b);
     updateRecurrence({ weekdays: next.length > 0 ? next : null });
   };

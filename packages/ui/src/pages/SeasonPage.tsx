@@ -194,7 +194,7 @@ export function SeasonPage() {
   const renderGoalCard = (goal: Goal, group: Goal[]) => {
     const movable = group.filter((item) => item.kind !== 'inbox');
     const index = movable.findIndex((item) => item.id === goal.id);
-    const progress = goalProgress(goal.id, tasks, milestones);
+    const progress = goalProgress(goal.id, tasks, milestones, todayKey);
     const colors = resolveGoalColors(goal.color, isDark);
     return (
       <div

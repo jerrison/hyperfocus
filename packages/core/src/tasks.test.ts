@@ -175,13 +175,26 @@ describe('tasks and milestones', () => {
       milestone({ goalId, completedAt: NOW_ISO }),
       milestone({ goalId }),
     ];
-    expect(goalProgress(goalId, tasks, milestones)).toEqual({
+    expect(goalProgress(goalId, tasks, milestones, '2026-12-26')).toEqual({
       totalTasks: 2,
       completedTasks: 1,
       openTasks: 1,
       totalMilestones: 2,
       completedMilestones: 1,
       openMilestones: 1,
+    });
+  });
+
+  it('counts a habit completed on an earlier day as open in goal progress', () => {
+    const goalId = newGoalId();
+    const tasks = [
+      task({ goalId, isHabit: true, completedAt: '2026-12-25T15:00:00.000Z' }),
+      task({ goalId, isHabit: true, completedAt: NOW_ISO }),
+    ];
+    expect(goalProgress(goalId, tasks, [], '2026-12-26')).toMatchObject({
+      totalTasks: 2,
+      completedTasks: 1,
+      openTasks: 1,
     });
   });
 
@@ -391,6 +404,28 @@ describe('goal lifecycle', () => {
     expect(withoutChildren.milestones).toEqual([]);
     expect(withoutChildren.tasks).toEqual([]);
     expect(withoutChildren.subtasks).toEqual([]);
+  });
+
+  it('copies a habit completed on an earlier day when duplicating a goal with tasks', () => {
+    const source = goal({ name: 'Health', kind: 'support' });
+    const habit = task({
+      title: 'Morning run',
+      goalId: source.id,
+      isHabit: true,
+      completedAt: '2026-12-25T15:00:00.000Z',
+    });
+    const result = duplicateGoal({
+      goal: source,
+      milestones: [],
+      tasks: [habit],
+      subtasks: [],
+      includeMilestones: false,
+      includeTasks: true,
+      order: 1,
+      now: NOW,
+    });
+    expect(result.tasks.map((item) => item.title)).toEqual(['Morning run']);
+    expect(result.tasks[0]?.completedAt).toBeNull();
   });
 
   it('deletes a goal by moving its tasks to Inbox and removing its milestones', () => {

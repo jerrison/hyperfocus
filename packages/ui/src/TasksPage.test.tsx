@@ -578,6 +578,10 @@ describe('Tasks page', () => {
     renderTasks(storage);
     const stack = await screen.findByRole('region', { name: 'Stack' });
     expect(await within(stack).findByRole('button', { name: 'Morning run' })).toBeInTheDocument();
+    expect(await within(stack).findByRole('button', { name: 'Complete stack task Morning run' })).toBeInTheDocument();
+    expect(within(stack).queryByRole('button', { name: 'Reopen stack task Morning run' })).not.toBeInTheDocument();
+    const health = await screen.findByRole('group', { name: 'Health & Habits' });
+    expect(within(health).getByText('1 open task')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Complete Morning run' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reopen Morning run' })).not.toBeInTheDocument();
 
@@ -588,6 +592,28 @@ describe('Tasks page', () => {
       expect(toDateKey(new Date(saved?.completedAt ?? ''))).toBe(todayKey());
     });
     expect(await screen.findByRole('button', { name: 'Reopen Morning run' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(stack).queryByRole('button', { name: 'Morning run' })).not.toBeInTheDocument();
+      expect(within(health).getByText('0 open tasks')).toBeInTheDocument();
+    });
+  });
+
+  it('keeps the default Monday when adding a day in Custom on a task without recurrence', async () => {
+    const { storage } = renderTasks();
+    const detail = await openTask('Plan date night');
+    const recurrence = within(detail).getByLabelText('Recurrence');
+    expect(recurrence).toHaveValue('');
+    fireEvent.change(recurrence, { target: { value: 'custom' } });
+    expect(await within(detail).findByRole('button', { name: 'Repeat on Monday' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    fireEvent.click(within(detail).getByRole('button', { name: 'Repeat on Tuesday' }));
+    await waitFor(async () => {
+      expect((await tasksIn(storage)).find((task) => task.title === 'Plan date night')?.recurrence).toBe(
+        'FREQ=WEEKLY;BYDAY=MO,TU',
+      );
+    });
   });
 
   it('reorders the visible Stack when an archived goal’s task sits between', async () => {

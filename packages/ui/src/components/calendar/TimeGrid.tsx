@@ -7,7 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { Block, BlockId, CalendarSettings, DateKey, GoalId, Milestone, Task } from '@superfocus/core';
-import { fromDateKey, toDateKey } from '@superfocus/core';
+import { fromDateKey, isTaskCompletedOn, toDateKey } from '@superfocus/core';
 import { format } from 'date-fns';
 import {
   clamp,
@@ -452,7 +452,7 @@ export function TimeGrid({
                                   <button
                                     type="button"
                                     aria-label={
-                                      task.completedAt ? `Reopen ${task.title}` : `Complete ${task.title}`
+                                      isTaskCompletedOn(task, dateKey) ? `Reopen ${task.title}` : `Complete ${task.title}`
                                     }
                                     onClick={() => onToggleTaskComplete(task)}
                                     className="flex size-4 shrink-0 items-center justify-center rounded-full border border-border-strong text-transparent transition-colors hover:border-success hover:text-success"

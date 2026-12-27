@@ -360,7 +360,7 @@ export function CalendarPanel() {
 
   const toggleTaskComplete = (task: Task) => {
     if (!canCompleteTask(task)) return;
-    const completed = task.completedAt === null;
+    const completed = task.isHabit ? !isTaskCompletedOn(task, todayKey) : task.completedAt === null;
     void setTaskCompleted(task, completed, saveTask);
     for (const block of blocks) {
       if (block.taskId !== task.id) continue;

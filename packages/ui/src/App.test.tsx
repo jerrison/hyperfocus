@@ -304,6 +304,46 @@ describe('App shell', () => {
     });
   });
 
+  it('completes a habit from the calendar deadline chip in one click after yesterday’s completion', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    await seedSampleData(store, todayKey());
+    const run = ((await storage.list('tasks')) as unknown as Task[]).find((task) => task.title === 'Morning run') as Task;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    await store.tasks.save({ ...run, deadline: todayKey(), completedAt: yesterday.toISOString() });
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const row = await screen.findByTestId('all-day-row');
+    fireEvent.click(await within(row).findByRole('button', { name: /Morning run/ }));
+    await waitFor(async () => {
+      const saved = ((await storage.list('tasks')) as unknown as Task[]).find((task) => task.title === 'Morning run');
+      expect(saved?.completedAt).not.toBeNull();
+      expect(toDateKey(new Date(saved?.completedAt ?? ''))).toBe(todayKey());
+    });
+  });
+
+  it('completes a habit from the calendar Stack chip in one click after yesterday’s completion', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    await seedSampleData(store, todayKey());
+    const run = ((await storage.list('tasks')) as unknown as Task[]).find((task) => task.title === 'Morning run') as Task;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    await store.tasks.save({ ...run, plannedFor: todayKey(), completedAt: yesterday.toISOString() });
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    expect(screen.queryByRole('button', { name: 'Reopen Morning run' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Complete Morning run' }));
+    await waitFor(async () => {
+      const saved = ((await storage.list('tasks')) as unknown as Task[]).find((task) => task.title === 'Morning run');
+      expect(saved?.completedAt).not.toBeNull();
+      expect(toDateKey(new Date(saved?.completedAt ?? ''))).toBe(todayKey());
+    });
+  });
+
   it('opens the Season page from the top bar', async () => {
     renderApp();
     await screen.findByRole('region', { name: 'Calendar' });

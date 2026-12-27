@@ -4,7 +4,7 @@ import {
   Cancel01Icon,
   CheckIcon,
 } from '@hugeicons/core-free-icons';
-import { canCompleteTask, stackTasks, type DateKey, type Goal, type Task } from '@superfocus/core';
+import { canCompleteTask, isTaskCompletedOn, stackTasks, type DateKey, type Goal, type Task } from '@superfocus/core';
 import { cn } from '../../lib/cn';
 import { formatEstimate, formatLongDate } from '../../lib/format';
 import { resolveGoalColors } from '../../lib/goalColors';
@@ -54,6 +54,7 @@ export function StackSection({
             const goal = task.goalId ? goals.find((item) => item.id === task.goalId) : undefined;
             const colors = resolveGoalColors(goal?.color, isDark);
             const finishable = canCompleteTask(task);
+            const done = task.isHabit ? isTaskCompletedOn(task, todayKey) : task.completedAt !== null;
             const estimate = formatEstimate(task.estimatedMinutes);
             return (
               <li key={task.id} className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-hover">
@@ -74,13 +75,11 @@ export function StackSection({
                 {finishable ? (
                   <button
                     type="button"
-                    aria-label={
-                      task.completedAt ? `Reopen stack task ${task.title}` : `Complete stack task ${task.title}`
-                    }
+                    aria-label={done ? `Reopen stack task ${task.title}` : `Complete stack task ${task.title}`}
                     onClick={() => onToggleTask(task)}
                     className={cn(
                       'flex size-4 shrink-0 items-center justify-center rounded border transition-colors',
-                      task.completedAt
+                      done
                         ? 'border-success-strong bg-success-strong text-white'
                         : 'border-border-strong bg-card text-transparent hover:border-foreground',
                     )}

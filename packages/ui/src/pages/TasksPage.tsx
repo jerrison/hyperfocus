@@ -250,7 +250,7 @@ function GoalGroup({
   const visibleTasks = allTasks.filter(
     (task) => task.isHabit || task.completedAt === null || showCompleted,
   );
-  const progress = goalProgress(goal.id, tasks, milestones);
+  const progress = goalProgress(goal.id, tasks, milestones, todayKey);
 
   const submitTask = () => {
     const title = draftTask.trim();

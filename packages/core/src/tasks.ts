@@ -177,10 +177,17 @@ export interface GoalProgress {
   openMilestones: number;
 }
 
-export function goalProgress(goalId: GoalId, tasks: readonly Task[], milestones: readonly Milestone[]): GoalProgress {
+export function goalProgress(
+  goalId: GoalId,
+  tasks: readonly Task[],
+  milestones: readonly Milestone[],
+  dateKey: DateKey,
+): GoalProgress {
   const goalTaskList = tasks.filter((task) => task.goalId === goalId);
   const goalMilestoneList = milestones.filter((milestone) => milestone.goalId === goalId);
-  const completedTasks = goalTaskList.filter((task) => task.completedAt !== null).length;
+  const completedTasks = goalTaskList.filter((task) =>
+    task.isHabit ? isTaskCompletedOn(task, dateKey) : task.completedAt !== null,
+  ).length;
   const completedMilestones = goalMilestoneList.filter((milestone) => milestone.completedAt !== null).length;
   return {
     totalTasks: goalTaskList.length,
@@ -364,8 +371,13 @@ export function duplicateGoal(input: DuplicateGoalInput): DuplicateGoalResult {
   const tasks: Task[] = [];
   const subtasks: Subtask[] = [];
   if (input.includeTasks) {
+    const today = dateKeyOfTimestamp(nowIso);
     const sourceTasks = sortTasks(
-      input.tasks.filter((task) => task.goalId === input.goal.id && task.completedAt === null),
+      input.tasks.filter(
+        (task) =>
+          task.goalId === input.goal.id &&
+          (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, today))),
+      ),
     );
     sourceTasks.forEach((task, index) => {
       const id = newTaskId();
