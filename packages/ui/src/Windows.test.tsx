@@ -267,6 +267,7 @@ describe('MiniWindow', () => {
     fireEvent.click(within(mini).getByRole('button', { name: 'Minimise to bubble' }));
     expect(harness.widget.setMini).toHaveBeenCalledWith(true);
     await waitFor(() => expect(mini).toHaveAttribute('data-mini', 'true'));
+    await waitFor(() => expect(harness.widget.resize).toHaveBeenLastCalledWith(96, 16));
   });
 
   it('flushes notes when finishing inside the debounce window', async () => {
@@ -749,5 +750,25 @@ describe('SpotlightWindow', () => {
     fireEvent.change(input, { target: { value: 'Draft task' } });
     fireEvent.click(within(spotlight).getByRole('tab', { name: 'Journal' }));
     await waitFor(() => expect(setPinned).toHaveBeenLastCalledWith(true));
+  });
+
+  it('saves a task with Enter after picking a goal suggestion', async () => {
+    const store = await seededStore();
+    const goals = await store.goals.list();
+    const finance = goals.find((goal) => goal.name === 'Finance & Admin') as (typeof goals)[number];
+    render(<SpotlightWindow store={store} />);
+    const spotlight = screen.getByTestId('spotlight-window');
+    const input = within(spotlight).getByLabelText('Quick schedule');
+    fireEvent.change(input, { target: { value: 'Plan #fin' } });
+    const listbox = await within(spotlight).findByRole('listbox', { name: 'Goals' });
+    expect(within(listbox).getByText('Finance & Admin')).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input).toHaveValue('Plan #finance-&-admin');
+    expect(within(spotlight).queryByRole('listbox', { name: 'Goals' })).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(async () => {
+      const tasks = await store.tasks.list();
+      expect(tasks.some((task) => task.title === 'Plan' && task.goalId === finance.id)).toBe(true);
+    });
   });
 });

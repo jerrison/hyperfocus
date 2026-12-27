@@ -113,11 +113,15 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   }, [bridge]);
 
   useEffect(() => {
+    if (!bridge?.widget) return;
+    if (bubble) {
+      void bridge.widget.resize(COMPACT_HEIGHT, 16);
+      return;
+    }
     const node = contentRef.current;
-    if (!node || !bridge?.widget) return;
+    if (!node) return;
     const report = () => {
-      const height = bubble ? COMPACT_HEIGHT : Math.ceil(node.scrollHeight);
-      void bridge.widget?.resize(height, 16);
+      void bridge.widget?.resize(Math.ceil(node.scrollHeight), 16);
     };
     report();
     if (typeof ResizeObserver === 'undefined') return;

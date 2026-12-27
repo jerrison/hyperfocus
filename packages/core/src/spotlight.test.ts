@@ -120,6 +120,23 @@ describe('parseQuickTask', () => {
     expect(by.startTime).toEqual(new Date(2026, 11, 27, 0, 0, 0, 0));
   });
 
+  it('treats due/by with a time as a deadline instead of a calendar block', () => {
+    const parsed = parse('Submit taxes due by friday at 5pm');
+    expect(parsed.title).toBe('Submit taxes');
+    expect(parsed.isAllDay).toBe(true);
+    expect(parsed.dateKind).toBe('deadline');
+    expect(parsed.startTime).toEqual(new Date(2026, 12, 1, 0, 0, 0, 0));
+    expect(parsed.endTime).toEqual(new Date(2026, 12, 1, 23, 59, 59, 999));
+    expect(parsed.durationMinutes).toBeNull();
+    expect(parsed.matches).toEqual([{ type: 'time', text: 'due by friday at 5pm' }]);
+
+    const by = parse('Send invoice by tomorrow at 9am');
+    expect(by.title).toBe('Send invoice');
+    expect(by.isAllDay).toBe(true);
+    expect(by.dateKind).toBe('deadline');
+    expect(by.startTime).toEqual(new Date(2026, 11, 27, 0, 0, 0, 0));
+  });
+
   it('parses weekdays and next weekday', () => {
     const saturday = new Date(2026, 11, 26, 10, 0, 0, 0);
     expect(parse('Review monday', saturday).startTime).toEqual(new Date(2026, 11, 28, 0, 0, 0, 0));

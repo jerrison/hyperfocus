@@ -374,6 +374,42 @@ describe('buildDesktopSnapshot', () => {
     expect(overTime.blockEnded).toBe(false);
   });
 
+  it('uses the focused occurrence times for recurring block end prompts', () => {
+    const series = block({
+      title: 'Daily standup',
+      recurrence: 'FREQ=DAILY',
+      startTime: new Date(2026, 11, 26, 10, 0, 0).toISOString(),
+      endTime: new Date(2026, 11, 26, 11, 0, 0).toISOString(),
+    });
+    const active = session({
+      blockId: series.id,
+      startedAt: new Date(2026, 11, 27, 10, 5, 0).toISOString(),
+      occurrenceDate: '2026-12-27',
+    });
+    const during = buildDesktopSnapshot({
+      ...baseInput,
+      nowMs: new Date(2026, 11, 27, 10, 30, 0).getTime(),
+      session: active,
+      blocks: [series],
+      tasks: [],
+      subtasks: [],
+      goals: [],
+    });
+    expect(during.scheduleEndMs).toBe(new Date(2026, 11, 27, 11, 0, 0).getTime());
+    expect(during.startedOverTime).toBe(false);
+    expect(during.blockEnded).toBe(false);
+    const after = buildDesktopSnapshot({
+      ...baseInput,
+      nowMs: new Date(2026, 11, 27, 11, 1, 0).getTime(),
+      session: active,
+      blocks: [series],
+      tasks: [],
+      subtasks: [],
+      goals: [],
+    });
+    expect(after.blockEnded).toBe(true);
+  });
+
   it('supports a block without a task and a task without a block', () => {
     const blockOnly = block({ title: 'Event block', type: 'event', notes: 'Bring notes' });
     const blockSnapshot = buildDesktopSnapshot({

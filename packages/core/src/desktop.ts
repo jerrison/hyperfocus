@@ -27,7 +27,7 @@ import {
   totalPausedMs,
   type DesktopPomodoroState,
 } from './focus';
-import { expandBlocks } from './recurrence';
+import { expandBlock, expandBlocks } from './recurrence';
 import { isTaskCompletedOn } from './tasks';
 import type { ReminderBlockKind } from './reminders';
 import type { SpotlightMode } from './spotlight';
@@ -303,8 +303,20 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
         : null);
 
   const sessionStartMs = new Date(session.startedAt).getTime();
-  const blockStartMs = activeBlock && !activeBlock.isAllDay ? new Date(activeBlock.startTime).getTime() : Number.NaN;
-  const blockEndMs = activeBlock && !activeBlock.isAllDay ? new Date(activeBlock.endTime).getTime() : Number.NaN;
+  const occurrence =
+    activeBlock && activeBlock.recurrence && session.occurrenceDate
+      ? expandBlock(activeBlock, session.occurrenceDate, session.occurrenceDate).find(
+          (item) => item.block.id === activeBlock.id,
+        )
+      : null;
+  const blockStartMs =
+    activeBlock && !activeBlock.isAllDay
+      ? new Date(occurrence?.startTime ?? activeBlock.startTime).getTime()
+      : Number.NaN;
+  const blockEndMs =
+    activeBlock && !activeBlock.isAllDay
+      ? new Date(occurrence?.endTime ?? activeBlock.endTime).getTime()
+      : Number.NaN;
   const hasSchedule =
     Number.isFinite(sessionStartMs) && Number.isFinite(blockStartMs) && Number.isFinite(blockEndMs) && blockEndMs > blockStartMs;
   const scheduleStartMs = hasSchedule ? Math.min(sessionStartMs, blockStartMs) : null;

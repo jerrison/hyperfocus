@@ -195,9 +195,9 @@ $ pnpm test
 ✓ |core| src/focus.test.ts (33 tests)
 ✓ |core| src/focusStore.test.ts (26 tests)
 ✓ |core| src/reminders.test.ts (12 tests)
-✓ |core| src/spotlight.test.ts (24 tests)
+✓ |core| src/spotlight.test.ts (25 tests)
 ✓ |core| src/music.test.ts (6 tests)
-✓ |core| src/desktop.test.ts (24 tests)
+✓ |core| src/desktop.test.ts (25 tests)
 ✓ |desktop| apps/desktop/src/main/focusEngine.test.ts (18 tests)
 ✓ |desktop| apps/desktop/src/main/reminderScheduler.test.ts (10 tests)
 ✓ |desktop| apps/desktop/src/main/trayMenu.test.ts (3 tests)
@@ -209,9 +209,9 @@ $ pnpm test
 ✓ |ui| src/SeasonPage.test.tsx (10 tests)
 ✓ |ui| src/TasksPage.test.tsx (18 tests)
 ✓ |ui| src/Focus.test.tsx (12 tests)
-✓ |ui| src/Windows.test.tsx (22 tests)
+✓ |ui| src/Windows.test.tsx (23 tests)
 Test Files  25 passed (25)
-Tests       338 passed (338)
+Tests       341 passed (341)
 
 $ pnpm test:e2e
 $ pnpm build && pnpm --filter @superfocus/desktop test:e2e

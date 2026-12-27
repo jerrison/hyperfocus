@@ -111,6 +111,10 @@ function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
 }
 
+function endOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
+}
+
 function atTime(date: Date, hours: number, minutes: number): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate(), hours, minutes, 0, 0);
 }
@@ -508,32 +512,33 @@ export function parseQuickTask(input: string, options: ParseQuickTaskOptions = {
   }
 
   if (combined.date && combined.hasExplicitTime) {
-    const explicit = timeMatch
-      ? { hours: timeMatch.hours, minutes: timeMatch.minutes }
-      : (dateMatch?.explicitTime ?? null);
-    if (explicit) {
-      startTime = atTime(combined.date, explicit.hours, explicit.minutes);
-      const minutes = durationMinutes ?? defaultDuration;
-      durationMinutes = minutes;
-      endTime = new Date(startTime.getTime() + minutes * 60_000);
+    if (dateKindPrefix) {
+      isAllDay = true;
+      startTime = startOfDay(combined.date);
+      endTime = endOfDay(combined.date);
+      dateKind = 'deadline';
+      durationMinutes = null;
+    } else {
+      const explicit = timeMatch
+        ? { hours: timeMatch.hours, minutes: timeMatch.minutes }
+        : (dateMatch?.explicitTime ?? null);
+      if (explicit) {
+        startTime = atTime(combined.date, explicit.hours, explicit.minutes);
+        const minutes = durationMinutes ?? defaultDuration;
+        durationMinutes = minutes;
+        endTime = new Date(startTime.getTime() + minutes * 60_000);
+      }
     }
   } else if (combined.date && !combined.hasExplicitTime) {
-    if (durationMinutes !== null) {
+    if (durationMinutes !== null && !dateKindPrefix) {
       startTime = atTime(combined.date, 12, 0);
       endTime = new Date(startTime.getTime() + durationMinutes * 60_000);
     } else {
       isAllDay = true;
       startTime = startOfDay(combined.date);
-      endTime = new Date(
-        combined.date.getFullYear(),
-        combined.date.getMonth(),
-        combined.date.getDate(),
-        23,
-        59,
-        59,
-        999,
-      );
+      endTime = endOfDay(combined.date);
       dateKind = dateKindPrefix ? 'deadline' : 'planned';
+      if (dateKindPrefix) durationMinutes = null;
     }
   } else if (combined.hasExplicitTime && timeMatch) {
     const explicit = dateMatch?.explicitTime ?? { hours: timeMatch.hours, minutes: timeMatch.minutes };
@@ -544,10 +549,18 @@ export function parseQuickTask(input: string, options: ParseQuickTaskOptions = {
       const candidate = atTime(now, explicit.hours, explicit.minutes);
       baseDate = candidate.getTime() > now.getTime() ? startOfDay(now) : addDaysDate(startOfDay(now), 1);
     }
-    startTime = atTime(baseDate, explicit.hours, explicit.minutes);
-    const minutes = durationMinutes ?? defaultDuration;
-    durationMinutes = minutes;
-    endTime = new Date(startTime.getTime() + minutes * 60_000);
+    if (dateKindPrefix) {
+      isAllDay = true;
+      startTime = startOfDay(baseDate);
+      endTime = endOfDay(baseDate);
+      dateKind = 'deadline';
+      durationMinutes = null;
+    } else {
+      startTime = atTime(baseDate, explicit.hours, explicit.minutes);
+      const minutes = durationMinutes ?? defaultDuration;
+      durationMinutes = minutes;
+      endTime = new Date(startTime.getTime() + minutes * 60_000);
+    }
   } else if (durationMinutes !== null) {
     startTime = nextQuarterHour(now);
     endTime = new Date(startTime.getTime() + durationMinutes * 60_000);

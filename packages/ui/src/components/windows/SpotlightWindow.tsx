@@ -159,7 +159,12 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
   const parsed = useMemo(() => parseQuickTask(input, { now: new Date(), goals: activeGoals }), [input, activeGoals]);
   const goalQuery = goalTokenQuery(input);
   const goalSuggestions = goalQuery !== null ? filterGoalsForToken(activeGoals, goalQuery) : [];
-  const showSuggestions = mode === 'task' && goalQuery !== null && goalSuggestions.length > 0;
+  const exactGoalMatch =
+    goalQuery !== null &&
+    activeGoals.some(
+      (goal) => goal.name.toLowerCase().replace(/-/g, ' ') === goalQuery.toLowerCase().replace(/-/g, ' '),
+    );
+  const showSuggestions = mode === 'task' && goalQuery !== null && !exactGoalMatch && goalSuggestions.length > 0;
   const whenLabel = formatQuickTaskWhen(parsed);
 
   const close = () => {
