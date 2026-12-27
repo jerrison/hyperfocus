@@ -299,6 +299,10 @@ export async function runLoopInStore(
   try {
     const ctx = await loadCoachContext(store, now);
     const result = buildLoopSummary(loop, ctx);
+    if (!(await store.loops.get(loopId))) {
+      await store.loopRuns.delete(running.id);
+      return { run: running, loop, thread: null, message: null };
+    }
     const thread = await createCoachThread(store, {
       title: `${loop.name} · ${toDateKey(now)}`,
       kind: 'loop',
@@ -319,9 +323,14 @@ export async function runLoopInStore(
       summary: result.summary,
       threadId: thread.id,
     });
-    await store.loopRuns.save(run);
     const latest = await store.loops.get(loopId);
-    if (!latest) return { run, loop, thread, message };
+    if (!latest) {
+      await store.coachMessages.delete(message.id);
+      await store.coachThreads.delete(thread.id);
+      await store.loopRuns.delete(running.id);
+      return { run, loop, thread: null, message: null };
+    }
+    await store.loopRuns.save(run);
     const updatedLoop = await saveLoop(store, { ...latest, lastRunAt: now.toISOString() }, now);
     return { run, loop: updatedLoop, thread, message };
   } catch (error) {
@@ -331,9 +340,12 @@ export async function runLoopInStore(
       endedAt: now.toISOString(),
       summary: error instanceof Error ? error.message : 'Loop failed',
     });
-    await store.loopRuns.save(failed);
     const latest = await store.loops.get(loopId);
-    if (!latest) return { run: failed, loop, thread: null, message: null };
+    if (!latest) {
+      await store.loopRuns.delete(running.id);
+      return { run: failed, loop, thread: null, message: null };
+    }
+    await store.loopRuns.save(failed);
     const updatedLoop = await saveLoop(store, { ...latest, lastRunAt: now.toISOString() }, now);
     return { run: failed, loop: updatedLoop, thread: null, message: null };
   }

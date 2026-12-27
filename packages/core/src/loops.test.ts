@@ -163,8 +163,29 @@ describe('loops', () => {
     });
     const deleted = await runLoopInStore(store, loop.id, { now: NOW });
     expect(deleted.run.status).toBe('ok');
+    expect(deleted.thread).toBeNull();
+    expect(deleted.message).toBeNull();
     expect(await store.loops.get(loop.id)).toBeNull();
+    expect(await store.coachThreads.list()).toEqual([]);
+    expect(await store.coachMessages.list()).toEqual([]);
+    expect(await store.loopRuns.list()).toEqual([]);
     spy.mockRestore();
+
+    const duringLoad = createLoopFromTemplate('morning-brief', NOW);
+    await store.loops.save(duringLoad);
+    const originalTasksList = store.tasks.list.bind(store.tasks);
+    const loadSpy = vi.spyOn(store.tasks, 'list').mockImplementation(async () => {
+      await store.loops.delete(duringLoad.id);
+      return originalTasksList();
+    });
+    const gone = await runLoopInStore(store, duringLoad.id, { now: NOW });
+    expect(gone.thread).toBeNull();
+    expect(gone.message).toBeNull();
+    expect(await store.loops.get(duringLoad.id)).toBeNull();
+    expect(await store.coachThreads.list()).toEqual([]);
+    expect(await store.coachMessages.list()).toEqual([]);
+    expect(await store.loopRuns.list()).toEqual([]);
+    loadSpy.mockRestore();
 
     const edited = createLoopFromTemplate('morning-brief', NOW);
     await store.loops.save(edited);
