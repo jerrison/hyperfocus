@@ -130,7 +130,7 @@ describe('ShieldWindowController', () => {
     expect(windows).toHaveLength(1);
     const window = windows[0]!;
     expect(window.size).toEqual([420, 340]);
-    expect(window.position).toEqual([510, 300]);
+    expect(window.position).toEqual([510, 187]);
     expect(window.sent).toHaveLength(0);
     expect(window.visible).toBe(false);
 
@@ -141,7 +141,7 @@ describe('ShieldWindowController', () => {
     vi.advanceTimersByTime(600);
     expect(window.visible).toBe(true);
     expect(window.focused).toBe(true);
-    expect(window.position).toEqual([510, 300]);
+    expect(window.position).toEqual([510, 187]);
   });
 
   it('reveals immediately when the renderer reports its height', () => {
@@ -154,9 +154,22 @@ describe('ShieldWindowController', () => {
     controller.resize(520);
     expect(window.size).toEqual([420, 520]);
     expect(window.visible).toBe(true);
-    expect(window.position).toEqual([510, 300]);
+    expect(window.position).toEqual([510, 127]);
     controller.resize(5000);
     expect(window.size).toEqual([420, SHIELD_MAX_HEIGHT]);
+  });
+
+  it('repositions a visible shield when its height changes', () => {
+    const { controller, windows } = createHarness();
+    controller.show(DATA);
+    const window = windows[0]!;
+    window.finishLoad();
+    controller.ready();
+    vi.advanceTimersByTime(600);
+    expect(window.position).toEqual([510, 187]);
+    controller.resize(520);
+    expect(window.size).toEqual([420, 520]);
+    expect(window.position).toEqual([510, 127]);
   });
 
   it('hides and clears data, and ignores late ready calls', () => {

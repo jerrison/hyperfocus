@@ -92,7 +92,13 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   }, [bridge]);
 
   useEffect(() => {
-    const unsubscribe = bridge?.widget?.onHover?.((inside) => setHoverExpanded(inside));
+    const unsubscribe = bridge?.widget?.onHover?.((inside) => {
+      if (inside) {
+        setHoverExpanded(true);
+        return;
+      }
+      if (!dragRef.current && !resizeRef.current) setHoverExpanded(false);
+    });
     return () => unsubscribe?.();
   }, [bridge]);
 
@@ -251,7 +257,9 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   };
 
   const endDrag = () => {
+    if (!dragRef.current) return;
     dragRef.current = null;
+    if (!resizeRef.current && !bubble) void bridge?.widget?.refreshHover?.();
   };
 
   const startResize = async (event: ReactPointerEvent<HTMLElement>) => {
@@ -285,7 +293,9 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   };
 
   const endResize = () => {
+    if (!resizeRef.current) return;
     resizeRef.current = null;
+    if (!dragRef.current && !bubble) void bridge?.widget?.refreshHover?.();
   };
 
   if (bubble) {

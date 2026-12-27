@@ -660,7 +660,7 @@ export type WebsiteBlockingState = z.infer<typeof websiteBlockingStateSchema>;
 
 export const blockingSettingsSchema = z.object({
   id: z.literal('blocking'),
-  holdSeconds: holdSecondsSchema.default(10),
+  holdSeconds: holdSecondsSchema.nullable().default(null),
   websiteBlocking: websiteBlockingStateSchema.default({
     hostsApplied: false,
     lastAppliedAt: null,

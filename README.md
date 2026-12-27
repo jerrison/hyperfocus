@@ -78,7 +78,7 @@ This repository is the shared foundation (GTD-274) plus five feature slices: the
 │   ├── desktop/                # Electron shell (5 renderer windows)
 │   │   ├── electron.vite.config.ts
 │   │   ├── electron-builder.yml
-│   │   ├── e2e/                # Playwright _electron suite (shell, calendar, tasks, season, persistence, focus, journal, coach, toolkit, settings, onboarding)
+│   │   ├── e2e/                # Playwright _electron suite (shell, calendar, tasks, season, persistence, focus, journal, coach, toolkit, settings, onboarding, blocking, mechanics, shortcuts) + web build spec
 │   │   └── src/
 │   │       ├── main/           # app lifecycle, windows, focus engine, tray, reminders, spotlight, widget, shortcuts, IPC, JSON store
 │   │       ├── preload/        # contextBridge: window.superfocus (storage, snapshot, commands, widget/spotlight/reminder bridges)
@@ -105,7 +105,7 @@ Run from the repository root. Requires Node >= 24 and pnpm 12.31.0.
 | `pnpm typecheck` | Typecheck the root config and every workspace package. |
 | `pnpm lint` | ESLint across the repo. |
 | `pnpm test` | Vitest across `packages/core` and `packages/ui` (unit + component tests). |
-| `pnpm test:e2e` | Build the app and run the Playwright `_electron` E2E suite against the built desktop app. |
+| `pnpm test:e2e` | Build the app and run the Playwright `_electron` E2E suite against the built desktop app (plus the web build in Chromium); screenshots and traces are kept on failure. |
 | `pnpm build` | Build the shared web bundle (`packages/ui/dist/web`) and the Electron app (`apps/desktop/out`). |
 | `pnpm build:web` | Build only the shared web bundle. |
 | `pnpm --filter @superfocus/desktop package:mac` | Build a macOS DMG/ZIP with electron-builder (unsigned unless signing env is set). |
@@ -187,7 +187,7 @@ On first launch `bootstrapStore(store, today)` seeds the Winter 2026 sample seas
 - **Attention Budget (GTD-282)**: Settings → Attention Budget with the extension switch, daily limits (name, minutes per day, weekday toggles, websites, desktop apps, enabled), today's usage/state, and a "Force unlock?" section that reopens closed apps and sites for the rest of today. The main process tracks usage every 10 s while a budgeted app is frontmost (paused when the screen is locked, the Mac sleeps, or the user is idle for 5 minutes; a single tick accrues at most 60 s), warns once per limit per day at 5 minutes left (a notice in the store), and shows the budget shield when a limit is reached. Turning the extension off stops tracking, warnings, closing apps and budget website blocking. Extending a reached limit clears its reached flag so hitting the limit again shows the budget card again. The Focus page shows today's budget status.
 - **Top Thing (GTD-282)**: Settings → Top Thing with the extension switch, "Ask what you got done", "Lock distractions until it's done", a preset picker, today's top thing, the last 7 days history ("Last 7 days · set on N, done on M"), and a "Force unlock?" section that clears today's top thing. The Focus page Top Thing card sets a task as today's top thing (with or without locking), shows the lock state, removes it, and opens the "What did you get done?" dialog ("Mark done" completes the task and saves the note to the Journal as a reflection; "Done for today, keep task open" keeps the task open; "Not yet" closes). The Top Thing lock only applies while "Lock distractions until it's done" is on; it uses the chosen preset, or the first preset that locks during Top Thing (nothing locks if no preset is marked for Top Thing), and clears when the task is completed or the day is done. Setting a new Top Thing the same day starts a new lock (unlocks do not carry over).
 - **Website blocking (GTD-282)**: best effort. `WebsiteBlocker` serves `/blocked-sites.json` (active block-mode lock windows plus reached budget websites, as MV3 `declarativeNetRequest` redirect rules to `/shield`) and `/shield` on `127.0.0.1`; the generated extension in `<userData>/website-blocker-extension` refreshes that config every 30 s with `chrome.alarms` and clears its rules when the app is closed. Applying the hosts file writes a marked block (`# superfocus-clone website blocking start/end`) for every block-mode preset website (while Distraction Blocking is on) and enabled budget website (while Attention Budget is on); on macOS the real `/etc/hosts` is written through an administrator prompt, and removing it strips the block. The hosts controls are disabled off macOS with a note pointing to the browser extension. A partial managed block without an end marker is dropped without touching entries before it. Allowlist presets are skipped.
-- **Native helper (GTD-282)**: `apps/desktop/native/sffocuswatch.swift` (macOS, Swift) implements `installed-apps`, `list-apps`, `shield --apps --allow --exempt --dry-run`, `watch --apps --dry-run` and `--version`; the shield helper watches the frontmost app, reports blocked apps as JSON lines, terminates and hides them without force-killing, and treats an explicit `--allow` list as the only apps allowed (an empty list blocks every non-exempt app, so disjoint allowlists block everything); the watch helper reports the frontmost app for budget tracking, and the app's own bundle ids, Finder, System Settings, Screenshot, VoiceOver and Electron are exempt. Windows has no helper yet (the UI and controller are platform-gated through `desktopSystem`).
+- **Native helper (GTD-282)**: `apps/desktop/native/sffocuswatch.swift` (macOS, Swift) implements `installed-apps`, `list-apps`, `shield --apps --allow --exempt --dry-run`, `watch --apps --dry-run` and `--version`; the shield helper watches the frontmost app, reports blocked apps as JSON lines, asks a newly opened blocked app to quit and forces it if it refuses, hides already-open blocked apps without quitting them, and treats an explicit `--allow` list as the only apps allowed (an empty list closes nothing); the watch helper reports the frontmost app for budget tracking, and the app's own bundle ids, Finder, System Settings, Screenshot, VoiceOver and Electron are exempt. Windows has no helper yet (the UI and controller are platform-gated through `desktopSystem`).
 
 Not in this slice: mobile screens, payments/real accounts, server sync, and packaging (GTD-275–279).
 
@@ -208,20 +208,23 @@ $ eslint .
 (0 errors, 0 warnings)
 
 $ pnpm test
-✓ |core| src/blocking.test.ts (new: presets, lock windows, unlocks, shield copy, helper args)
-✓ |core| src/budget.test.ts (new: limits, statuses, accrual, heads-up, extend, unlock)
-✓ |core| src/topThing.test.ts (new: set/clear/complete, history, lock preset)
-✓ |core| src/websites.test.ts (new: normalize, hosts merge/strip, extension files, shield page)
-✓ |desktop| apps/desktop/src/main/helper.test.ts (new: runJson, JSON line stream, exit, env override)
-✓ |desktop| apps/desktop/src/main/shieldWindow.test.ts (new: clamp, reveal fallback, ready/resize, push, destroy)
-✓ |desktop| apps/desktop/src/main/budgetTracker.test.ts (new: accrual, gap cap, idle/lock/suspend, heads-up, reached, re-reach, extension toggle, serialized writes, extend/unlock)
-✓ |desktop| apps/desktop/src/main/blockingController.test.ts (new: helper args, shield cards, unlock flows, offline state, budget, periodic re-lock, reason cap, apps)
-✓ |desktop| apps/desktop/src/main/websiteBlocker.test.ts (new: localhost server, extension files, hosts apply/remove, admin prompt)
-✓ |ui| src/ShieldWindow.test.tsx (new: hold to unlock, reason, timed, focus pause, budget, offline, fresh-show reset, theme)
-✓ |ui| src/BlockingSettings.test.tsx (new: presets, hold duration, budget limits, Top Thing settings, tabs)
-✓ |ui| src/TopThing.test.tsx (new: set/done/keep open/remove, blocking card, budget card)
-Test Files  50 passed (50)
-Tests       643 passed (643)
+✓ |core| src/mechanics.test.ts (new: MECHANICS.md values — calendar, defaults, focus score/timer, reminders, blocking, budget, sound, window, spotlight, tray, controls, coach, storage)
+✓ |ui| src/mechanics.test.tsx (new: layout constants, overlap lanes, block card thresholds, sleep overlay, gauge, brown-noise worklet)
+✓ |desktop| apps/desktop/src/main/mechanics.test.ts (new: Swift helper source checks, budget tracker constants, window size and traffic lights)
+✓ |core| src/blocking.test.ts (presets, lock windows, unlocks, shield copy, helper args)
+✓ |core| src/budget.test.ts (limits, statuses, accrual, heads-up, extend, unlock)
+✓ |core| src/topThing.test.ts (set/clear/complete, history, lock preset)
+✓ |core| src/websites.test.ts (normalize, hosts merge/strip, extension files, shield page)
+✓ |desktop| apps/desktop/src/main/helper.test.ts (runJson, JSON line stream, exit, env override)
+✓ |desktop| apps/desktop/src/main/shieldWindow.test.ts (clamp, reveal fallback, ready/resize, push, destroy, one-third placement)
+✓ |desktop| apps/desktop/src/main/budgetTracker.test.ts (accrual, gap cap, idle/lock/suspend, heads-up, reached, re-reach, extension toggle, serialized writes, extend/unlock)
+✓ |desktop| apps/desktop/src/main/blockingController.test.ts (helper args, shield cards, unlock flows, timed clamp, offline state, budget, periodic re-lock, reason cap, apps)
+✓ |desktop| apps/desktop/src/main/websiteBlocker.test.ts (localhost server, extension files, hosts apply/remove, admin prompt)
+✓ |ui| src/ShieldWindow.test.tsx (hold to unlock opt-in, reason, timed, focus pause, budget, offline, fresh-show reset, theme)
+✓ |ui| src/BlockingSettings.test.tsx (presets, hold duration, budget limits, Top Thing settings, tabs)
+✓ |ui| src/TopThing.test.tsx (set/done/keep open/remove, blocking card, budget card)
+Test Files  53 passed (53)
+Tests       705 passed (705)
 
 $ pnpm test:e2e
 $ pnpm build && pnpm --filter @superfocus/desktop test:e2e
@@ -229,9 +232,11 @@ dist/web/index.html + assets
 out/main/index.js
 out/preload/index.js
 out/renderer/index.html + mini/ + reminder/ + shield/ + spotlight/
-Running 71 tests using 1 worker
-  71 passed (4.0m)
+Running 78 tests using 1 worker
+  78 passed (4.6m)
 ```
+
+The E2E harness keeps a screenshot and trace on failure (`playwright.config.ts` `use.screenshot: 'only-on-failure'`, `use.trace: 'retain-on-failure'`), and CI installs Chromium for the web-build spec and uploads `apps/desktop/test-results` as `desktop-e2e-failure-screenshots` when the job fails.
 
 What the E2E suite (`apps/desktop/e2e`, Playwright `_electron` against the built app, isolated `SUPERFOCUS_USER_DATA_DIR` per test) covers:
 
@@ -247,10 +252,14 @@ What the E2E suite (`apps/desktop/e2e`, Playwright `_electron` against the built
 - **Season** (`season.spec.ts`): active season view and wrap flow through all five cards to the empty state; plan flow from the empty state (duration, goal selection and new goal, ramble, follow-ups, review edits, manifesto, sign, ready dialog) creating season 2 with the expected goals and no leftover plan; restart flow with completed/retargeted/archived goals and coach memory off; wrap → "Plan my next season" with current goals preselected; top-bar kickoff when there is no active season.
 - **Persistence** (`persistence.spec.ts`): block, goal, theme, density, clock, and view survive a restart with the same user data dir and the sample data is not reseeded; the store is written inside the configured user data directory.
 - **Focus and desktop windows** (`focus.spec.ts`): start focus from a block and pause/resume/finish with the summary dialog (quality, energy, reflection, block completion); the floating timer bubble, card, expanded view (subtasks, notes, music station, finish in widget), dragging its header and resizing from its handle, and its window position/size persistence across restart; the block-ended prompt with extend/switch/finish; pomodoro auto-break, chimes, overtime and resume; the tray menu driving focus, settings, spotlight and floating-timer visibility; closing the main window hides it to the tray and reopens it; finishing a recurring block only completes that occurrence; the spotlight task/journal/coach modes, goal suggestions, draft pinning on blur, open-in-main and Escape; notification priming, block reminders, notices and the budget heads-up; the Focus page music/settings controls.
+- **Mechanics** (`mechanics.spec.ts`): calendar/shell/focus geometry (top bar 44, coach bar 38, all-day row 28, time column 64, hour 72, 24 h grid, sleep overlay 3 % light / 25 % dark, double-click 1 h, 4 px drag does not move and 20 px snaps to 16:15, focus bar 44, ring stroke 4, bubble 68, widget min 320×96 and top-right 24 px, width clamp 320–600, tray title/tooltip, protected hatching); overlay geometry (main min 800×600, spotlight 480 px centred at 24 % from the top and resize to 88 px, reminder 380 px top-right below the widget, shield 420 px centred one third down); native helper `--version`, `installed-apps`, `list-apps`, `shield --dry-run`, empty allow list closes nothing, `--block-all` targets every non-exempt running app, and a running non-exempt app (when one is running) blocked and allowed.
+- **Shortcuts** (`shortcuts.spec.ts`): `?` shortcuts dialog (Navigation/General/Global sections), `Cmd+,` settings, `c`/`d`/`w`/`m`, `/` coach focus, `j` journal focus, `Cmd+J`, `Cmd+Shift+D` brain dump, `t`; in-app `Cmd+Shift+A/J/C` spotlight modes (global ask-coach is `Ctrl+Cmd+C`) and Escape; `Cmd+Shift+F` toggles the floating timer; `getAppInfo().shortcutsRegistered` lists all five global shortcuts.
+- **Web build** (`web.spec.ts`): Chromium against the static `packages/ui/dist/web` bundle — onboarding skip, Day/Week/Month, Tasks inline add, Journal quick note and brain dump → tasks, Coach suggestion conversation, Focus start/pause/resume/finish summary, reload persistence, no console errors.
+- **Blocking** (`blocking.spec.ts`): hold-to-unlock is off by default (reason form directly) and the opt-in hold test turns it on; budget unlock uses "Open for the rest of today" then the reason form.
 
 What is not covered by automated tests: real OS-level window tiling/positioning, the original app's live data (never touched), Windows/Android/iOS builds and runtime (CI builds them; only macOS runs the E2E suite), drag-and-drop reordering (goal, milestone, subtask, and Stack order use Move up/down controls instead), audible audio output (the WebAudio graph and brown-noise buffer are unit-tested; E2E checks the controls and state), OS notification banners and tray icon pixels (the tray menu model and state are unit/E2E tested), global shortcuts when another app already owns the chord (registration is best-effort; the in-app shortcuts and IPC are tested), real third-party integrations (Slack, Todoist, Google Tasks, meeting connectors, MCP and hosted APIs are explained as local-first and not connected), a live LLM provider call (the OpenAI-compatible request shape and local fallback are unit-tested; E2E saves settings without calling the network), OS login-item registration (only applied when packaged, so E2E never touches the Mac's login items), actual OS screen-recording/accessibility capture (Reality Tracking stores the toggle and shows permission status only), real app hiding/closing by the native `sffocuswatch` helper (the Swift helper's `--dry-run` commands were run on this Mac; E2E uses a fake helper that emits the same JSON lines, so no real apps are hidden or closed), writing the real `/etc/hosts` through the macOS administrator prompt (unit-tested with a fake `runAdmin`; E2E writes a temp hosts file), writing the Windows hosts file (the UI disables hosts controls off macOS and points to the browser extension), loading the generated browser extension in Chrome/Safari (the manifest, background script, `chrome.alarms` refresh and localhost config endpoint are unit/E2E tested), and the Windows helper (not implemented; the UI and controller are platform-gated). Known low-severity limits: `.ics` `RRULE` is read as its first occurrence, the timezone preference is stored but scheduling uses the system timezone, same-day exports share a date-only filename, the hosts block is static until removed (it does not follow lock windows; the browser extension follows active locks and reached budgets), and allowlist presets do not block websites (only blocklist presets and budget limits are written to the hosts file or extension rules).
 
-Screenshots of the running app (Day, Week, Month, dark Day, Day after restart) are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-284/`; Tasks, Task detail, Season, wrap, and plan-flow screenshots are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-285/`; focus bar, floating timer (bubble, card, expanded), summary dialog, Focus page, spotlight (task, journal, coach), reminders (block, notice), tray state, and dark focus bar screenshots are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-286/`; Journal, Coach, Toolkit, Settings tabs, onboarding and walkthrough screenshots are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-283/`; Distraction Blocking, Attention Budget and Top Thing settings, Focus page cards, the Top Thing done dialog, the lock/reason/budget/focus Shield cards and the Toolkit extension links are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-282/`.
+The GTD-279 verification set is in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-279/` (`clone/` 27 screens, `side-by-side/` 13 original-vs-clone pairs, `packaged/` the packaged macOS app and `packaged-verification.json`, `comparison.md`); the feature/interaction matrix is [docs/verification/matrix.md](docs/verification/matrix.md) and the mechanics audit is [docs/verification/mechanics.md](docs/verification/mechanics.md). Earlier screenshots: Day, Week, Month, dark Day, Day after restart are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-284/`; Tasks, Task detail, Season, wrap, and plan-flow screenshots are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-285/`; focus bar, floating timer (bubble, card, expanded), summary dialog, Focus page, spotlight (task, journal, coach), reminders (block, notice), tray state, and dark focus bar screenshots are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-286/`; Journal, Coach, Toolkit, Settings tabs, onboarding and walkthrough screenshots are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-283/`; Distraction Blocking, Attention Budget and Top Thing settings, Focus page cards, the Top Thing done dialog, the lock/reason/budget/focus Shield cards and the Toolkit extension links are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-282/`.
 
 ## CI
 
@@ -260,7 +269,7 @@ Screenshots of the running app (Day, Week, Month, dark Day, Day after restart) a
 | --- | --- | --- | --- |
 | `quality` | ubuntu-latest | `pnpm install --frozen-lockfile`, typecheck, lint, test, web build. | — |
 | `desktop-macos` | macos-latest | Desktop build + unsigned `electron-builder --mac --dir`. | Apple Developer ID certificate + notarization secrets (GTD-275). |
-| `e2e` | macos-latest | `pnpm test:e2e`: build the desktop app and run the Playwright `_electron` suite (71 tests). | — |
+| `e2e` | macos-latest | `pnpm test:e2e`: build the desktop app, install Playwright Chromium, run the Playwright `_electron` suite plus the web-build spec (78 tests); uploads `apps/desktop/test-results` as `desktop-e2e-failure-screenshots` on failure. | — |
 | `desktop-windows` | windows-latest | Desktop build + unsigned `electron-builder --win --dir`. | Windows code-signing certificate (GTD-277). |
 | `android` | ubuntu-latest | Web build, `cap add android`, `cap sync android`, `./gradlew assembleDebug`. | Android SDK + JDK 21 on the runner; upload keystore secrets for release (GTD-278). |
 | `ios` | macos-latest | Web build, `cap add ios`, `cap sync ios`, unsigned simulator `xcodebuild`. | Xcode on the runner; Apple team, certificates, provisioning profiles for device/TestFlight (GTD-276). |
@@ -276,10 +285,13 @@ Screenshots of the running app (Day, Week, Month, dark Day, Day after restart) a
 - [docs/adr/0006-ai-coach-pluggable-llm.md](docs/adr/0006-ai-coach-pluggable-llm.md)
 - [docs/adr/0007-integrations-local-first.md](docs/adr/0007-integrations-local-first.md)
 - [docs/adr/0008-build-deliverables.md](docs/adr/0008-build-deliverables.md)
+- [docs/verification/matrix.md](docs/verification/matrix.md) — feature and interaction matrix (HYPE-2 §8 P0/P1/P2 and HYPE-3 §2) with tests and gaps.
+- [docs/verification/mechanics.md](docs/verification/mechanics.md) — MECHANICS.md and HYPE-2 §7.2 correction checks, accepted differences and defects fixed in GTD-279.
 
 ## Follow-ups
 
-- GTD-275 macOS build, GTD-276 iOS build, GTD-277 Windows build, GTD-278 Android build, GTD-279 verification.
+- GTD-275 macOS build (signing/notarization), GTD-276 iOS build, GTD-277 Windows build, GTD-278 Android build.
+- Gap tickets from GTD-279 verification: GTD-328 Reality Tracking, GTD-329 integrations/connectors, GTD-330 journal photos/voice/imports, GTD-331 Stats page, GTD-332 subtask nesting, GTD-333 OS integration/updates/analytics, GTD-334 coach depth, GTD-335 calendar/block editing depth, GTD-336 Top Thing/blocking polish, GTD-337 auth/accounts/growth.
 - Install full Xcode and Android SDK/JDK on the build machine (not installed on Jerrison's Mac yet).
 - SQLite / IndexedDB adapters if the JSON file and localStorage adapters stop being enough.
 - Recurring-block edits currently change the whole series except complete/move/resize/delete-this-occurrence; a per-field scope prompt is follow-up work.

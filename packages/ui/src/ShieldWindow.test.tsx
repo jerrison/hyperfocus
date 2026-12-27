@@ -136,6 +136,30 @@ describe('ShieldWindow', () => {
     expect(onCommand).toHaveBeenCalledWith({ type: 'dismiss' });
   });
 
+  it('shows the reason form directly when hold-to-unlock is off', () => {
+    const onCommand = vi.fn();
+    renderShield({ ...LOCK, holdSeconds: null }, onCommand);
+    expect(screen.queryByTestId('shield-hold-button')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('What came up?')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('What came up?'), { target: { value: 'Quick check' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Unlock$/ }));
+    expect(onCommand).toHaveBeenCalledWith({ type: 'unlock', reason: 'Quick check' });
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock for 5 minutes' }));
+    expect(onCommand).toHaveBeenCalledWith({ type: 'unlockTimed' });
+    fireEvent.click(screen.getByRole('button', { name: 'Keep locked' }));
+    expect(onCommand).toHaveBeenCalledWith({ type: 'dismiss' });
+  });
+
+  it('opens the budget reason form directly when hold-to-unlock is off', () => {
+    const onCommand = vi.fn();
+    renderShield({ ...BUDGET, holdSeconds: null }, onCommand);
+    expect(screen.queryByTestId('shield-hold-button')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open for the rest of today' }));
+    fireEvent.change(screen.getByLabelText('What came up?'), { target: { value: 'Client call' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open for the rest of today' }));
+    expect(onCommand).toHaveBeenCalledWith({ type: 'unlockBudgetToday', reason: 'Client call' });
+  });
+
   it('shows the focus lock with pause session instead of hold to unlock', () => {
     const onCommand = vi.fn();
     renderShield(FOCUS, onCommand);

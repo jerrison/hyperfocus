@@ -164,7 +164,7 @@ test('pauses blocking when the focus session pauses from the Focus page and re-l
   await waitForShieldHidden(app);
 });
 
-test('holds to unlock a protected-time lock with a reason and force unlocks from settings', async () => {
+test('unlocks a protected-time lock with a reason and force unlocks from settings', async () => {
   session = await launchApp();
   const { page, app } = session;
   await createDeepWorkPreset(page, { protectedTime: true });
@@ -176,7 +176,6 @@ test('holds to unlock a protected-time lock with a reason and force unlocks from
   await expect(shield.getByText('Deep work block')).toBeVisible();
   await expect(shield.getByText('Slack')).toBeVisible();
 
-  await holdToUnlock(shield, 10);
   const reason = shield.getByLabel('What came up?');
   await expect(reason).toBeVisible();
   await reason.fill('Waiting on a deploy');
@@ -227,7 +226,7 @@ test('offers a five minute timed unlock from the shield', async () => {
 
   const shield = await waitForShieldWindow(app);
   await expect.poll(() => shieldWindowVisible(app)).toBe(true);
-  await holdToUnlock(shield, 10);
+  await expect(shield.getByLabel('What came up?')).toBeVisible();
   await shield.getByRole('button', { name: 'Unlock for 5 minutes' }).click();
 
   const store = await waitForStore(session, (value) =>
@@ -241,6 +240,36 @@ test('offers a five minute timed unlock from the shield', async () => {
   const untilMs = new Date(unlock?.until ?? 0).getTime();
   expect(untilMs).toBeGreaterThan(Date.now() + 4 * 60_000);
   expect(untilMs).toBeLessThan(Date.now() + 6 * 60_000);
+  await waitForShieldHidden(app);
+});
+
+test('requires a hold when Hold to unlock is turned on', async () => {
+  session = await launchApp();
+  const { page, app } = session;
+  await createDeepWorkPreset(page, { protectedTime: true });
+  const dialog = await openSettings(page);
+  await dialog.getByRole('button', { name: 'Distraction Blocking' }).click();
+  const holdSwitch = dialog.getByRole('switch', { name: 'Hold to unlock' });
+  await expect(holdSwitch).not.toBeChecked();
+  await expect(dialog.getByRole('group', { name: 'Hold duration' })).toHaveCount(0);
+  await holdSwitch.click();
+  await expect(holdSwitch).toBeChecked();
+  await expect(dialog.getByRole('group', { name: 'Hold duration' })).toBeVisible();
+  await closeSettings(page);
+  await seedProtectedBlock(page);
+
+  const shield = await waitForShieldWindow(app);
+  await expect.poll(() => shieldWindowVisible(app)).toBe(true);
+  await expect(shield.getByTestId('shield-hold-button')).toBeVisible();
+  await expect(shield.getByLabel('What came up?')).toHaveCount(0);
+  await holdToUnlock(shield, 10);
+  await shield.getByLabel('What came up?').fill('Held and unlocked');
+  await shield.getByRole('button', { name: 'Unlock', exact: true }).click();
+  await waitForStore(session, (value) =>
+    Object.values(value.collections.blockingUnlocks ?? {}).some(
+      (item) => (item as { reason?: string }).reason === 'Held and unlocked',
+    ),
+  );
   await waitForShieldHidden(app);
 });
 
@@ -318,7 +347,7 @@ test('closes a budgeted app when the limit is reached, extends it and unlocks fo
   const secondShield = await waitForShieldWindow(app);
   await expect.poll(() => shieldWindowVisible(app)).toBe(true);
   await expect(secondShield.getByTestId('shield-window')).toHaveAttribute('data-kind', 'budget');
-  await holdToUnlock(secondShield, 10);
+  await secondShield.getByRole('button', { name: 'Open for the rest of today' }).click();
   await secondShield.getByLabel('What came up?').fill('Client call');
   await secondShield.getByRole('button', { name: 'Open for the rest of today' }).click();
 

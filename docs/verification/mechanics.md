@@ -1,0 +1,200 @@
+# Mechanics verification (GTD-279)
+
+Every row of `MECHANICS.md` (the original app's rules and numbers) and every correction in HYPE-2 §7.2, checked against the clone. Status values:
+
+- **Match** — the clone implements the value and an automated test asserts it.
+- **Fixed in this PR** — the clone disagreed with `MECHANICS.md`; the defect was fixed test-first in the GTD-279 PR.
+- **Accepted difference** — intentionally different, documented below.
+- **Not built** — the feature does not exist in the clone yet (gap; see `matrix.md`).
+
+Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mechanics.test.ts`, `packages/ui/src/mechanics.test.tsx`, `apps/desktop/src/main/mechanics.test.ts`) and `pnpm test:e2e` (includes `apps/desktop/e2e/mechanics.spec.ts`). `MECHANICS.md` lives in the Craft Anything project (`/Users/jerrison/Documents/Craft Anything/superfocus/app/MECHANICS.md`), not in this repo.
+
+## Calendar
+
+| MECHANICS.md row | Value | Status | Evidence |
+| --- | --- | --- | --- |
+| hour height | 72 px | Match | `core/mechanics.test.ts` calendar; `ui/mechanics.test.tsx` layout constants; `e2e/mechanics.spec.ts` grid geometry |
+| first hour shown | 0 h | Match | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts` grid height 24 × 72 |
+| last hour shown | 24 h | Match | same |
+| shortest block | 0.25 h | Match | `core/calendar.test.ts`; `e2e/calendar.spec.ts` 15-minute minimum |
+| time column width | 64 px | Match | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts` |
+| all-day row height | 28 px | Match | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts` Week view all-day row |
+| snap step | 0.25 h | Match | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts` 20 px drag → 16:15; `e2e/calendar.spec.ts` |
+| overlap indent per block | 25 % | Match | `ui/mechanics.test.tsx` overlap layout; `e2e/calendar.spec.ts` overlap lanes |
+| most overlapping steps | 6 | Match | `ui/mechanics.test.tsx` |
+| narrowest overlapping block | 20 % | Match | `ui/mechanics.test.tsx` |
+| overlap order | start time, then longest first | Match | `ui/mechanics.test.tsx` |
+| protected time layout | full width, behind other blocks | Match | `ui/mechanics.test.tsx`; `e2e/calendar.spec.ts` protected-time drag |
+| move and resize | snap on drag, shown live, saved on release | Match | `e2e/calendar.spec.ts` move/resize; `e2e/mechanics.spec.ts` drag snap |
+| drag starts after | 5 px | Match | `ui/lib/calendar.ts` `DRAG_THRESHOLD_PX = 5`; `e2e/mechanics.spec.ts` 4 px does not move, 20 px moves |
+| title gets two lines from | 72 px | Match | `ui/mechanics.test.tsx` block card thresholds |
+| time shown from block height | 55 px | Match | `ui/mechanics.test.tsx` |
+| compact block below | 28 px | Match | `ui/mechanics.test.tsx` |
+| unfinished deadlines and milestones shown all-day | yes | Match | `e2e/calendar.spec.ts` all-day row (deadline + all-day block); `e2e/tasks.spec.ts` milestones; `core/calendar.test.ts` calendar data |
+| finished deadlines shown all-day | no | Match | `e2e/calendar.spec.ts` all-day row (clicking the deadline removes it) |
+| double-click makes a block of | 1 h | Match | `e2e/calendar.spec.ts` 16:00–17:00; `e2e/mechanics.spec.ts` |
+| sleep shading strength | 25 % | Match (corrected: light 3 %, dark 25 %) | `ui/mechanics.test.tsx` sleep overlay tokens; `e2e/mechanics.spec.ts` computed `--calendar-sleep-overlay` in both themes |
+| coloured hatching on protected time | yes | Match (exact CSS) | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts` `repeating-linear-gradient(135deg … 22%)` |
+
+## Defaults
+
+| MECHANICS.md row | Value | Status | Evidence |
+| --- | --- | --- | --- |
+| view | week | Match | `core/mechanics.test.ts` defaults; `ui/mechanics.test.tsx` starts on week |
+| clock | 24-hour | Match | `core/mechanics.test.ts` |
+| week starts | Monday | Match | `core/mechanics.test.ts` |
+| show scheduled tasks | yes | Accepted difference | Default behaviour matches (`e2e/calendar.spec.ts` scheduled task blocks); the three calendar display toggles are not exposed — GTD-335 |
+| show tasks finished today | yes | Accepted difference | Default behaviour matches (`e2e/tasks.spec.ts` Show completed is the Tasks-page toggle); calendar display toggle not exposed — GTD-335 |
+| show all finished tasks | no | Accepted difference | Default behaviour matches; calendar display toggle not exposed — GTD-335 |
+| show archived goals | no | Match | `ui/mechanics.test.tsx` archived goals hidden; `e2e/tasks.spec.ts` archive |
+| protected time visible | yes | Match | `core/mechanics.test.ts`; `e2e/calendar.spec.ts` popover toggle |
+| protected time moves its blocks | yes | Match | `core/mechanics.test.ts`; `e2e/calendar.spec.ts` protected-time drag |
+| protected time scope | full week | Accepted difference | No scope selector; protected blocks repeat across the week via recurrence and the popover says "Protected time is drawn behind other blocks and repeats across the week." (`CalendarPopovers.tsx`) |
+| sleep | 23:00 to 07:00 | Match | `core/mechanics.test.ts` sleep defaults; `e2e/mechanics.spec.ts` sleep overlay |
+
+## Focus score
+
+| MECHANICS.md row | Value | Status | Evidence |
+| --- | --- | --- | --- |
+| score | finished minutes / planned minutes × 100, limited to 0–100 | Match | `core/mechanics.test.ts` focus score; `e2e/calendar.spec.ts` focus score updates |
+| left out | protected, all-day and excluded blocks | Match | `core/mechanics.test.ts` |
+| unscheduled tasks count when | planned for the day, with an estimate, not a habit | Match | `core/mechanics.test.ts` |
+| gauge line width | 4 px | Match | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts` ring `stroke-width="4"` |
+
+## Focus timer
+
+| MECHANICS.md row | Value | Status | Evidence |
+| --- | --- | --- | --- |
+| bar height | 44 px | Match | `e2e/mechanics.spec.ts` focus bar height |
+| elapsed time | now − start − all pauses | Match | `core/mechanics.test.ts`; `core/focus.test.ts` |
+| clock format | mm:ss, h:mm:ss from one hour | Match | `core/mechanics.test.ts` |
+| break rhythm 1 | 25 / 5 min | Match | `core/mechanics.test.ts`; `e2e/focus.spec.ts` pomodoro |
+| break rhythm 2 | 50 / 10 min | Match | `core/mechanics.test.ts`; `e2e/focus.spec.ts` |
+| break rhythm 3 | 90 / 15 min | Match | `core/mechanics.test.ts` |
+| after a work stretch | break starts by itself; when it ends, overtime counts up until you resume | Match | `core/mechanics.test.ts`; `e2e/focus.spec.ts` pomodoro auto-break/overtime |
+| finished block takes the real focus time | yes | Match | `core/mechanics.test.ts`; `e2e/focus.spec.ts` |
+| floating timer narrowest | 320 px | Match | `core/mechanics.test.ts`; `e2e/mechanics.spec.ts` `setWidth(100)` → 320 |
+| floating timer widest | 600 px | Match | `core/mechanics.test.ts`; `e2e/mechanics.spec.ts` `setWidth(900)` → 600 |
+
+## Reminders
+
+| MECHANICS.md row | Value | Status | Evidence |
+| --- | --- | --- | --- |
+| on by default | yes | Match | `core/mechanics.test.ts` defaults; `e2e/focus.spec.ts` priming notice |
+| lead time | 120 s | Match | `core/mechanics.test.ts`; `e2e/settings.spec.ts` "2 min before"; `e2e/focus.spec.ts` reminders |
+
+## Distractions
+
+| MECHANICS.md row | Value | Status | Evidence |
+| --- | --- | --- | --- |
+| apps that are never closed | itself, Finder, System Settings, Screenshot, VoiceOver Utility | Match | `core/mechanics.test.ts` exempt ids; `apps/desktop/src/main/mechanics.test.ts` Swift source; `e2e/mechanics.spec.ts` helper dry-run |
+| what is closed | apps on the list, matched by bundle id, upper or lower case | Match | `core/mechanics.test.ts`; `apps/desktop/native/sffocuswatch.swift`; `e2e/mechanics.spec.ts` |
+| allow only these apps | closes every other normal app in the app folders; an empty list closes nothing | **Fixed in this PR** | `sffocuswatch.swift` returns `!allow.isEmpty && !allow.contains(id)` when `--allow` is specified, so `--allow ""` closes nothing (`e2e/mechanics.spec.ts` dry-run targets `[]`); when active allowlists do not overlap the controller passes `--block-all` so every non-exempt app is blocked (`blockingController.test.ts` "blocks every app when allowlists do not overlap"; `e2e/mechanics.spec.ts` `--block-all` dry-run targets every non-exempt running app); `apps/desktop/src/main/mechanics.test.ts` Swift source; `core/mechanics.test.ts` allow-only |
+| app folders | /Applications, /System/Applications, ~/Applications | Match | `apps/desktop/src/main/mechanics.test.ts` Swift source |
+| app list depth | the folder and one folder down | Match | `apps/desktop/src/main/mechanics.test.ts` Swift source |
+| an app that was already open | hidden, never quit; the lock window shows only if it was in front | Match (source + dry-run only) | `apps/desktop/src/main/mechanics.test.ts` Swift source; real OS hiding is not exercised (gap) |
+| an app that is just being opened | asked to quit, forced if it refuses; the lock window shows | **Fixed in this PR** | `sffocuswatch.swift` now calls `terminate()` then `forceTerminate()` after 1 s if still running; `apps/desktop/src/main/mechanics.test.ts` Swift source; real OS quit is not exercised (gap) |
+| look again after | 0.3 s | Match | `apps/desktop/src/main/mechanics.test.ts` Swift source |
+| away, app time not recorded, from | 180 s | Not built | Reality Tracking capture pipeline is absent; the helper has no tracking mode (gap) |
+| away, budget not counted, from | 300 s | Match | `apps/desktop/src/main/mechanics.test.ts` budget tracker constants; `budgetTracker.test.ts` idle threshold |
+| longest gap counted at once | 60 s | Match | `apps/desktop/src/main/mechanics.test.ts`; `budgetTracker.test.ts` gap cap |
+| daily budget at start | 30 min | Match | `core/mechanics.test.ts`; `ui/BlockingSettings.test.tsx` 30-minute default |
+| budget heads-up, once a day, with | 5 min left | Match | `core/mechanics.test.ts`; `budgetTracker.test.ts`; `e2e/focus.spec.ts` budget heads-up notice |
+| budget used up | closed when used time reaches the limit; starts over each day | Match | `core/mechanics.test.ts`; `e2e/blocking.spec.ts` budget close/extend/unlock |
+| more time on the budget | 5 min | Match | `core/mechanics.test.ts`; `e2e/blocking.spec.ts` 300 s extension |
+| short unlock | 5 min, never past the end of the protected time | **Fixed in this PR** | `blockingController.ts` clamps the timed unlock `until` to `window.endMs`; `blockingController.test.ts` timed-clamp test; `core/mechanics.test.ts`; `e2e/blocking.spec.ts` covers the 5-minute timed unlock flow (its 30-minute block is not clamped) |
+| long unlock | until the protected time ends or the day is over; needs a reason | Match | `core/mechanics.test.ts`; `e2e/blocking.spec.ts` reason unlock; `ui/ShieldWindow.test.tsx` |
+| longest reason | 500 characters | Match | `core/mechanics.test.ts`; `blockingController.test.ts` reason cap |
+| focus session | can't be unlocked, only paused or finished | Match | `core/mechanics.test.ts`; `e2e/blocking.spec.ts` focus lock pause |
+| which lock is shown first | the one that started first; the budget last | Match | `core/mechanics.test.ts` earliest-started ordering; `blockingController.test.ts` shows an active lock before a reached budget for the same app |
+| closing apps during sleep hours at start | no | Match | `core/mechanics.test.ts` sleep locks off by default |
+| hold to unlock at start | no | **Fixed in this PR** | `holdSeconds` is nullable and defaults to `null`; Settings → Distraction Blocking → Unlocking has an off-by-default "Hold to unlock" switch; the shield shows the reason form directly when off; `core/mechanics.test.ts`; `ui/BlockingSettings.test.tsx`; `ui/ShieldWindow.test.tsx`; `e2e/blocking.spec.ts` hold-off default and hold-on test |
+| hold to unlock choices | 10 (first), 20, 30, 60 s | Match | `core/mechanics.test.ts`; `ui/BlockingSettings.test.tsx`; `e2e/blocking.spec.ts` hold test |
+| lock window width | 420 px | Match | `core/mechanics.test.ts`; `e2e/mechanics.spec.ts` shield width 420 |
+| lock window place | centred, one third of the way down | **Fixed in this PR** | `shieldPosition` y = `workArea.y + (workArea.height − size.height) / 3`; `core/mechanics.test.ts`; `shieldWindow.test.ts` initial and resized positions (a visible shield repositions when its height changes); `e2e/mechanics.spec.ts` shield bounds |
+
+## Sound
+
+| MECHANICS.md row | Value | Status | Evidence |
+| --- | --- | --- | --- |
+| volume at start | 30 % | Match | `core/mechanics.test.ts`; `ui/Focus.test.tsx` default music settings volume 30 |
+| brown noise leak | 30 Hz | Match | `ui/mechanics.test.tsx` worklet parameters; `ui/audio/musicEngine.test.ts` |
+| brown noise drive | 0.023 | Match | same |
+| brown noise knee | 0.7 | Match | same |
+| brown noise stereo width | 0.7 | Match | same |
+| brown noise low-pass | 1000 Hz | Match | same |
+| brown noise high-pass | 20 Hz | Match | same |
+| music stations | generated chords, not the original recordings | Accepted difference | Clone has 7 generative WebAudio stations; the original's `office` mp3 loop and mp3 drum samples are not copied (HYPE-2 §7.2 correction) |
+
+## Window
+
+| MECHANICS.md row | Value | Status | Evidence |
+| --- | --- | --- | --- |
+| narrowest | 800 px | Match | `apps/desktop/src/main/mechanics.test.ts` `windows.ts`; `e2e/mechanics.spec.ts` main min size |
+| shortest | 600 px | Match | same |
+| window buttons at | 19, 15 px | Match | `apps/desktop/src/main/mechanics.test.ts` `windows.ts` `trafficLightPosition` |
+
+## Controls
+
+| MECHANICS.md row | Value | Status | Evidence |
+| --- | --- | --- | --- |
+| add a task | Cmd+Shift+A | Match | `core/mechanics.test.ts` default shortcuts; `e2e/shortcuts.spec.ts` Meta+Shift+A opens task spotlight |
+| add a journal note | Cmd+Shift+J | Match | `core/mechanics.test.ts`; `e2e/shortcuts.spec.ts` Meta+Shift+J journal spotlight |
+| floating timer | Cmd+Shift+F | Match | `core/mechanics.test.ts`; `e2e/shortcuts.spec.ts` toggles Focus Timer |
+| day, week, month | D, W, M | Match | `e2e/shortcuts.spec.ts`; `e2e/shell.spec.ts` keyboard shortcuts |
+| today | T | Match | `e2e/shortcuts.spec.ts` navigates to Calendar from Journal; `e2e/shell.spec.ts` resets the date to today |
+| chat | / | Match | `e2e/shortcuts.spec.ts` opens Coach and focuses the input |
+| side panel | Cmd+B | Match | `e2e/shell.spec.ts` keyboard shortcuts |
+| shortcuts work while another app is in front | no | Match (corrected: yes for the 5 global shortcuts) | `core/mechanics.test.ts` registers all five; `e2e/shortcuts.spec.ts` `getAppInfo().shortcutsRegistered`; packaged app reports all five registered. Registration is best-effort if another app owns the chord |
+
+## Coach
+
+| MECHANICS.md row | Value | Status | Evidence |
+| --- | --- | --- | --- |
+| on track from | 70 % of planned minutes done in 7 days | Accepted difference | Clone uses local rules with the same 70 % / 40 % thresholds; the original computes this server-side (HYPE-2 §7.2). `core/mechanics.test.ts` |
+| adjust from | 40 % of planned minutes done in 7 days | Accepted difference | same |
+| plan my day fits at most | 6 tasks | Accepted difference | Not capped; the original's cap is server-side and was not found in client code (HYPE-2 §7.2). `core/mechanics.test.ts` plans from today's blocks, planned tasks and open tasks |
+| length of a task without an estimate | 60 min | Match | `core/mechanics.test.ts` |
+
+## Rules in words
+
+| Rule | Status | Evidence |
+| --- | --- | --- |
+| Overlaps: sort by start then longest first, 25 % lanes, max 6, min 20 % | Match | `ui/mechanics.test.tsx`; `e2e/calendar.spec.ts` overlap lanes |
+| Dragging: pointer keeps its place, quarter-hour snaps, moving one day of a repeat changes only that day | Match | `e2e/calendar.spec.ts` move/resize and recurring occurrence tests; `e2e/mechanics.spec.ts` |
+| Focus score: finished / planned minutes for the day; planned tasks count with their estimate | Match | `core/mechanics.test.ts`; `e2e/calendar.spec.ts` |
+| Breaks: work stretch pauses the timer; after the break the bar counts overtime until resume | Match | `core/mechanics.test.ts`; `e2e/focus.spec.ts` pomodoro |
+| Finishing: marks the block done and, when the setting is on, moves it to the real focus time | Match | `core/mechanics.test.ts`; `e2e/focus.spec.ts` |
+
+## MECHANICS.md "Left out or different on purpose" notes
+
+| Note | Clone status |
+| --- | --- |
+| Accounts, syncing and links to other services need the original's servers | Not built — local-first (ADR-0001, ADR-0007); gap |
+| Coach is a small set of rules on this computer, not an AI model | Match — local coach by default; optional OpenAI-compatible provider is stored but not called in tests |
+| Websites are not closed, only apps | Clone blocks websites best-effort via the managed hosts block and a generated MV3 extension (the original also ships a Chrome extension per HYPE-2); gap: real `/etc/hosts` admin prompt and loading the extension in a real browser are not exercised |
+| Helper looks every 0.3 s, so a closed app can flash up briefly | Match — `sffocuswatch.swift` polls every 0.3 s |
+| Original can have several named budgets; here one budget covers the whole list | Clone supports multiple named limits (better than the note); `core/budget.test.ts`; `ui/BlockingSettings.test.tsx`; `e2e/blocking.spec.ts` |
+| Five-minute heads-up is a sound and an in-app message, not a system notification | Accepted difference — clone shows an in-app reminder-window notice; `e2e/focus.spec.ts` budget heads-up |
+| Helper records window titles and hides 16 password/wallet apps; this app never records titles | Match — clone has no tracking mode and records no titles; Reality Tracking capture is not built (gap) |
+| The look of a running session was read from code, not seen running | Verified — `e2e/focus.spec.ts`, `e2e/blocking.spec.ts`, `e2e/mechanics.spec.ts` and the GTD-279 renders cover the running focus bar, floating timer, summary, spotlight, reminder and shield windows |
+
+## HYPE-2 §7.2 corrections to MECHANICS.md
+
+| Correction | Clone status | Evidence |
+| --- | --- | --- |
+| Shortcuts work while another app is in front: yes for the 5 global shortcuts; in-app shortcuts only when focused | Match | `core/mechanics.test.ts`; `e2e/shortcuts.spec.ts`; packaged app `shortcutsRegistered` all true |
+| Sleep shading: light 3 % (`oklch(20.5% .015 260/.03)`), dark 25 % (`oklch(0% 0 0/.25)`) | Match | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts` computed style |
+| Protected-time hatching: `repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in oklch, currentColor 22%, transparent) 5px 6px)` | Match | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts` |
+| Music: 6 generative stations, `office` loops an mp3, drums are mp3 samples, 4 tracks per station | Accepted difference | Clone has 7 generative WebAudio stations (office synthesized); no copied audio assets |
+| Coach 70 % / 40 % thresholds are server-side, not in the client | Accepted difference | Clone uses local rules with the same thresholds |
+| Plan my day 6-task cap and 60-minute default not found in client | 60-minute default matches; 6-task cap not implemented | `core/mechanics.test.ts` |
+| Double-click 1 h handler exists; duration not confirmed in client | Match — clone creates 1 h | `e2e/calendar.spec.ts`; `e2e/mechanics.spec.ts` |
+
+## Defects fixed in the GTD-279 PR
+
+1. **Shield placement** — the shield window was centred vertically; `MECHANICS.md` says centred horizontally, one third of the way down. Fixed in `packages/core/src/blocking.ts` (`shieldPosition`) and `apps/desktop/src/main/shieldWindow.ts` (a visible shield repositions when its height changes, e.g. budget card → reason form), covered by `core/mechanics.test.ts`, `shieldWindow.test.ts`, `e2e/mechanics.spec.ts`.
+2. **Timed unlock past protected time** — a 5-minute timed unlock could extend past the end of the protected block; `MECHANICS.md` says never past the end. Fixed in `apps/desktop/src/main/blockingController.ts`, covered by `blockingController.test.ts` and `e2e/blocking.spec.ts`.
+3. **Hold to unlock on by default** — the shield required a 10 s hold even though `MECHANICS.md` says hold-to-unlock is off at start. Fixed: `holdSeconds` is nullable and defaults to `null`; Settings → Distraction Blocking → Unlocking has an off-by-default switch with 10/20/30/60 s choices; the shield shows the reason form directly when off. Covered by `core/mechanics.test.ts`, `ui/BlockingSettings.test.tsx`, `ui/ShieldWindow.test.tsx`, `e2e/blocking.spec.ts`.
+4. **Helper empty allow list closed every app** — `sffocuswatch --allow ""` treated the empty list as "allow nothing" and closed every other app; `MECHANICS.md` says an empty list closes nothing. Fixed in `apps/desktop/native/sffocuswatch.swift` (`!allow.isEmpty && !allow.contains(id)`), covered by `apps/desktop/src/main/mechanics.test.ts` and `e2e/mechanics.spec.ts`. Disjoint allowlists (which the controller passes as an empty intersection) now use `--block-all` so every non-exempt app is blocked instead of nothing, covered by `blockingController.test.ts` and the `--block-all` dry-run.
+5. **Helper quit fallback** — a newly opened blocked app was asked to quit but never force-quit if it refused; `MECHANICS.md` says forced if it refuses. Fixed in `sffocuswatch.swift` (`terminate()` then `forceTerminate()` after 1 s), covered by `apps/desktop/src/main/mechanics.test.ts`.

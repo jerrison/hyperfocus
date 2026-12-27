@@ -72,7 +72,15 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Install Playwright Chromium (web build)
+        run: pnpm --filter @superfocus/desktop exec playwright install chromium
       - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: desktop-e2e-failure-screenshots
+          path: apps/desktop/test-results
+          if-no-files-found: ignore
 
   desktop-windows:
     name: Desktop build (Windows)
