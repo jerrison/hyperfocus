@@ -66,6 +66,7 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   } | null>(null);
   const resizeRef = useRef<{ pointerId: number; startX: number; width: number; ready: boolean } | null>(null);
   const dragMovedRef = useRef(false);
+  const hoverOutsideRef = useRef(false);
 
   const running = snapshot.status !== 'idle';
   const summary = snapshot.summary;
@@ -92,9 +93,19 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   }, [bridge]);
 
   useEffect(() => {
-    const unsubscribe = bridge?.widget?.onHover?.((inside) =>
-      setHoverExpanded((current) => (inside ? true : dragRef.current || resizeRef.current ? current : false)),
-    );
+    const unsubscribe = bridge?.widget?.onHover?.((inside) => {
+      if (inside) {
+        hoverOutsideRef.current = false;
+        setHoverExpanded(true);
+        return;
+      }
+      if (dragRef.current || resizeRef.current) {
+        hoverOutsideRef.current = true;
+        return;
+      }
+      hoverOutsideRef.current = false;
+      setHoverExpanded(false);
+    });
     return () => unsubscribe?.();
   }, [bridge]);
 
@@ -202,6 +213,7 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   const toggleMini = () => {
     const next = !miniPref;
     setMiniPref(next);
+    hoverOutsideRef.current = false;
     setHoverExpanded(false);
     void bridge?.widget?.setMini(next);
   };
@@ -254,6 +266,10 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
 
   const endDrag = () => {
     dragRef.current = null;
+    if (!resizeRef.current && hoverOutsideRef.current) {
+      hoverOutsideRef.current = false;
+      setHoverExpanded(false);
+    }
   };
 
   const startResize = async (event: ReactPointerEvent<HTMLElement>) => {
@@ -288,6 +304,10 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
 
   const endResize = () => {
     resizeRef.current = null;
+    if (!dragRef.current && hoverOutsideRef.current) {
+      hoverOutsideRef.current = false;
+      setHoverExpanded(false);
+    }
   };
 
   if (bubble) {

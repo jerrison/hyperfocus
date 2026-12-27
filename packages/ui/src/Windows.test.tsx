@@ -289,15 +289,16 @@ describe('MiniWindow', () => {
     act(() => harness.hover(false));
     expect(mini).toHaveAttribute('data-mini', 'false');
     fireEvent.pointerUp(dragHandle, { pointerId: 1 });
+    await waitFor(() => expect(mini).toHaveAttribute('data-mini', 'true'));
 
+    act(() => harness.hover(true));
+    await waitFor(() => expect(mini).toHaveAttribute('data-mini', 'false'));
     const resizeHandle = within(mini).getByTestId('widget-resize-handle');
     fireEvent.pointerDown(resizeHandle, { button: 0, screenX: 400, pointerId: 2 });
     await waitFor(() => expect(harness.widget.getBounds).toHaveBeenCalledTimes(2));
     act(() => harness.hover(false));
     expect(mini).toHaveAttribute('data-mini', 'false');
     fireEvent.pointerUp(resizeHandle, { pointerId: 2 });
-
-    act(() => harness.hover(false));
     await waitFor(() => expect(mini).toHaveAttribute('data-mini', 'true'));
   });
 

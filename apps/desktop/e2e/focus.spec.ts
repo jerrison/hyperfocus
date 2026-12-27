@@ -773,6 +773,7 @@ test('floating timer can be dragged and resized from its header and handle', asy
   await waitForWindowVisible(app, 'Focus Timer');
   const mini = await waitForWindow(app, 'Focus Timer');
   await mini.waitForSelector('[data-testid="mini-window"]');
+  await mini.waitForTimeout(300);
   await mini.getByRole('button', { name: 'Expand floating timer' }).hover();
   await mini.waitForSelector('[data-testid="mini-window"][data-mini="false"]');
 
@@ -800,6 +801,10 @@ test('floating timer can be dragged and resized from its header and handle', asy
     .poll(async () => (await page.evaluate(() => window.superfocus!.widget.getBounds()))?.y)
     .toBe((before?.y ?? 0) + 40);
 
+  if ((await mini.locator('[data-testid="widget-resize-handle"]').count()) === 0) {
+    await mini.getByRole('button', { name: 'Expand floating timer' }).hover();
+    await mini.waitForSelector('[data-testid="mini-window"][data-mini="false"]');
+  }
   await mini.evaluate(() => {
     const handle = document.querySelector('[data-testid="widget-resize-handle"]') as HTMLElement;
     handle.dispatchEvent(
