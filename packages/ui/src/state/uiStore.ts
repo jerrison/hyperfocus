@@ -42,7 +42,7 @@ interface UiState {
   toggleRightPanel: () => void;
   selectedBlockId: BlockId | null;
   selectedOccurrenceDate: DateKey | null;
-  selectBlock: (blockId: BlockId, occurrenceDate: DateKey) => void;
+  selectBlock: (blockId: BlockId, occurrenceDate: DateKey | null) => void;
   clearSelection: () => void;
   selectedGoalId: GoalId | null;
   toggleGoalFilter: (goalId: GoalId) => void;

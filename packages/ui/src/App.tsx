@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
+import { MobileApp } from './mobile/MobileApp';
 import {
   bootstrapStore,
   createBrowserStorageAdapter,
@@ -102,6 +103,30 @@ function FocusShell({ children }: { children: ReactNode }) {
   );
 }
 
+const MOBILE_PLATFORMS = new Set(['android', 'ios', 'mobile']);
+
+function useMobileViewport(): boolean {
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 767px)').matches,
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(max-width: 767px)');
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return narrow;
+}
+
+function AppRoot({ router }: { router: AppRouter }) {
+  const { platform } = useAppEnvironment();
+  const narrow = useMobileViewport();
+  const mobile = MOBILE_PLATFORMS.has(platform) || narrow;
+  return mobile ? <MobileApp /> : <RouterProvider router={router} />;
+}
+
 export function App({ router, store, storage, environment }: AppProps) {
   const [queryClient] = useState(
     () =>
@@ -123,7 +148,7 @@ export function App({ router, store, storage, environment }: AppProps) {
         >
           <FocusShell>
             <StoreBootstrap>
-              <RouterProvider router={appRouter} />
+              <AppRoot router={appRouter} />
             </StoreBootstrap>
           </FocusShell>
         </AppEnvironmentProvider>
