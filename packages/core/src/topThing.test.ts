@@ -76,6 +76,20 @@ describe('Top Thing settings and days', () => {
     expect(await getTopThingDay(store, TODAY)).toBeNull();
   });
 
+  it('replaces the day record when a new Top Thing is set and clears presetId explicitly', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const t = task();
+    await store.tasks.save(t);
+    const presetId = newBlockingPresetId();
+    const first = await setTopThing(store, { date: TODAY, taskId: t.id, presetId, lockOff: true, now: NOW });
+    expect(first).toMatchObject({ presetId, lockOff: true, createdAt: NOW.toISOString() });
+    const later = new Date(NOW.getTime() + 60_000);
+    const second = await setTopThing(store, { date: TODAY, taskId: t.id, presetId: null, now: later });
+    expect(second.presetId).toBeNull();
+    expect(second.lockOff).toBe(false);
+    expect(second.createdAt).toBe(later.toISOString());
+  });
+
   it('completes the Top Thing with a required done note, task completion and journal entry', async () => {
     const store = createLocalStore(new MemoryStorageAdapter());
     const t = task();
@@ -97,6 +111,11 @@ describe('Top Thing settings and days', () => {
       kind: 'reflection',
       title: 'Top Thing: Write the report',
     });
+    expect(await store.journalEntries.list()).toHaveLength(1);
+
+    const again = await completeTopThing(store, { date: TODAY, doneNote: 'Second note', now: NOW });
+    expect(again.day).toEqual(result.day);
+    expect(again.journalEntry).toBeNull();
     expect(await store.journalEntries.list()).toHaveLength(1);
   });
 
@@ -186,6 +205,9 @@ describe('Top Thing history and lock preset', () => {
     expect(topThingLockPreset({ ...baseDay, presetId: chosen.id }, settings, [first, flagged, chosen])?.name).toBe('Chosen');
     expect(topThingLockPreset(baseDay, { ...settings, presetId: chosen.id }, [first, flagged, chosen])?.name).toBe('Chosen');
     expect(topThingLockPreset(baseDay, { ...settings, keepClosed: false }, [first, flagged, chosen])).toBeNull();
+    expect(
+      topThingLockPreset({ ...baseDay, presetId: chosen.id }, { ...settings, keepClosed: false }, [first, flagged, chosen]),
+    ).toBeNull();
     expect(topThingLockPreset({ ...baseDay, state: 'done' }, settings, [first, flagged, chosen])).toBeNull();
     expect(topThingLockPreset({ ...baseDay, lockOff: true }, settings, [first, flagged, chosen])).toBeNull();
     expect(topThingLockPreset(baseDay, settings, [first, chosen])?.name).toBe('First');

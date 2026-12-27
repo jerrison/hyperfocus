@@ -25,6 +25,7 @@ import {
   loadBlockingState,
   nextCopyName,
   nextPresetName,
+  normalizeUnlockReason,
   presetLocksDuringLabels,
   presetModeLabel,
   presetSummary,
@@ -244,6 +245,8 @@ describe('desktop systems and exempt apps', () => {
       allow: ['com.apple.notes', 'com.apple.safari'],
     });
     expect(blockingHelperArgs([allowA, allowB, blockC], [], MAC_SYSTEM).allow).toEqual(['com.apple.safari']);
+    const allowC: LockWindow = { ...allowA, id: 'd', desktopApps: ['com.apple.Mail'] };
+    expect(blockingHelperArgs([allowA, allowC], [], MAC_SYSTEM).allow).toEqual([]);
     expect(blockingHelperArgs([blockC], [], MAC_SYSTEM)).toEqual({
       apps: ['com.tinyspeck.slackmacgap'],
       allow: null,
@@ -346,7 +349,7 @@ describe('computeLockWindows', () => {
     const windows = computeLockWindows(baseInput({ presets: [p], topThingDay: day, topThingTask: t }));
     expect(windows).toHaveLength(1);
     expect(windows[0]).toMatchObject({
-      id: `top-thing:${day.date}:${p.id}`,
+      id: `top-thing:${day.date}:${day.createdAt}:${p.id}`,
       kind: 'top-thing',
       title: 'Write the report',
       endMs: null,
@@ -395,6 +398,15 @@ describe('computeLockWindows', () => {
       }),
     );
     expect(noLock).toEqual([]);
+    const noLockWithPreset = computeLockWindows(
+      baseInput({
+        presets: [first, chosen],
+        topThingDay: day,
+        topThingTask: t,
+        topThingSettings: { ...defaultTopThingSettings, keepClosed: false },
+      }),
+    );
+    expect(noLockWithPreset).toEqual([]);
   });
 
   it('orders windows by earliest start with focus first on ties', () => {
@@ -484,12 +496,21 @@ describe('shield geometry and copy', () => {
     expect(formatUnlockUntil(end)).toMatch(/5:30/);
   });
 
+  it('trims and caps unlock reasons at 500 characters', () => {
+    expect(normalizeUnlockReason('  Waiting on a deploy  ')).toBe('Waiting on a deploy');
+    expect(normalizeUnlockReason('x'.repeat(600))).toHaveLength(500);
+  });
+
   it('keeps the original shield copy', () => {
     expect(SHIELD_COPY.focusLockedNote).toBe('Pause or end the session to unlock distractions.');
     expect(SHIELD_COPY.holdHint(10)).toBe('Press and hold for 10 seconds, then tell your coach why.');
     expect(SHIELD_COPY.holdButton).toBe('Hold to unlock');
     expect(SHIELD_COPY.timedUnlock).toBe('Unlock for 5 minutes');
     expect(SHIELD_COPY.budgetTitle(30, 'Slack')).toBe('You’ve used your 30 minutes on Slack today');
+    expect(SHIELD_COPY.budgetTitle(1, 'Slack')).toBe('You’ve used your 1 minute on Slack today');
+    expect(SHIELD_COPY.unlockAnywayMac).toBe(
+      'We couldn’t save that unlock just now. Try again, or unlock on this computer only.',
+    );
     expect(SHIELD_COPY.budgetSubline).toBe('It opens again tomorrow.');
     expect(SHIELD_COPY.budgetMoreMinutes).toBe('5 more minutes');
     expect(SHIELD_COPY.budgetRestOfToday).toBe('Open for the rest of today');
@@ -584,9 +605,9 @@ describe('blocking store actions', () => {
     expect(state.activeWindows.map((window) => window.kind).sort()).toEqual(['focus', 'top-thing']);
     expect(state.presets[0]!.id).toBe(p.id);
 
-    expect(await forceUnlockBlocking(store, NOW)).toBe(2);
+    expect(await forceUnlockBlocking(store, NOW)).toBe(1);
     const after = await loadBlockingState(store, NOW);
-    expect(after.activeWindows).toEqual([]);
-    expect(after.unlocks).toHaveLength(2);
+    expect(after.activeWindows.map((window) => window.kind)).toEqual(['focus']);
+    expect(after.unlocks).toHaveLength(1);
   });
 });

@@ -159,6 +159,13 @@ export function dataExportSummary(data: DataExport): { label: string; count: num
     loops: 'Loops',
     loopRuns: 'Loop runs',
     syncSessions: 'Syncs',
+    blockingPresets: 'Blocking presets',
+    blockingSettings: 'Blocking settings',
+    blockingUnlocks: 'Blocking unlocks',
+    attentionBudgetSettings: 'Attention budget settings',
+    attentionBudgetDays: 'Attention budget days',
+    topThingSettings: 'Top Thing settings',
+    topThingDays: 'Top Thing days',
   };
   const rows: { label: string; count: number }[] = [];
   for (const name of collectionNames) {

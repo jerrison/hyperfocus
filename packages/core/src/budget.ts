@@ -284,6 +284,7 @@ export function extendBudgetLimit(
   return {
     ...day,
     extendedSeconds: { ...day.extendedSeconds, [limitId]: (day.extendedSeconds[limitId] ?? 0) + seconds },
+    reached: day.reached.filter((id) => id !== limitId),
   };
 }
 

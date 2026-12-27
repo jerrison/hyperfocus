@@ -210,6 +210,8 @@ describe('budget day mutations', () => {
     const extended = extendBudgetLimit(accrued, l.id);
     expect(extended.extendedSeconds[l.id]).toBe(300);
     expect(extendBudgetLimit(extended, l.id, 60).extendedSeconds[l.id]).toBe(360);
+    const reachedDay = day({ reached: [l.id] });
+    expect(extendBudgetLimit(reachedDay, l.id).reached).toEqual([]);
 
     const unlocked = unlockBudgetLimitToday(accrued, l.id, '  Work call  ', NOW);
     expect(unlocked.unlockedToday[l.id]).toEqual({ reason: 'Work call', at: NOW.toISOString() });

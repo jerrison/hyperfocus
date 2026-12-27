@@ -240,7 +240,7 @@ export function computeLockWindows(input: LockWindowInput): LockWindow[] {
       const preset = topThingLockPreset(day, input.topThingSettings, presets);
       if (preset) {
         windows.push({
-          id: `top-thing:${day.date}:${preset.id}`,
+          id: `top-thing:${day.date}:${day.createdAt}:${preset.id}`,
           kind: 'top-thing',
           presetId: preset.id,
           presetName: preset.name,
@@ -282,6 +282,10 @@ export function activeLockWindows(
 
 export function canUnlockWindow(window: Pick<LockWindow, 'kind'>): boolean {
   return window.kind !== 'focus';
+}
+
+export function normalizeUnlockReason(reason: string): string {
+  return reason.trim().slice(0, REASON_MAX_LENGTH);
 }
 
 export function windowBlocksApp(
@@ -409,8 +413,9 @@ export const SHIELD_COPY = {
   retry: 'Try again',
   unlockAnyway: 'Unlock anyway',
   unlockAnywayMac:
-    'Check your connection and try again, or unlock on this computer only. Your other devices stay locked.',
-  budgetTitle: (minutes: number, name: string): string => `You’ve used your ${minutes} minutes on ${name} today`,
+    'We couldn’t save that unlock just now. Try again, or unlock on this computer only.',
+  budgetTitle: (minutes: number, name: string): string =>
+    `You’ve used your ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} on ${name} today`,
   budgetSubline: 'It opens again tomorrow.',
   budgetGotIt: 'Got it',
   budgetMoreMinutes: '5 more minutes',
@@ -682,6 +687,7 @@ export async function forceUnlockBlocking(store: LocalStore, now: Date = new Dat
   const state = await loadBlockingState(store, now);
   let count = 0;
   for (const window of state.activeWindows) {
+    if (!canUnlockWindow(window)) continue;
     await addBlockingUnlock(store, { windowId: window.id, kind: 'local', until: null, reason: null }, now);
     count += 1;
   }

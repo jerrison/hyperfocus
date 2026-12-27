@@ -74,6 +74,14 @@ describe('hosts file management', () => {
       `${HOSTS_BLOCK_START}\n0.0.0.0 x.com\n0.0.0.0 www.x.com\n${HOSTS_BLOCK_END}\n`,
     );
   });
+
+  it('drops a partial managed block without deleting entries before it', () => {
+    const partial = `127.0.0.1 localhost\n${HOSTS_BLOCK_START}\n0.0.0.0 x.com\n`;
+    expect(stripHostsBlock(partial)).toBe('127.0.0.1 localhost\n');
+    expect(mergeHostsFile(partial, ['youtube.com'])).toBe(
+      `127.0.0.1 localhost\n\n${HOSTS_BLOCK_START}\n0.0.0.0 youtube.com\n0.0.0.0 www.youtube.com\n${HOSTS_BLOCK_END}\n`,
+    );
+  });
 });
 
 describe('browser extension files', () => {
@@ -104,10 +112,14 @@ describe('browser extension files', () => {
     };
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.permissions).toContain('declarativeNetRequest');
+    expect(manifest.permissions).toContain('alarms');
     expect(manifest.background.service_worker).toBe('background.js');
     expect(files['background.js']).toContain('http://127.0.0.1:4567/blocked-sites.json');
     expect(files['background.js']).toContain('updateDynamicRules');
     expect(files['background.js']).toContain('http://127.0.0.1:4567/shield?site=x.com');
+    expect(files['background.js']).toContain('chrome.alarms.create');
+    expect(files['background.js']).not.toContain('setInterval');
+    expect(files['background.js']).toContain('await applyRules([]);');
   });
 
   it('renders a shield page and strips markup from the site name', () => {

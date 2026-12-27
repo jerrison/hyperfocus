@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createBlockingPreset } from './blocking';
+import { createBudgetLimit } from './budget';
 import { dataExportSummary, exportAllData, importAllData, parseDataExport, serializeDataExport } from './dataTransfer';
 import { createJournalEntry } from './journal';
 import { seedSampleData } from './seed';
@@ -30,6 +32,15 @@ describe('data export and import', () => {
     expect(await target.tasks.list()).toHaveLength(9);
     expect((await target.journalEntries.list()).some((entry) => entry.body === 'Exported note')).toBe(true);
     expect((await target.appSettings.get('app'))?.onboarding.sampleDataChoice).toBe('sample');
+  });
+
+  it('summarises blocking, budget and Top Thing collections', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    await createBlockingPreset(store, { name: 'Deep work' }, NOW);
+    await createBudgetLimit(store, { limitMinutes: 30 }, NOW);
+    const summary = dataExportSummary(await exportAllData(store, NOW));
+    expect(summary).toContainEqual({ label: 'Blocking presets', count: 1 });
+    expect(summary).toContainEqual({ label: 'Attention budget settings', count: 1 });
   });
 
   it('accepts a persisted store.json shape and rejects invalid files', async () => {

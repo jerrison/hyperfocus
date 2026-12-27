@@ -36,6 +36,7 @@ export interface SetTopThingInput {
   date: DateKey;
   taskId: TaskId;
   presetId?: BlockingPresetId | null;
+  lockOff?: boolean;
   now?: Date;
 }
 
@@ -50,12 +51,12 @@ export async function setTopThing(store: LocalStore, input: SetTopThingInput): P
     date: input.date,
     state: 'planned',
     taskId: input.taskId,
-    presetId: input.presetId ?? existing?.presetId ?? null,
-    lockOff: false,
+    presetId: input.presetId !== undefined ? input.presetId : (existing?.presetId ?? null),
+    lockOff: input.lockOff ?? false,
     doneNote: null,
     doneAt: null,
     keepTaskOpen: false,
-    createdAt: existing?.createdAt ?? timestamp,
+    createdAt: timestamp,
     updatedAt: timestamp,
   });
   await store.topThingDays.save(day);
@@ -90,6 +91,9 @@ export async function completeTopThing(store: LocalStore, input: CompleteTopThin
   const now = input.now ?? new Date();
   const day = await store.topThingDays.get(input.date);
   if (!day) throw new Error('No top thing set for this day');
+  if (day.state === 'done') {
+    return { day, journalEntry: null, task: await store.tasks.get(day.taskId) };
+  }
   const settings = await getTopThingSettings(store);
   const note = (input.doneNote ?? '').trim();
   if (settings.doneNote && note.length === 0) {
@@ -168,12 +172,12 @@ export function topThingLockPreset(
   presets: readonly BlockingPreset[],
 ): BlockingPreset | null {
   if (!day || day.state !== 'planned' || day.lockOff) return null;
+  if (!settings.keepClosed) return null;
   const explicitId = day.presetId ?? settings.presetId;
   if (explicitId) {
     const explicit = presets.find((preset) => preset.id === explicitId);
     if (explicit) return explicit;
   }
-  if (!settings.keepClosed) return null;
   return presets.find((preset) => preset.locksDuring.topThing) ?? presets[0] ?? null;
 }
 

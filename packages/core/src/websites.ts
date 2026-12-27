@@ -52,9 +52,10 @@ export function hostsHasBlock(contents: string): boolean {
 
 export function stripHostsBlock(contents: string): string {
   const start = contents.indexOf(HOSTS_BLOCK_START);
-  const end = contents.indexOf(HOSTS_BLOCK_END);
-  if (start < 0 || end < start) return contents;
+  if (start < 0) return contents;
+  const end = contents.indexOf(HOSTS_BLOCK_END, start);
   const before = contents.slice(0, start).replace(/\n+$/, '');
+  if (end < 0) return before ? `${before}\n` : '';
   const after = contents.slice(end + HOSTS_BLOCK_END.length).replace(/^\n+/, '');
   if (!before) return after;
   if (!after) return `${before}\n`;
@@ -97,12 +98,13 @@ export function buildExtensionFiles(websites: readonly string[], configUrl: stri
     name: 'Superfocus Clone Website Blocking',
     version: '1.0.0',
     description: 'Redirects blocked sites to the Superfocus Clone shield while a lock or budget is active.',
-    permissions: ['declarativeNetRequest'],
+    permissions: ['declarativeNetRequest', 'alarms'],
     host_permissions: ['<all_urls>'],
     background: { service_worker: 'background.js' },
   };
   const background = `const CONFIG_URL = ${JSON.stringify(configUrl)};
 const INITIAL_RULES = ${JSON.stringify(rules)};
+const REFRESH_ALARM = 'superfocus-refresh';
 
 async function applyRules(rules) {
   const existing = await chrome.declarativeNetRequest.getDynamicRules();
@@ -115,19 +117,31 @@ async function applyRules(rules) {
 async function refresh() {
   try {
     const response = await fetch(CONFIG_URL, { cache: 'no-store' });
-    if (!response.ok) return;
+    if (!response.ok) throw new Error('Bad response');
     const data = await response.json();
     if (Array.isArray(data.rules)) await applyRules(data.rules);
   } catch {
-    // The desktop app may be closed; keep the last rules.
+    // The desktop app may be closed; stop redirecting until it is back.
+    await applyRules([]);
   }
 }
 
+function scheduleRefresh() {
+  chrome.alarms.create(REFRESH_ALARM, { periodInMinutes: 0.5 });
+}
+
 chrome.runtime.onInstalled.addListener(() => {
+  scheduleRefresh();
   void applyRules(INITIAL_RULES).then(refresh);
 });
-chrome.runtime.onStartup.addListener(() => void refresh());
-setInterval(() => void refresh(), 30000);
+chrome.runtime.onStartup.addListener(() => {
+  scheduleRefresh();
+  void refresh();
+});
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === REFRESH_ALARM) void refresh();
+});
+scheduleRefresh();
 void refresh();
 `;
   return {
