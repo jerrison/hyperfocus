@@ -6,11 +6,15 @@ import {
   createBlockingPreset,
   createBudgetLimit,
   createLocalStore,
+  deleteBudgetLimit,
   focusSessionSchema,
   getAttentionBudgetDay,
   newBlockId,
   newFocusSessionId,
+  newTaskId,
   saveToolkitSettings,
+  setTopThing,
+  taskSchema,
   toDateKey,
   type CollectionName,
   type LocalStore,
@@ -87,9 +91,14 @@ class FakeShield {
   shown: ShieldWindowData[] = [];
   pushed: ShieldWindowData[] = [];
   hidden = 0;
+  focused = 0;
 
   show(data: ShieldWindowData): void {
     this.shown.push(data);
+  }
+
+  focus(): void {
+    this.focused += 1;
   }
 
   push(data: ShieldWindowData): void {
@@ -112,7 +121,7 @@ interface Harness {
   advance: (ms: number) => void;
 }
 
-async function setup(): Promise<Harness> {
+async function setup(options: { tickMs?: number } = {}): Promise<Harness> {
   const store = createLocalStore(new MemoryStorageAdapter());
   await saveToolkitSettings(store, {
     extensions: {
@@ -144,6 +153,7 @@ async function setup(): Promise<Harness> {
     pauseFocusSession: async () => {
       pauseCount += 1;
     },
+    tickMs: options.tickMs,
   });
   return {
     store,
@@ -251,6 +261,19 @@ describe('BlockingController', () => {
     expect(data.appName).toBe('Slack');
     expect(data.holdSeconds).toBe(10);
     expect(data.unlockState).toBe('idle');
+  });
+
+  it('does not re-show the same shield while it is already visible', async () => {
+    const h = await setup();
+    await addProtectedLock(h);
+    await h.controller.refresh();
+    const helper = h.helper.last('shield');
+    helper?.emit({ blocked: SLACK, name: 'Slack' });
+    await vi.waitFor(() => expect(h.shield.shown).toHaveLength(1));
+    helper?.emit({ blocked: SLACK, name: 'Slack' });
+    await flush();
+    expect(h.shield.shown).toHaveLength(1);
+    expect(h.shield.focused).toBe(1);
   });
 
   it('unlocks for five minutes with a timed unlock', async () => {
@@ -402,6 +425,113 @@ describe('BlockingController', () => {
     expect(await h.controller.showShieldForActive()).toBe(true);
     const data = h.shield.shown.at(-1);
     expect(data?.kind).toBe('lock');
+  });
+
+  it('re-locks when a timed unlock expires on the periodic refresh', async () => {
+    const h = await setup({ tickMs: 20 });
+    await addProtectedLock(h);
+    await h.controller.start();
+    h.helper.last('shield')?.emit({ blocked: SLACK, name: 'Slack' });
+    await vi.waitFor(() => expect(h.shield.shown).toHaveLength(1));
+    await h.controller.handleShieldCommand({ type: 'unlockTimed' });
+    expect(h.helper.last('shield')?.stopped).toBe(true);
+    expect(await h.store.blockingUnlocks.list()).toHaveLength(1);
+
+    h.advance(TIMED_UNLOCK_MS + 1);
+    await vi.waitFor(() => expect(h.helper.last('shield')?.stopped).toBe(false));
+    expect(h.helper.last('shield')?.args).toEqual(['shield', '--apps', SLACK]);
+    expect(await h.store.blockingUnlocks.list()).toHaveLength(0);
+    h.controller.destroy();
+  });
+
+  it('refreshes the helper when a budget limit is reached so the app closes', async () => {
+    const h = await setup();
+    const limit = await createBudgetLimit(
+      h.store,
+      { name: 'Social', limitMinutes: 1, items: [{ kind: 'desktop_app', bundleId: SLACK, name: 'Slack', icon: null }] },
+      NOW,
+    );
+    await h.controller.refresh();
+    expect(h.helper.last('shield')).toBeUndefined();
+    h.helper.last('watch')?.emit({ front: SLACK });
+    await flush();
+    await h.budget.tick();
+    h.advance(60_000);
+    await h.budget.tick();
+    const snapshot = await h.budget.snapshot(toDateKey(NOW));
+    const status = snapshot.statuses.find((item) => item.limit.id === limit.id);
+    if (!status) throw new Error('expected budget status');
+    await h.controller.showBudgetReached(status, 'Slack');
+    expect(h.helper.last('shield')?.args).toEqual(['shield', '--apps', SLACK]);
+    expect(h.shield.shown.at(-1)?.kind).toBe('budget');
+  });
+
+  it('caps unlock reasons at 500 characters', async () => {
+    const h = await setup();
+    await addProtectedLock(h);
+    await h.controller.refresh();
+    h.helper.last('shield')?.emit({ blocked: SLACK, name: 'Slack' });
+    await vi.waitFor(() => expect(h.shield.shown).toHaveLength(1));
+    await h.controller.handleShieldCommand({ type: 'unlock', reason: `  ${'x'.repeat(600)}  ` });
+    const entries = await h.store.journalEntries.list();
+    expect(entries[0]?.body).toHaveLength(500);
+    const unlocks = await h.store.blockingUnlocks.list();
+    expect(unlocks[0]?.reason).toHaveLength(500);
+  });
+
+  it('clears the tracked front app when the watch helper stops', async () => {
+    const h = await setup();
+    const limit = await createBudgetLimit(
+      h.store,
+      { name: 'Social', limitMinutes: 1, items: [{ kind: 'desktop_app', bundleId: SLACK, name: 'Slack', icon: null }] },
+      NOW,
+    );
+    await h.controller.refresh();
+    const watchHelper = h.helper.last('watch');
+    watchHelper?.emit({ front: SLACK });
+    await flush();
+    expect(h.budget.front).toBe(SLACK);
+    await deleteBudgetLimit(h.store, limit.id);
+    await h.controller.refresh();
+    expect(watchHelper?.stopped).toBe(true);
+    expect(h.budget.front).toBeNull();
+  });
+
+  it('shows the blocked app name for a Top Thing opened from the Focus page', async () => {
+    const h = await setup();
+    h.helper.jsonResults.set('installed-apps', [{ name: 'Slack', bundleId: SLACK, icon: null }]);
+    await createBlockingPreset(
+      h.store,
+      {
+        name: 'Deep work',
+        desktopApps: [{ bundleId: SLACK, name: 'Slack', icon: null }],
+        locksDuring: { topThing: true },
+      },
+      NOW,
+    );
+    const task = taskSchema.parse({
+      id: newTaskId(),
+      title: 'Write the report',
+      notes: '',
+      goalId: null,
+      estimatedMinutes: null,
+      deadline: null,
+      plannedFor: null,
+      plannedOrder: null,
+      isHabit: false,
+      recurrence: null,
+      completedAt: null,
+      order: 0,
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    });
+    await h.store.tasks.save(task);
+    await setTopThing(h.store, { date: toDateKey(NOW), taskId: task.id, now: NOW });
+    expect(await h.controller.showShieldForActive()).toBe(true);
+    const data = h.shield.shown.at(-1);
+    if (data?.kind !== 'lock') throw new Error('expected lock shield');
+    expect(data.window.kind).toBe('top-thing');
+    expect(data.appName).toBe('Slack');
   });
 
   it('lists installed apps through the helper and caches the result', async () => {

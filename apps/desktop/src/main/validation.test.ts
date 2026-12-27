@@ -153,6 +153,7 @@ describe('IPC payload validation', () => {
     });
     expect(assertShieldCommand({ type: 'unlockLocal' })).toEqual({ type: 'unlockLocal' });
     expect(assertShieldCommand({ type: 'unlockLocal', timed: true })).toEqual({ type: 'unlockLocal', timed: true });
+    expect(() => assertShieldCommand({ type: 'unlock', reason: 'x'.repeat(501) })).toThrow('Reason is too long');
     expect(assertShieldCommand({ type: 'unlockBudgetToday', reason: 'Client call' })).toEqual({
       type: 'unlockBudgetToday',
       reason: 'Client call',

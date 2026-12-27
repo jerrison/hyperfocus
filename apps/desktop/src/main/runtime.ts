@@ -110,6 +110,7 @@ export class DesktopRuntime {
   #userHidden = false;
   #prevStatus: DesktopSnapshot['status'] = 'idle';
   #prevHadSummary = false;
+  #extensionTimer: ReturnType<typeof setTimeout> | null = null;
   #firstSnapshot = true;
 
   constructor(storage: StorageAdapter) {
@@ -181,6 +182,7 @@ export class DesktopRuntime {
         }
       },
       onBlockingChanged: () => this.#tray.update(),
+      tickMs: envPositiveInt('SUPERFOCUS_BLOCKING_TICK_MS'),
     });
     this.#websiteBlocker = new WebsiteBlocker({
       store: this.#store,
@@ -215,7 +217,9 @@ export class DesktopRuntime {
     await this.#engine.start();
     await this.#primeNotifications();
     await this.#pushSpotlightData();
-    await this.#websiteBlocker.start();
+    await this.#websiteBlocker.start().catch((error: unknown) => {
+      console.error('[website-blocker] start failed', error);
+    });
     this.#budget.start();
     await this.#blocking.start();
     this.#wirePowerMonitor();
@@ -237,6 +241,8 @@ export class DesktopRuntime {
     this.#widget.destroy();
     this.#spotlight.destroy();
     this.#reminderWindow.destroy();
+    if (this.#extensionTimer) clearTimeout(this.#extensionTimer);
+    this.#extensionTimer = null;
     this.#blocking.destroy();
     this.#budget.stop();
     void this.#websiteBlocker.stop();
@@ -421,11 +427,12 @@ export class DesktopRuntime {
       this.#userHidden = false;
     }
     const sessionChanged = snapshot.sessionId !== this.#prevSessionId;
+    const statusChanged = snapshot.status !== this.#prevStatus;
     this.#prevStatus = snapshot.status;
     this.#prevSessionId = snapshot.sessionId;
     this.#prevHadSummary = snapshot.summary !== null;
     broadcast(IPC.snapshot, snapshot);
-    if (sessionChanged || wasRunning !== running) this.#blocking.onSnapshot();
+    if (sessionChanged || statusChanged || wasRunning !== running) this.#blocking.onSnapshot();
 
     let visibilityChanged = false;
     if (running) {
@@ -551,14 +558,27 @@ export class DesktopRuntime {
     return this.#scheduler.notifyBudgetUsage(input);
   }
 
-  async onStorageChanged(collection: CollectionName): Promise<void> {
-    this.#broadcastStoreChanged([collection]);
-    this.#blocking.onStorageChanged(collection);
-    if (collection === 'blockingPresets' || collection === 'attentionBudgetSettings') {
+  #scheduleExtensionRefresh(): void {
+    if (this.#extensionTimer) clearTimeout(this.#extensionTimer);
+    this.#extensionTimer = setTimeout(() => {
+      this.#extensionTimer = null;
       void this.#websiteBlocker.generateExtension().catch((error: unknown) => {
         console.error('[website-blocker] extension refresh failed', error);
       });
+    }, 500);
+  }
+
+  async onStorageChanged(collection: CollectionName): Promise<void> {
+    this.#broadcastStoreChanged([collection]);
+    this.#blocking.onStorageChanged(collection);
+    if (
+      collection === 'blockingPresets' ||
+      collection === 'attentionBudgetSettings' ||
+      collection === 'toolkitSettings'
+    ) {
+      this.#scheduleExtensionRefresh();
     }
+    if (collection === 'toolkitSettings') void this.#budget.tick();
     if (collection === 'goals' || collection === 'blocks' || collection === 'tasks') {
       await this.#pushSpotlightData();
     }

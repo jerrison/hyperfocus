@@ -7,6 +7,7 @@ import {
   forceUnlockBudgetToday,
   getAttentionBudgetDay,
   getAttentionBudgetSettings,
+  getToolkitSettings,
   saveAttentionBudgetDay,
   toDateKey,
   unlockBudgetLimitToday,
@@ -56,8 +57,8 @@ export class BudgetTracker {
   #locked = false;
   #suspended = false;
   #timer: ReturnType<typeof setInterval> | null = null;
-  #ticking = false;
   #tickQueued = false;
+  #chain: Promise<unknown> = Promise.resolve();
 
   constructor(deps: BudgetTrackerDeps) {
     this.#deps = deps;
@@ -118,32 +119,38 @@ export class BudgetTracker {
     void this.tick();
   }
 
-  async tick(): Promise<void> {
-    if (this.#ticking) {
-      this.#tickQueued = true;
-      return;
-    }
-    this.#ticking = true;
-    try {
-      await this.#tickOnce();
-    } finally {
-      this.#ticking = false;
-      if (this.#tickQueued) {
-        this.#tickQueued = false;
-        void this.tick();
+  #run<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.#chain.then(task, task);
+    this.#chain = next.catch(() => undefined);
+    return next;
+  }
+
+  tick(): Promise<void> {
+    if (this.#tickQueued) return this.#chain.then(() => undefined);
+    this.#tickQueued = true;
+    return this.#run(async () => {
+      this.#tickQueued = false;
+      try {
+        await this.#tickOnce();
+      } catch (error) {
+        console.error('[budget] tick failed', error);
       }
-    }
+    });
   }
 
   async #tickOnce(): Promise<void> {
     const store = this.#deps.store;
     const nowMs = this.#now();
     const dateKey = toDateKey(new Date(nowMs));
-    const settings = await getAttentionBudgetSettings(store);
-    const storedDay = await getAttentionBudgetDay(store, dateKey);
+    const [settings, toolkit, storedDay] = await Promise.all([
+      getAttentionBudgetSettings(store),
+      getToolkitSettings(store),
+      getAttentionBudgetDay(store, dateKey),
+    ]);
+    const enabled = toolkit.extensions.attentionBudget;
     let day = storedDay;
     const idle = this.#deps.idleSeconds?.() ?? 0;
-    const counting = !this.#locked && !this.#suspended && idle < this.#idleThreshold();
+    const counting = enabled && !this.#locked && !this.#suspended && idle < this.#idleThreshold();
     if (counting && this.#trackedLimitIds.length > 0 && this.#lastTickAt !== null) {
       const idleMs = Math.max(idle - this.#idleThreshold(), 0) * 1000;
       const elapsed = Math.min(Math.max(nowMs - idleMs - this.#lastTickAt, 0), this.#maxGap());
@@ -156,11 +163,13 @@ export class BudgetTracker {
     this.#trackedLimitIds =
       counting && front ? open.filter((status) => limitHasApp(status, front)).map((status) => status.limit.id) : [];
 
-    const headsUp = budgetHeadsUpCandidates(statuses, day);
+    const headsUp = enabled ? budgetHeadsUpCandidates(statuses, day) : [];
     if (headsUp.length > 0) {
       day = { ...day, warned: [...day.warned, ...headsUp.map((candidate) => candidate.limitId)] };
     }
-    const reachedNow = statuses.filter((status) => status.state === 'reached' && !day.reached.includes(status.limit.id));
+    const reachedNow = enabled
+      ? statuses.filter((status) => status.state === 'reached' && !day.reached.includes(status.limit.id))
+      : [];
     if (reachedNow.length > 0) {
       day = { ...day, reached: [...day.reached, ...reachedNow.map((status) => status.limit.id)] };
     }
@@ -178,47 +187,56 @@ export class BudgetTracker {
   }
 
   async snapshot(dateKey: DateKey = toDateKey(new Date(this.#now()))): Promise<BudgetSnapshot> {
+    await this.#chain;
     const store = this.#deps.store;
-    const [settings, day] = await Promise.all([
+    const [settings, day, toolkit] = await Promise.all([
       getAttentionBudgetSettings(store),
       getAttentionBudgetDay(store, dateKey),
+      getToolkitSettings(store),
     ]);
     const statuses = budgetStatusForDay(settings, day, dateKey);
-    return { dateKey, day, statuses, closedApps: budgetClosedApps(statuses) };
+    const closedApps = toolkit.extensions.attentionBudget ? budgetClosedApps(statuses) : [];
+    return { dateKey, day, statuses, closedApps };
   }
 
-  async extend(limitId: AttentionBudgetLimitId, dateKey: DateKey): Promise<AttentionBudgetDay> {
-    const store = this.#deps.store;
-    const day = await getAttentionBudgetDay(store, dateKey);
-    const next = extendBudgetLimit(day, limitId);
-    await saveAttentionBudgetDay(store, next);
-    this.#deps.onStoreChanged?.(['attentionBudgetDays']);
-    return next;
+  extend(limitId: AttentionBudgetLimitId, dateKey: DateKey): Promise<AttentionBudgetDay> {
+    return this.#run(async () => {
+      const store = this.#deps.store;
+      const day = await getAttentionBudgetDay(store, dateKey);
+      const next = extendBudgetLimit(day, limitId);
+      await saveAttentionBudgetDay(store, next);
+      this.#deps.onStoreChanged?.(['attentionBudgetDays']);
+      return next;
+    });
   }
 
-  async unlockToday(
+  unlockToday(
     limitId: AttentionBudgetLimitId,
     dateKey: DateKey,
     reason: string | null,
     now: Date = new Date(),
   ): Promise<AttentionBudgetDay> {
-    const store = this.#deps.store;
-    const day = await getAttentionBudgetDay(store, dateKey);
-    const next = unlockBudgetLimitToday(day, limitId, reason, now);
-    await saveAttentionBudgetDay(store, next);
-    this.#deps.onStoreChanged?.(['attentionBudgetDays']);
-    return next;
+    return this.#run(async () => {
+      const store = this.#deps.store;
+      const day = await getAttentionBudgetDay(store, dateKey);
+      const next = unlockBudgetLimitToday(day, limitId, reason, now);
+      await saveAttentionBudgetDay(store, next);
+      this.#deps.onStoreChanged?.(['attentionBudgetDays']);
+      return next;
+    });
   }
 
-  async forceUnlock(dateKey: DateKey, now: Date = new Date()): Promise<AttentionBudgetDay> {
-    const store = this.#deps.store;
-    const [settings, day] = await Promise.all([
-      getAttentionBudgetSettings(store),
-      getAttentionBudgetDay(store, dateKey),
-    ]);
-    const next = forceUnlockBudgetToday(settings, day, dateKey, now);
-    await saveAttentionBudgetDay(store, next);
-    this.#deps.onStoreChanged?.(['attentionBudgetDays']);
-    return next;
+  forceUnlock(dateKey: DateKey, now: Date = new Date()): Promise<AttentionBudgetDay> {
+    return this.#run(async () => {
+      const store = this.#deps.store;
+      const [settings, day] = await Promise.all([
+        getAttentionBudgetSettings(store),
+        getAttentionBudgetDay(store, dateKey),
+      ]);
+      const next = forceUnlockBudgetToday(settings, day, dateKey, now);
+      await saveAttentionBudgetDay(store, next);
+      this.#deps.onStoreChanged?.(['attentionBudgetDays']);
+      return next;
+    });
   }
 }

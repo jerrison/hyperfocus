@@ -143,12 +143,58 @@ describe('WebsiteBlocker', () => {
     };
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.permissions).toContain('declarativeNetRequest');
+    expect(manifest.permissions).toContain('alarms');
     const background = await readFile(join(h.blocker.extensionDir, 'background.js'), 'utf8');
     expect(background).toContain(`${h.blocker.baseUrl}/blocked-sites.json`);
     expect(background).toContain('reddit.com');
     expect(background).toContain('x.com');
-    const settings = await getBlockingSettings(h.store);
-    expect(settings.websiteBlocking.extensionGeneratedAt).toBe(NOW.toISOString());
+    const status = await h.blocker.status();
+    expect(status.extensionGeneratedAt).not.toBeNull();
+  });
+
+  it('does not expose the blocked sites list to other origins', async () => {
+    const h = await setup();
+    const response = await fetch(`${h.blocker.baseUrl}/blocked-sites.json`);
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
+  it('reports hostsApplied from the hosts file after the store is cleared', async () => {
+    const h = await setup();
+    await h.blocker.applyHosts();
+    await h.store.blockingSettings.clear();
+    const status = await h.blocker.status();
+    expect(status.hostsApplied).toBe(true);
+    await h.blocker.removeHosts();
+    expect((await h.blocker.status()).hostsApplied).toBe(false);
+  });
+
+  it('ignores budget websites while the Attention Budget extension is off', async () => {
+    const h = await setup();
+    await saveToolkitSettings(h.store, {
+      extensions: {
+        distractionBlocking: true,
+        attentionBudget: false,
+        topThing: false,
+        pomodoro: false,
+        realityTracking: false,
+        meetingsCoach: false,
+        writingCoach: false,
+        stack: true,
+      },
+    });
+    expect(await h.blocker.managedWebsites()).toEqual(['x.com']);
+    expect(await h.blocker.blockedWebsites()).toEqual(['x.com']);
+  });
+
+  it('uses the Windows hosts path by default on win32', () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const blocker = new WebsiteBlocker({
+      store,
+      userDataDir: tempDir ?? tmpdir(),
+      platform: 'win32',
+      env: { SystemRoot: 'C:\\Windows' },
+    });
+    expect(blocker.hostsFilePath).toBe('C:\\Windows\\System32\\drivers\\etc\\hosts');
   });
 
   it('applies and removes the managed hosts block idempotently', async () => {

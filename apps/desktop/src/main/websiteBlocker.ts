@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -12,6 +12,8 @@ import {
   getAttentionBudgetDay,
   getAttentionBudgetSettings,
   getBlockingSettings,
+  getToolkitSettings,
+  hostsHasBlock,
   listBlockingPresets,
   loadBlockingState,
   mergeHostsFile,
@@ -47,6 +49,7 @@ export class WebsiteBlocker {
   readonly #deps: WebsiteBlockerDeps;
   #server: Server | null = null;
   #port: number | null = null;
+  #chain: Promise<unknown> = Promise.resolve();
 
   constructor(deps: WebsiteBlockerDeps) {
     this.#deps = deps;
@@ -61,7 +64,20 @@ export class WebsiteBlocker {
   }
 
   get hostsFilePath(): string {
-    return this.#deps.hostsFilePath ?? this.#deps.env?.SUPERFOCUS_HOSTS_FILE ?? '/etc/hosts';
+    if (this.#deps.hostsFilePath) return this.#deps.hostsFilePath;
+    const override = this.#deps.env?.SUPERFOCUS_HOSTS_FILE;
+    if (override) return override;
+    if (this.#deps.platform === 'win32') {
+      const root = (this.#deps.env?.SystemRoot ?? 'C:\\Windows').replace(/[\\/]+$/, '');
+      return `${root}\\System32\\drivers\\etc\\hosts`;
+    }
+    return '/etc/hosts';
+  }
+
+  #run<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.#chain.then(task, task);
+    this.#chain = next.catch(() => undefined);
+    return next;
   }
 
   get baseUrl(): string | null {
@@ -153,7 +169,6 @@ export class WebsiteBlocker {
     response.writeHead(status, {
       'Content-Type': contentType,
       'Cache-Control': 'no-store',
-      'Access-Control-Allow-Origin': '*',
     });
     response.end(body);
   }
@@ -168,56 +183,68 @@ export class WebsiteBlocker {
       if (window.mode !== 'block') continue;
       websites.push(...window.websites);
     }
-    const budgetSettings = await getAttentionBudgetSettings(store);
-    const day = await getAttentionBudgetDay(store, dateKey);
-    const statuses = budgetStatusForDay(budgetSettings, day, dateKey);
-    websites.push(...budgetClosedWebsites(statuses));
+    const toolkit = await getToolkitSettings(store);
+    if (toolkit.extensions.attentionBudget) {
+      const budgetSettings = await getAttentionBudgetSettings(store);
+      const day = await getAttentionBudgetDay(store, dateKey);
+      const statuses = budgetStatusForDay(budgetSettings, day, dateKey);
+      websites.push(...budgetClosedWebsites(statuses));
+    }
     return uniqueWebsites(websites);
   }
 
   async managedWebsites(): Promise<string[]> {
     const store = this.#deps.store;
-    const [presets, budgetSettings] = await Promise.all([
+    const [presets, budgetSettings, toolkit] = await Promise.all([
       listBlockingPresets(store),
       getAttentionBudgetSettings(store),
+      getToolkitSettings(store),
     ]);
     const websites: string[] = [];
     for (const preset of presets) {
       if (preset.mode !== 'block') continue;
       websites.push(...preset.websites);
     }
-    for (const limit of budgetSettings.limits) {
-      if (!limit.enabled) continue;
-      for (const item of limit.items) {
-        if (item.kind === 'website') websites.push(item.urlPattern);
+    if (toolkit.extensions.attentionBudget) {
+      for (const limit of budgetSettings.limits) {
+        if (!limit.enabled) continue;
+        for (const item of limit.items) {
+          if (item.kind === 'website') websites.push(item.urlPattern);
+        }
       }
     }
     return uniqueWebsites(websites);
   }
 
-  async applyHosts(): Promise<HostsApplyResult> {
-    const websites = await this.managedWebsites();
-    if (websites.length === 0) {
-      await this.removeHosts();
-      return { applied: false, websites, hostsFilePath: this.hostsFilePath };
-    }
-    const existing = await this.#readHosts();
-    const next = mergeHostsFile(existing, websites);
-    await this.#writeHosts(next);
-    const now = this.#now();
-    const current = await getBlockingSettings(this.#deps.store);
-    await saveBlockingSettings(this.#deps.store, {
-      websiteBlocking: {
-        ...current.websiteBlocking,
-        hostsApplied: true,
-        lastAppliedAt: now.toISOString(),
-      },
+  applyHosts(): Promise<HostsApplyResult> {
+    return this.#run(async () => {
+      const websites = await this.managedWebsites();
+      if (websites.length === 0) {
+        await this.#removeHostsOnce();
+        return { applied: false, websites, hostsFilePath: this.hostsFilePath };
+      }
+      const existing = await this.#readHosts();
+      const next = mergeHostsFile(existing, websites);
+      await this.#writeHosts(next);
+      const now = this.#now();
+      const current = await getBlockingSettings(this.#deps.store);
+      await saveBlockingSettings(this.#deps.store, {
+        websiteBlocking: {
+          ...current.websiteBlocking,
+          hostsApplied: true,
+          lastAppliedAt: now.toISOString(),
+        },
+      });
+      this.#deps.onStoreChanged?.(['blockingSettings']);
+      return { applied: true, websites, hostsFilePath: this.hostsFilePath };
     });
-    this.#deps.onStoreChanged?.(['blockingSettings']);
-    return { applied: true, websites, hostsFilePath: this.hostsFilePath };
   }
 
-  async removeHosts(): Promise<HostsRemoveResult> {
+  removeHosts(): Promise<HostsRemoveResult> {
+    return this.#run(() => this.#removeHostsOnce());
+  }
+
+  async #removeHostsOnce(): Promise<HostsRemoveResult> {
     const existing = await this.#readHosts();
     const next = stripHostsBlock(existing);
     if (next !== existing) await this.#writeHosts(next);
@@ -259,34 +286,43 @@ export class WebsiteBlocker {
     await runAdmin('osascript', ['-e', script]);
   }
 
-  async generateExtension(): Promise<ExtensionGenerateResult> {
-    const base = this.baseUrl;
-    if (!base) throw new Error('Website blocker server is not running');
-    const websites = await this.managedWebsites();
-    const files = buildExtensionFiles(websites, `${base}/blocked-sites.json`, `${base}/shield`);
-    const dir = this.extensionDir;
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, 'manifest.json'), files['manifest.json'], 'utf8');
-    await writeFile(join(dir, 'background.js'), files['background.js'], 'utf8');
-    const now = this.#now();
-    const current = await getBlockingSettings(this.#deps.store);
-    await saveBlockingSettings(this.#deps.store, {
-      websiteBlocking: { ...current.websiteBlocking, extensionGeneratedAt: now.toISOString() },
+  generateExtension(): Promise<ExtensionGenerateResult> {
+    return this.#run(async () => {
+      const base = this.baseUrl;
+      if (!base) throw new Error('Website blocker server is not running');
+      const websites = await this.managedWebsites();
+      const files = buildExtensionFiles(websites, `${base}/blocked-sites.json`, `${base}/shield`);
+      const dir = this.extensionDir;
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'manifest.json'), files['manifest.json'], 'utf8');
+      await writeFile(join(dir, 'background.js'), files['background.js'], 'utf8');
+      return { dir, websites };
     });
-    this.#deps.onStoreChanged?.(['blockingSettings']);
-    return { dir, websites };
   }
 
   async status(): Promise<WebsiteBlockerStatus> {
     const settings = await getBlockingSettings(this.#deps.store);
+    let hostsApplied = settings.websiteBlocking.hostsApplied;
+    try {
+      hostsApplied = hostsHasBlock(await readFile(this.hostsFilePath, 'utf8'));
+    } catch {
+      // Keep the stored flag when the hosts file cannot be read.
+    }
+    let extensionGeneratedAt = settings.websiteBlocking.extensionGeneratedAt;
+    try {
+      const info = await stat(join(this.extensionDir, 'manifest.json'));
+      extensionGeneratedAt = info.mtime.toISOString();
+    } catch {
+      // No generated extension yet.
+    }
     return {
       running: this.#server !== null,
       port: this.#port,
       baseUrl: this.baseUrl,
       extensionDir: this.extensionDir,
       hostsFilePath: this.hostsFilePath,
-      hostsApplied: settings.websiteBlocking.hostsApplied,
-      extensionGeneratedAt: settings.websiteBlocking.extensionGeneratedAt,
+      hostsApplied,
+      extensionGeneratedAt,
     };
   }
 }

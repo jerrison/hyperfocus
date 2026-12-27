@@ -1,4 +1,4 @@
-import { BrowserWindow, screen, shell } from 'electron';
+import { BrowserWindow, shell } from 'electron';
 import { join } from 'node:path';
 import type { DesktopWindowKind } from '../shared/windows';
 import { isAllowedExternalUrl } from './validation';
@@ -117,33 +117,6 @@ export function createMainWindow(): BrowserWindow {
   return window;
 }
 
-export function createShieldWindow(): BrowserWindow {
-  const existing = windows.get('shield');
-  if (existing && !existing.isDestroyed()) {
-    existing.show();
-    existing.focus();
-    return existing;
-  }
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const area = display.workArea;
-  const width = 420;
-  const height = 340;
-  const window = createOverlayWindow('shield/index.html', {
-    width,
-    height,
-    x: Math.round(area.x + (area.width - width) / 2),
-    y: Math.round(area.y + area.height / 3),
-  });
-  window.once('ready-to-show', () => {
-    window.show();
-  });
-  window.on('closed', () => {
-    windows.delete('shield');
-  });
-  windows.set('shield', window);
-  return window;
-}
-
 export function getMainWindow(): BrowserWindow | null {
   const window = windows.get('main');
   return window && !window.isDestroyed() ? window : null;
@@ -159,7 +132,6 @@ export function showMainWindow(): BrowserWindow {
 
 export function openWindow(kind: DesktopWindowKind): BrowserWindow | null {
   if (kind === 'main') return showMainWindow();
-  if (kind === 'shield') return createShieldWindow();
   return null;
 }
 

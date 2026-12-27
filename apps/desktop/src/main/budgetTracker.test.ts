@@ -6,6 +6,7 @@ import {
   createBudgetLimit,
   createLocalStore,
   getAttentionBudgetDay,
+  saveToolkitSettings,
   toDateKey,
   type AttentionBudgetLimit,
   type BudgetHeadsUpCandidate,
@@ -36,6 +37,18 @@ interface Harness {
 
 async function createHarness(options: { limitMinutes?: number; maxAccrualGapMs?: number } = {}): Promise<Harness> {
   const store = createLocalStore(new MemoryStorageAdapter());
+  await saveToolkitSettings(store, {
+    extensions: {
+      distractionBlocking: true,
+      attentionBudget: true,
+      topThing: true,
+      pomodoro: false,
+      realityTracking: false,
+      meetingsCoach: false,
+      writingCoach: false,
+      stack: true,
+    },
+  });
   const limit = await createBudgetLimit(
     store,
     {
@@ -187,6 +200,63 @@ describe('BudgetTracker', () => {
     expect(snapshot.statuses[0]?.state).toBe('reached');
     const day = await getAttentionBudgetDay(h.store, toDateKey(NOW));
     expect(day.reached).toContain(h.limit.id);
+  });
+
+  it('does not track, warn or close apps while the Attention Budget extension is off', async () => {
+    const h = await createHarness({ limitMinutes: 1 });
+    await saveToolkitSettings(h.store, {
+      extensions: {
+        distractionBlocking: true,
+        attentionBudget: false,
+        topThing: true,
+        pomodoro: false,
+        realityTracking: false,
+        meetingsCoach: false,
+        writingCoach: false,
+        stack: true,
+      },
+    });
+    h.tracker.setFront(SLACK);
+    await flush();
+    h.advance(10 * 60_000);
+    await h.tracker.tick();
+    const day = await getAttentionBudgetDay(h.store, toDateKey(NOW));
+    expect(day.usedMs[h.limit.id] ?? 0).toBe(0);
+    expect(h.headsUp).toHaveLength(0);
+    expect(h.reached).toHaveLength(0);
+    const snapshot = await h.tracker.snapshot(toDateKey(NOW));
+    expect(snapshot.closedApps).toEqual([]);
+  });
+
+  it('reports reached again after an extension runs out a second time', async () => {
+    const h = await createHarness({ limitMinutes: 1 });
+    const dateKey = toDateKey(NOW);
+    h.tracker.setFront(SLACK);
+    await flush();
+    h.advance(60_000);
+    await h.tracker.tick();
+    expect(h.reached).toHaveLength(1);
+    await h.tracker.extend(h.limit.id, dateKey);
+    await h.tracker.tick();
+    h.advance(BUDGET_EXTEND_SECONDS * 1000);
+    await h.tracker.tick();
+    expect(h.reached).toHaveLength(2);
+    const day = await getAttentionBudgetDay(h.store, dateKey);
+    expect(day.reached).toContain(h.limit.id);
+  });
+
+  it('serializes a tick and an extend so neither write is lost', async () => {
+    const h = await createHarness({ limitMinutes: 10 });
+    const dateKey = toDateKey(NOW);
+    h.tracker.setFront(SLACK);
+    await flush();
+    h.advance(10 * 60_000);
+    const tickPromise = h.tracker.tick();
+    const extendPromise = h.tracker.extend(h.limit.id, dateKey);
+    await Promise.all([tickPromise, extendPromise]);
+    const day = await getAttentionBudgetDay(h.store, dateKey);
+    expect(day.usedMs[h.limit.id]).toBe(10 * 60_000);
+    expect(day.extendedSeconds[h.limit.id]).toBe(BUDGET_EXTEND_SECONDS);
   });
 
   it('extends, unlocks for today and force unlocks', async () => {

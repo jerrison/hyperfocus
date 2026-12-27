@@ -64,6 +64,7 @@ struct ParsedArgs {
   var command: String = ""
   var apps: [String] = []
   var allow: [String] = []
+  var allowSpecified = false
   var exempt: [String] = []
   var dryRun = false
 }
@@ -78,6 +79,7 @@ func parseArgs(_ arguments: [String]) -> ParsedArgs {
       index += 1
       if index < arguments.count { parsed.apps = splitList(arguments[index]) }
     case "--allow":
+      parsed.allowSpecified = true
       index += 1
       if index < arguments.count { parsed.allow = splitList(arguments[index]) }
     case "--exempt":
@@ -189,16 +191,17 @@ func listApps() -> [[String: Any]] {
 final class ShieldRunner {
   let apps: Set<String>
   let allow: Set<String>
+  let allowSpecified: Bool
   let exempt: Set<String>
   let dryRun: Bool
   var knownPids = Set<pid_t>()
-  var pendingForceKill = Set<pid_t>()
   var timer: Timer?
   var observer: NSObjectProtocol?
 
-  init(apps: Set<String>, allow: Set<String>, exempt: Set<String>, dryRun: Bool) {
+  init(apps: Set<String>, allow: Set<String>, allowSpecified: Bool, exempt: Set<String>, dryRun: Bool) {
     self.apps = apps
     self.allow = allow
+    self.allowSpecified = allowSpecified
     self.exempt = exempt
     self.dryRun = dryRun
   }
@@ -207,7 +210,7 @@ final class ShieldRunner {
     let id = bundleId.lowercased()
     if id.isEmpty { return false }
     if exempt.contains(id) { return false }
-    if !allow.isEmpty { return !allow.contains(id) }
+    if allowSpecified { return !allow.contains(id) }
     return apps.contains(id)
   }
 
@@ -254,7 +257,6 @@ final class ShieldRunner {
       handle(app, activated: app.isActive)
     }
     knownPids = knownPids.intersection(alive)
-    pendingForceKill = pendingForceKill.intersection(alive)
   }
 
   func handle(_ app: NSRunningApplication, activated: Bool) {
@@ -265,16 +267,6 @@ final class ShieldRunner {
       knownPids.insert(pid)
       emitEvent(["blocked": bundleId, "name": appDisplayName(app), "reason": "launched"])
       app.terminate()
-      if !pendingForceKill.contains(pid) {
-        pendingForceKill.insert(pid)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-          guard let self = self else { return }
-          if let still = NSRunningApplication(processIdentifier: pid), !still.isTerminated {
-            still.forceTerminate()
-          }
-          self.pendingForceKill.remove(pid)
-        }
-      }
       return
     }
     if activated {
@@ -356,6 +348,7 @@ case "shield":
   let runner = ShieldRunner(
     apps: Set(parsed.apps),
     allow: Set(parsed.allow),
+    allowSpecified: parsed.allowSpecified,
     exempt: exempt,
     dryRun: parsed.dryRun
   )

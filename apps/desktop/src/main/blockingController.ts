@@ -7,7 +7,10 @@ import {
   desktopSystem,
   findWindowForApp,
   getAttentionBudgetSettings,
+  getToolkitSettings,
   loadBlockingState,
+  normalizeUnlockReason,
+  pruneBlockingUnlocks,
   toDateKey,
   type BlockingState,
   type BlockingStatusInfo,
@@ -38,7 +41,10 @@ export interface BlockingControllerDeps {
   onStoreChanged?: (collections: CollectionName[]) => void;
   pauseFocusSession?: () => Promise<void>;
   onBlockingChanged?: () => void;
+  tickMs?: number;
 }
+
+export const BLOCKING_REFRESH_INTERVAL_MS = 15_000;
 
 const RELEVANT_COLLECTIONS = new Set<CollectionName>([
   'blockingPresets',
@@ -70,6 +76,7 @@ export class BlockingController {
   #iconCache = new Map<string, string | null>();
   #lastState: BlockingState | null = null;
   #retryTimer: ReturnType<typeof setTimeout> | null = null;
+  #tickTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(deps: BlockingControllerDeps) {
     this.#deps = deps;
@@ -84,6 +91,9 @@ export class BlockingController {
   }
 
   async start(): Promise<void> {
+    if (!this.#tickTimer) {
+      this.#tickTimer = setInterval(() => void this.refresh(), this.#deps.tickMs ?? BLOCKING_REFRESH_INTERVAL_MS);
+    }
     await this.refresh();
   }
 
@@ -92,6 +102,8 @@ export class BlockingController {
     this.#stopWatchHelper();
     if (this.#retryTimer) clearTimeout(this.#retryTimer);
     this.#retryTimer = null;
+    if (this.#tickTimer) clearInterval(this.#tickTimer);
+    this.#tickTimer = null;
     this.#shown = null;
   }
 
@@ -126,16 +138,20 @@ export class BlockingController {
   async #refreshOnce(): Promise<void> {
     const store = this.#deps.store;
     const now = this.#now();
+    await pruneBlockingUnlocks(store, now);
     const state = await loadBlockingState(store, now);
     this.#lastState = state;
+    const budgetEnabled = (await getToolkitSettings(store)).extensions.attentionBudget;
     const snapshot = await this.#deps.budget.snapshot(toDateKey(now));
     const system = desktopSystem(this.#deps.platform);
-    const closedApps = snapshot.closedApps.map((app) => app.bundleId);
+    const closedApps = budgetEnabled ? snapshot.closedApps.map((app) => app.bundleId) : [];
     const args = system ? blockingHelperArgs(state.activeWindows, closedApps, system) : { apps: [], allow: null };
     this.#syncShieldHelper(args);
     const budgetSettings = await getAttentionBudgetSettings(store);
     const activeLimitIds = new Set(
-      snapshot.statuses.filter((status) => status.activeToday).map((status) => status.limit.id),
+      budgetEnabled
+        ? snapshot.statuses.filter((status) => status.activeToday).map((status) => status.limit.id)
+        : [],
     );
     const watchApps = [
       ...new Set(
@@ -152,7 +168,10 @@ export class BlockingController {
     if (shown) {
       if (shown.kind === 'lock') {
         if (!state.activeWindows.some((window) => window.id === shown.window.id)) this.hide();
-      } else if (!snapshot.statuses.some((status) => status.limit.id === shown.budget.id && status.state === 'reached')) {
+      } else if (
+        !budgetEnabled ||
+        !snapshot.statuses.some((status) => status.limit.id === shown.budget.id && status.state === 'reached')
+      ) {
         this.hide();
       }
     }
@@ -216,6 +235,7 @@ export class BlockingController {
     this.#watchHelper.stop();
     this.#watchHelper = null;
     this.#watchKey = '';
+    this.#deps.budget.setFront(null);
   }
 
   #scheduleRetry(): void {
@@ -266,7 +286,18 @@ export class BlockingController {
     };
   }
 
+  #identity(data: ShieldWindowData): string {
+    return data.kind === 'lock' ? `lock:${data.window.id}` : `budget:${data.budget.id}:${data.budget.localDate}`;
+  }
+
   #show(data: ShieldWindowData): void {
+    const current = this.#shown;
+    const visible = typeof this.#deps.shield.isVisible === 'function' ? this.#deps.shield.isVisible() : true;
+    if (current && visible && this.#identity(current) === this.#identity(data)) {
+      this.#shown = data;
+      this.#deps.shield.focus?.();
+      return;
+    }
     this.#shown = data;
     this.#deps.shield.show(data);
   }
@@ -288,12 +319,14 @@ export class BlockingController {
       this.#show(this.#lockData(window, appName, icon));
       return;
     }
-    const snapshot = await this.#deps.budget.snapshot(toDateKey(now));
-    const status = budgetLimitForApp(snapshot.statuses, bundleId);
-    if (status) {
-      const icon = await this.#findAppIcon(bundleId);
-      this.#show(this.#budgetData(status, snapshot.dateKey, appName, icon));
-      return;
+    if ((await getToolkitSettings(store)).extensions.attentionBudget) {
+      const snapshot = await this.#deps.budget.snapshot(toDateKey(now));
+      const status = budgetLimitForApp(snapshot.statuses, bundleId);
+      if (status) {
+        const icon = await this.#findAppIcon(bundleId);
+        this.#show(this.#budgetData(status, snapshot.dateKey, appName, icon));
+        return;
+      }
     }
     if (this.#shown) this.hide();
   }
@@ -308,6 +341,7 @@ export class BlockingController {
     const name = appName ?? (appItem && appItem.kind === 'desktop_app' ? appItem.name : status.title);
     const icon = appItem && appItem.kind === 'desktop_app' ? (appItem.icon ?? (await this.#findAppIcon(appItem.bundleId))) : null;
     this.#show(this.#budgetData(status, dateKey, name, icon));
+    await this.refresh();
   }
 
   async showShieldForActive(): Promise<boolean> {
@@ -317,16 +351,22 @@ export class BlockingController {
     this.#lastState = state;
     const window = state.activeWindows.find((item) => item.kind !== 'focus') ?? state.activeWindows[0] ?? null;
     if (window) {
-      this.#show(this.#lockData(window, window.title, null));
+      const appName =
+        window.kind === 'top-thing'
+          ? ((await this.#findAppName(window.desktopApps[0])) ?? window.presetName)
+          : window.title;
+      this.#show(this.#lockData(window, appName, null));
       return true;
     }
-    const snapshot = await this.#deps.budget.snapshot(toDateKey(now));
-    const closed = snapshot.closedApps[0];
-    if (closed) {
-      const status = snapshot.statuses.find((item) => item.limit.id === closed.limitId);
-      if (status) {
-        this.#show(this.#budgetData(status, snapshot.dateKey, closed.name, closed.icon));
-        return true;
+    if ((await getToolkitSettings(store)).extensions.attentionBudget) {
+      const snapshot = await this.#deps.budget.snapshot(toDateKey(now));
+      const closed = snapshot.closedApps[0];
+      if (closed) {
+        const status = snapshot.statuses.find((item) => item.limit.id === closed.limitId);
+        if (status) {
+          this.#show(this.#budgetData(status, snapshot.dateKey, closed.name, closed.icon));
+          return true;
+        }
       }
     }
     return false;
@@ -372,7 +412,7 @@ export class BlockingController {
       return;
     }
     if (command.type === 'unlock') {
-      const reason = command.reason.trim();
+      const reason = normalizeUnlockReason(command.reason);
       if (reason.length === 0) return;
       const until = shown.window.endMs !== null ? new Date(shown.window.endMs).toISOString() : null;
       await addBlockingUnlock(store, { windowId: shown.window.id, kind: 'reason', until, reason }, now);
@@ -402,7 +442,7 @@ export class BlockingController {
       return;
     }
     if (command.type === 'unlockBudgetToday') {
-      const reason = command.reason.trim();
+      const reason = normalizeUnlockReason(command.reason);
       if (reason.length === 0) return;
       await this.#deps.budget.unlockToday(shown.budget.id, shown.budget.localDate, reason, now);
       await this.#saveUnlockReason(reason, `Unlocked ${shown.appName}`, now);
@@ -427,6 +467,13 @@ export class BlockingController {
     });
     await this.#deps.store.journalEntries.save(entry);
     this.#deps.onStoreChanged?.(['journalEntries']);
+  }
+
+  async #findAppName(bundleId: string | undefined): Promise<string | null> {
+    if (!bundleId) return null;
+    const key = bundleId.toLowerCase();
+    const installed = await this.listInstalledApps();
+    return installed.find((app) => app.bundleId.toLowerCase() === key)?.name ?? null;
   }
 
   async #findAppIcon(bundleId: string): Promise<string | null> {

@@ -113,6 +113,14 @@ export class ShieldWindowController {
     return this.getWindow()?.isVisible() ?? false;
   }
 
+  focus(): void {
+    const window = this.getWindow();
+    if (!window) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+  }
+
   destroy(): void {
     this.hide();
     this.getWindow()?.destroy();

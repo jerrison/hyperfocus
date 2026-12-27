@@ -5,7 +5,7 @@
   "description": "Superfocus clone desktop shell (Electron) for macOS and Windows",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "install-electron && electron-vite dev",
+    "dev": "node scripts/build-helper.mjs && install-electron && electron-vite dev",
     "build": "node scripts/build-helper.mjs && electron-vite build",
     "build:helper": "node scripts/build-helper.mjs",
     "preview": "install-electron && electron-vite preview",
