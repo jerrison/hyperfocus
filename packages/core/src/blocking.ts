@@ -362,7 +362,7 @@ export function blockingHelperArgs(
 export function shieldPosition(workArea: Rect, size: { width: number; height: number }): Point {
   return {
     x: Math.round(workArea.x + (workArea.width - size.width) / 2),
-    y: Math.round(workArea.y + workArea.height * SHIELD_TOP_RATIO),
+    y: Math.round(workArea.y + (workArea.height - size.height) * SHIELD_TOP_RATIO),
   };
 }
 
@@ -442,7 +442,7 @@ export interface ShieldLockData {
   window: ShieldLockWindowInfo;
   appName: string;
   appIcon: string | null;
-  holdSeconds: HoldSeconds;
+  holdSeconds: HoldSeconds | null;
   unlockState: ShieldUnlockState;
   error: string | null;
   theme: DesktopTheme;
@@ -453,7 +453,7 @@ export interface ShieldBudgetData {
   budget: { id: AttentionBudgetLimitId; localDate: DateKey; allowedSeconds: number };
   appName: string;
   appIcon: string | null;
-  holdSeconds: HoldSeconds;
+  holdSeconds: HoldSeconds | null;
   unlockState: ShieldUnlockState;
   error: string | null;
   theme: DesktopTheme;

@@ -267,7 +267,7 @@ export class BlockingController {
       },
       appName,
       appIcon,
-      holdSeconds: this.#lastState?.settings.holdSeconds ?? 10,
+      holdSeconds: this.#lastState?.settings.holdSeconds ?? null,
       unlockState: 'idle',
       error: null,
       theme: this.#deps.theme(),
@@ -280,7 +280,7 @@ export class BlockingController {
       budget: { id: status.limit.id, localDate: dateKey as ShieldBudgetData['budget']['localDate'], allowedSeconds: status.allowedSeconds },
       appName,
       appIcon,
-      holdSeconds: this.#lastState?.settings.holdSeconds ?? 10,
+      holdSeconds: this.#lastState?.settings.holdSeconds ?? null,
       unlockState: 'idle',
       error: null,
       theme: this.#deps.theme(),
@@ -405,11 +405,9 @@ export class BlockingController {
     const now = this.#now();
     const nowMs = now.getTime();
     if (command.type === 'unlockTimed') {
-      await addBlockingUnlock(
-        store,
-        { windowId: shown.window.id, kind: 'timed', until: new Date(nowMs + TIMED_UNLOCK_MS).toISOString() },
-        now,
-      );
+      const untilMs = Math.min(shown.window.endMs ?? Number.POSITIVE_INFINITY, nowMs + TIMED_UNLOCK_MS);
+      const until = Number.isFinite(untilMs) ? new Date(untilMs).toISOString() : null;
+      await addBlockingUnlock(store, { windowId: shown.window.id, kind: 'timed', until }, now);
       this.#deps.onStoreChanged?.(['blockingUnlocks']);
       this.hide();
       await this.refresh();

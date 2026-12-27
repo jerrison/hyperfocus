@@ -26,13 +26,13 @@ function lockTitle(data: ShieldLockData): string {
   return data.window.title;
 }
 
-function lockSubline(data: ShieldLockData, nowMs: number): string {
+function lockSubline(data: ShieldLockData, nowMs: number): string | null {
   if (data.window.kind === 'focus') return SHIELD_COPY.focusLockedNote;
   if (data.window.kind === 'top-thing') return SHIELD_COPY.topThingSubline(data.appName);
   if (data.window.mode === 'allow') return SHIELD_COPY.allowOnlyNote(data.window.presetName);
   const minutes = shieldMinutesLeft(data.window.endMs, nowMs);
   if (minutes !== null) return shieldTimeLeftCopy(minutes);
-  return SHIELD_COPY.holdHint(data.holdSeconds);
+  return data.holdSeconds !== null ? SHIELD_COPY.holdHint(data.holdSeconds) : null;
 }
 
 export function ShieldWindow({ bridge, data: initialData = null, onCommand }: ShieldWindowProps) {
@@ -125,10 +125,10 @@ export function ShieldWindow({ bridge, data: initialData = null, onCommand }: Sh
     [bridge, onCommand],
   );
 
-  const holdSeconds = data?.holdSeconds ?? 10;
+  const holdSeconds = data?.holdSeconds ?? null;
 
   const startHold = useCallback(() => {
-    if (!data || holdTimer.current) return;
+    if (!data || holdSeconds === null || holdTimer.current) return;
     const totalMs = holdSeconds * 1000;
     holdStartedAt.current = Date.now();
     setAnnouncement(SHIELD_COPY.holdAnnounceStart);
@@ -288,13 +288,15 @@ export function ShieldWindow({ bridge, data: initialData = null, onCommand }: Sh
             </button>
           ) : null}
           <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setStage('locked')}
-              className="rounded-lg px-3 py-1.5 text-caption font-medium text-muted-foreground hover:bg-hover hover:text-foreground"
-            >
-              {SHIELD_COPY.back}
-            </button>
+            {holdSeconds !== null ? (
+              <button
+                type="button"
+                onClick={() => setStage('locked')}
+                className="rounded-lg px-3 py-1.5 text-caption font-medium text-muted-foreground hover:bg-hover hover:text-foreground"
+              >
+                {SHIELD_COPY.back}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => send({ type: 'dismiss' })}
@@ -340,8 +342,20 @@ export function ShieldWindow({ bridge, data: initialData = null, onCommand }: Sh
               >
                 {SHIELD_COPY.budgetMoreMinutes}
               </button>
-              {holdButton}
-              <p className="text-caption text-muted-foreground">{SHIELD_COPY.holdHintTimed(holdSeconds)}</p>
+              {holdSeconds !== null ? (
+                <>
+                  {holdButton}
+                  <p className="text-caption text-muted-foreground">{SHIELD_COPY.holdHintTimed(holdSeconds)}</p>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setStage('reason')}
+                  className="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-body font-medium text-foreground hover:bg-hover"
+                >
+                  {SHIELD_COPY.budgetRestOfToday}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => send({ type: 'dismiss' })}
@@ -376,14 +390,27 @@ export function ShieldWindow({ bridge, data: initialData = null, onCommand }: Sh
     >
       {stage === 'offline' ? (
         offlineView
-      ) : stage === 'reason' ? (
-        reasonView('lock')
+      ) : stage === 'reason' || (!isFocus && holdSeconds === null) ? (
+        <>
+          <div className="space-y-1 text-center">
+            {appBadge}
+            <h1 className="text-heading font-semibold text-foreground">{title}</h1>
+            {subline ? <p className="text-caption text-muted-foreground">{subline}</p> : null}
+            {lock.window.endMs !== null && minutesLeft !== null && !isFocus ? (
+              <p className="inline-flex items-center gap-1 text-caption text-muted-foreground">
+                <Timer className="size-3" aria-hidden="true" />
+                {SHIELD_COPY.unlockUntil(formatUnlockUntil(lock.window.endMs))}
+              </p>
+            ) : null}
+          </div>
+          {reasonView('lock')}
+        </>
       ) : (
         <div className="flex flex-col gap-4 text-center">
           {appBadge}
           <div className="space-y-1">
             <h1 className="text-heading font-semibold text-foreground">{title}</h1>
-            <p className="text-caption text-muted-foreground">{subline}</p>
+            {subline ? <p className="text-caption text-muted-foreground">{subline}</p> : null}
             {lock.window.endMs !== null && minutesLeft !== null && !isFocus ? (
               <p className="inline-flex items-center gap-1 text-caption text-muted-foreground">
                 <Timer className="size-3" aria-hidden="true" />
@@ -411,7 +438,7 @@ export function ShieldWindow({ bridge, data: initialData = null, onCommand }: Sh
           ) : (
             <div className="flex flex-col gap-2">
               {holdButton}
-              <p className="text-caption text-muted-foreground">{SHIELD_COPY.holdHint(holdSeconds)}</p>
+              <p className="text-caption text-muted-foreground">{SHIELD_COPY.holdHint(holdSeconds ?? 10)}</p>
               <button
                 type="button"
                 onClick={() => send({ type: 'dismiss' })}

@@ -99,10 +99,18 @@ describe('Distraction Blocking settings', () => {
       expect(presets[0]?.mode).toBe('allow');
     });
 
+    expect(within(dialog).queryByRole('group', { name: 'Hold duration' })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Hold to unlock' }));
+    expect(await within(dialog).findByRole('group', { name: 'Hold duration' })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: '30 seconds' }));
     await waitFor(async () => {
       const settings = await list<BlockingSettings>(storage, 'blockingSettings');
       expect(settings[0]?.holdSeconds).toBe(30);
+    });
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Hold to unlock' }));
+    await waitFor(async () => {
+      const settings = await list<BlockingSettings>(storage, 'blockingSettings');
+      expect(settings[0]?.holdSeconds).toBeNull();
     });
 
     fireEvent.click(within(dialog).getByRole('switch', { name: 'Turn on Distraction Blocking' }));
@@ -140,6 +148,17 @@ describe('Distraction Blocking settings', () => {
 });
 
 describe('Attention Budget settings', () => {
+  it('starts a new daily limit at 30 minutes', async () => {
+    const { storage } = renderSettings();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const dialog = await openTab('budget');
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Add limit' }));
+    await waitFor(async () => {
+      const settings = await list<{ limits: Array<{ limitMinutes: number }> }>(storage, 'attentionBudgetSettings');
+      expect(settings[0]?.limits[0]?.limitMinutes).toBe(30);
+    });
+  });
+
   it('creates and edits a daily limit and shows today’s status', async () => {
     const { storage } = renderSettings();
     await screen.findByRole('region', { name: 'Calendar' });

@@ -259,7 +259,7 @@ describe('BlockingController', () => {
     if (data?.kind !== 'lock') throw new Error('expected lock shield');
     expect(data.window.kind).toBe('focus');
     expect(data.appName).toBe('Slack');
-    expect(data.holdSeconds).toBe(10);
+    expect(data.holdSeconds).toBeNull();
     expect(data.unlockState).toBe('idle');
   });
 
@@ -274,6 +274,48 @@ describe('BlockingController', () => {
     await flush();
     expect(h.shield.shown).toHaveLength(1);
     expect(h.shield.focused).toBe(1);
+  });
+
+  it('never lets a timed unlock run past the end of the protected time', async () => {
+    const h = await setup();
+    await createBlockingPreset(
+      h.store,
+      {
+        name: 'Deep work',
+        websites: ['x.com'],
+        desktopApps: [{ bundleId: SLACK, name: 'Slack', icon: null }],
+        locksDuring: { protectedTime: true },
+      },
+      NOW,
+    );
+    await h.store.blocks.save(
+      blockSchema.parse({
+        id: newBlockId(),
+        title: 'Short block',
+        notes: '',
+        type: 'protected',
+        startTime: new Date(NOW.getTime() - 30 * 60_000).toISOString(),
+        endTime: new Date(NOW.getTime() + 2 * 60_000).toISOString(),
+        goalId: null,
+        taskId: null,
+        isCompleted: false,
+        isAllDay: false,
+        ritual: null,
+        recurrence: null,
+        recurrenceExceptions: [],
+        excludedFromFocusScore: false,
+        energyRating: null,
+        reflection: null,
+        source: 'local',
+        externalId: null,
+      }),
+    );
+    await h.controller.refresh();
+    h.helper.last('shield')?.emit({ blocked: SLACK, name: 'Slack' });
+    await vi.waitFor(() => expect(h.shield.shown).toHaveLength(1));
+    await h.controller.handleShieldCommand({ type: 'unlockTimed' });
+    const unlocks = await h.store.blockingUnlocks.list();
+    expect(unlocks[0]?.until).toBe(new Date(NOW.getTime() + 2 * 60_000).toISOString());
   });
 
   it('unlocks for five minutes with a timed unlock', async () => {

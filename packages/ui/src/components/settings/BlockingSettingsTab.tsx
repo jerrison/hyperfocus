@@ -116,7 +116,7 @@ export function BlockingSettingsTab() {
     toast(next ? 'Distraction Blocking turned on' : 'Distraction Blocking turned off');
   };
 
-  const setHoldSeconds = (holdSeconds: HoldSeconds) =>
+  const setHoldSeconds = (holdSeconds: HoldSeconds | null) =>
     enqueue(async () => {
       await saveBlockingSettings(store, { holdSeconds });
       await refresh();
@@ -300,29 +300,42 @@ export function BlockingSettingsTab() {
       ) : null}
 
       <div className="flex flex-col gap-2">
-        <h3 className="text-body font-semibold text-foreground">Hold for</h3>
-        <div className="rounded-xl border border-border bg-card px-4 py-3">
+        <h3 className="text-body font-semibold text-foreground">Unlocking</h3>
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3">
           <div className="flex items-center justify-between gap-4">
-            <p className="text-body text-foreground">Press and hold a button before you tell your coach why.</p>
-            <div role="group" aria-label="Hold duration" className="inline-flex h-8 shrink-0 items-center rounded-full bg-secondary p-0.5">
-              {HOLD_DURATIONS.map((seconds) => (
-                <button
-                  key={seconds}
-                  type="button"
-                  aria-pressed={settings.holdSeconds === seconds}
-                  onClick={() => void setHoldSeconds(seconds)}
-                  className={cn(
-                    'h-7 rounded-full px-2.5 text-caption transition-colors',
-                    settings.holdSeconds === seconds
-                      ? 'bg-card font-medium text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {SHIELD_COPY.holdDurations[seconds]}
-                </button>
-              ))}
+            <div>
+              <p className="text-body text-foreground">Hold to unlock</p>
+              <p className="text-caption text-muted-foreground">Press and hold a button before you tell your coach why.</p>
             </div>
+            <Switch
+              label="Hold to unlock"
+              checked={settings.holdSeconds !== null}
+              onChange={(next) => void setHoldSeconds(next ? 10 : null)}
+            />
           </div>
+          {settings.holdSeconds !== null ? (
+            <div className="flex items-center justify-between gap-4">
+              <p className="text-body text-foreground">Hold for</p>
+              <div role="group" aria-label="Hold duration" className="inline-flex h-8 shrink-0 items-center rounded-full bg-secondary p-0.5">
+                {HOLD_DURATIONS.map((seconds) => (
+                  <button
+                    key={seconds}
+                    type="button"
+                    aria-pressed={settings.holdSeconds === seconds}
+                    onClick={() => void setHoldSeconds(seconds)}
+                    className={cn(
+                      'h-7 rounded-full px-2.5 text-caption transition-colors',
+                      settings.holdSeconds === seconds
+                        ? 'bg-card font-medium text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {SHIELD_COPY.holdDurations[seconds]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
 

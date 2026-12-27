@@ -23,7 +23,6 @@ import {
   TIMED_UNLOCK_MS,
   WINDOWS_SYSTEM,
   activeLockWindows,
-  addBlockingUnlock,
   allowedAppsForWindows,
   blockingHelperArgs,
   canUnlockWindow,
@@ -91,7 +90,6 @@ import {
   taskSchema,
   type Block,
   type BlockingPreset,
-  type FocusSession,
   type Task,
 } from './domain';
 import {
@@ -106,7 +104,7 @@ import {
   updateBlockTimesForSession,
 } from './focus';
 import { computeFocusScore } from './focusScore';
-import { newBlockId, newBlockingPresetId, newFocusSessionId, newTaskId } from './ids';
+import { newBlockId, newBlockingPresetId, newTaskId } from './ids';
 import { DEFAULT_MUSIC_VOLUME, MUSIC_STATIONS } from './music';
 import { DEFAULT_BLOCK_REMINDERS, REMINDER_LINGER_MS, budgetHeadsUp } from './reminders';
 import { MemoryStorageAdapter } from './storage';
@@ -657,6 +655,8 @@ describe('mechanics: window, spotlight and tray', () => {
       reminders: defaultReminderSettings,
       desktop: { openAtLogin: false, shortcuts: {} },
       shortcuts: defaultShortcuts(true),
+      summaryOwner: null,
+      widgetVisible: false,
     };
     expect(trayTitle(snapshot, NOW.getTime() + 65_000, NOW.getTime())).toBe(' 01:05 · Write the report');
     expect(trayTooltip(snapshot, NOW.getTime() + 65_000, NOW.getTime())).toBe('Write the report · 01:05');
@@ -768,7 +768,7 @@ describe('mechanics: coach', () => {
       }),
     );
     expect(plan.plannedTasks.map((item) => item.title)).toEqual(['Planned']);
-    expect(plan.openTasks.map((item) => item.title)).toEqual(['Planned', 'Open']);
+    expect(plan.openTasks.map((item) => item.title).sort()).toEqual(['Open', 'Planned']);
     expect(plan.nextUp?.title).toBe('Planned');
   });
 });

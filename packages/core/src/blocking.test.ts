@@ -486,11 +486,11 @@ describe('shield geometry and copy', () => {
   it('centers the shield horizontally one third down the display', () => {
     expect(shieldPosition({ x: 0, y: 0, width: 1440, height: 900 }, { width: SHIELD_WIDTH, height: SHIELD_INITIAL_HEIGHT })).toEqual({
       x: 510,
-      y: 300,
+      y: 187,
     });
     expect(shieldPosition({ x: 100, y: 50, width: 1000, height: 800 }, { width: 420, height: 340 })).toEqual({
       x: 390,
-      y: 317,
+      y: 203,
     });
   });
 
@@ -578,7 +578,7 @@ describe('blocking store actions', () => {
 
   it('saves blocking settings and prunes expired unlocks', async () => {
     const store = createLocalStore(new MemoryStorageAdapter());
-    expect((await getBlockingSettings(store)).holdSeconds).toBe(10);
+    expect((await getBlockingSettings(store)).holdSeconds).toBeNull();
     const saved = await saveBlockingSettings(store, { holdSeconds: 30 });
     expect(saved.holdSeconds).toBe(30);
     await addBlockingUnlock(store, { windowId: 'w1', kind: 'timed', until: at(5) }, NOW);
