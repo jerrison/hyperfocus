@@ -14,7 +14,7 @@ const { _electron: electron } = require('@playwright/test');
 
 const outDir = process.env['SUPERFOCUS_VERIFY_DIR'] ?? join(desktopDir, 'test-results', 'packaged');
 const exePath = process.env['SUPERFOCUS_PACKAGED_EXE'] ?? join(desktopDir, 'release', 'win-unpacked', 'Superfocus Clone.exe');
-const resourcesDir = dirname(exePath);
+const resourcesDir = join(dirname(exePath), 'resources');
 const helperPath = join(resourcesDir, 'sffocuswatch.exe');
 
 if (process.platform !== 'win32') {
