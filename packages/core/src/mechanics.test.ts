@@ -406,7 +406,7 @@ describe('mechanics: distraction blocking', () => {
     ]) {
       expect(isExemptApp(id, MAC_SYSTEM)).toBe(true);
     }
-    for (const id of ['superfocus.exe', 'superfocus staging.exe', 'explorer.exe']) {
+    for (const id of ['superfocus.exe', 'superfocus staging.exe', 'superfocus clone.exe', 'explorer.exe', 'sffocuswatch.exe']) {
       expect(isExemptApp(id, WINDOWS_SYSTEM)).toBe(true);
     }
     expect(isExemptApp('com.tinyspeck.slackmacgap', MAC_SYSTEM)).toBe(false);

@@ -83,7 +83,7 @@ jobs:
           if-no-files-found: ignore
 
   desktop-windows:
-    name: Desktop build (Windows)
+    name: Desktop build, tests and E2E (Windows)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -94,15 +94,57 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/desktop/native/windows-helper/go.mod
+          cache-dependency-path: apps/desktop/native/windows-helper/go.mod
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @superfocus/desktop build
-      # Unsigned unpacked build. The NSIS installer and code signing need a
-      # Windows certificate (GTD-277).
-      - name: Package unsigned app
-        run: pnpm --filter @superfocus/desktop exec electron-builder --win --dir --publish never
+      - name: Windows helper unit tests (Go)
+        working-directory: apps/desktop/native/windows-helper
+        run: go test ./...
+      - name: Unit and component tests
+        run: pnpm test
+      - name: Install Playwright Chromium (web build)
+        run: pnpm --filter @superfocus/desktop exec playwright install chromium
+      - name: Build and run the desktop E2E suite (Playwright Electron)
+        run: pnpm test:e2e
+      - name: Upload Windows screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-screenshots
+          path: apps/desktop/test-results/screenshots
+          if-no-files-found: warn
+      - name: Upload Windows E2E failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-e2e-failure
+          path: apps/desktop/test-results
+          if-no-files-found: ignore
+      # Unsigned NSIS installer and unpacked build. Code signing needs a
+      # Windows certificate (GTD-333).
+      - name: Package unsigned Windows installer
+        run: pnpm --filter @superfocus/desktop exec electron-builder --win --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - uses: actions/upload-artifact@v7
+      - name: Verify the packaged Windows app launches
+        run: node apps/desktop/scripts/verify-packaged-windows.mjs
+      - name: Upload packaged Windows verification
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-packaged
+          path: apps/desktop/test-results/packaged
+          if-no-files-found: warn
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-installer
+          path: apps/desktop/release/*.exe
+          if-no-files-found: warn
+      - name: Upload unpacked Windows app
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-windows-unsigned
           path: apps/desktop/release/win-unpacked

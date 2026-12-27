@@ -2,7 +2,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expectToast, launchApp, navRail, waitForStore, type AppSession } from './helpers';
+import { MOD, expectToast, launchApp, navRail, waitForStore, type AppSession } from './helpers';
+
+const IS_MAC = process.platform === 'darwin';
+const NEW_TASK_KEYS = IS_MAC ? '⇧⌘A' : 'Ctrl+Shift+A';
+const RECORDED_KEYS = IS_MAC ? '⇧⌘K' : 'Ctrl+Shift+K';
+const RECORDED_ACCELERATOR = IS_MAC ? 'Command+Shift+K' : 'CommandOrControl+Shift+K';
 
 let session: AppSession | undefined;
 let scratchDir: string | undefined;
@@ -313,21 +318,21 @@ test('updates desktop app settings, records shortcuts and shows the other tabs',
     return toolkit?.extensions?.realityTracking === true;
   });
 
-  await expect(dialog.getByText('⇧⌘A', { exact: true })).toBeVisible();
+  await expect(dialog.getByText(NEW_TASK_KEYS, { exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Change shortcut', exact: true }).first().click();
   await expect(dialog.getByText('Press keys… (Esc to cancel)')).toBeVisible();
-  await page.keyboard.press('Meta+Shift+K');
-  await expectToast(page, 'Shortcut updated to ⇧⌘K');
-  await expect(dialog.getByText('⇧⌘K', { exact: true })).toBeVisible();
+  await page.keyboard.press(`${MOD}+Shift+K`);
+  await expectToast(page, `Shortcut updated to ${RECORDED_KEYS}`);
+  await expect(dialog.getByText(RECORDED_KEYS, { exact: true })).toBeVisible();
   await waitForStore(session, (value) => {
     const app = value.collections.appSettings?.app as
       | { desktop?: { shortcuts?: Record<string, string> } }
       | undefined;
-    return app?.desktop?.shortcuts?.newTask === 'Command+Shift+K';
+    return app?.desktop?.shortcuts?.newTask === RECORDED_ACCELERATOR;
   });
 
   await dialog.getByRole('button', { name: 'Change shortcut', exact: true }).nth(1).click();
-  await page.keyboard.press('Meta+Shift+K');
+  await page.keyboard.press(`${MOD}+Shift+K`);
   await expectToast(page, 'Already used by New task');
   await page.keyboard.press('Escape');
   await expect(dialog.getByText('Press keys… (Esc to cancel)')).toBeHidden();
@@ -340,7 +345,7 @@ test('updates desktop app settings, records shortcuts and shows the other tabs',
       | undefined;
     return Boolean(app?.desktop?.shortcuts) && Object.keys(app?.desktop?.shortcuts ?? {}).length === 0;
   });
-  await expect(dialog.getByText('⇧⌘A', { exact: true })).toBeVisible();
+  await expect(dialog.getByText(NEW_TASK_KEYS, { exact: true })).toBeVisible();
 
   await dialog.getByRole('switch', { name: 'Open at login', exact: true }).click();
   await expectToast(page, 'Superfocus will open at login');
@@ -356,7 +361,7 @@ test('updates desktop app settings, records shortcuts and shows the other tabs',
   }
   await dialog.getByRole('button', { name: 'Build info', exact: true }).first().click();
   await expectToast(page, 'macOS builds are tracked in GTD-275.');
-  await expect(dialog.getByText('Running desktop version darwin')).toBeVisible();
+  await expect(dialog.getByText(`Running desktop version ${process.platform}`)).toBeVisible();
 
   await dialog.getByRole('button', { name: 'Refer a friend', exact: true }).click();
   await expect(dialog.getByText('No referral program in the local-first clone.')).toBeVisible();

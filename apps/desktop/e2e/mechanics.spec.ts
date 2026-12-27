@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import {
+  APP_IDS,
   blockDetail,
   blockLabel,
   createBlockAt,
@@ -26,7 +27,7 @@ import {
 
 const execFileAsync = promisify(execFile);
 const desktopDir = process.cwd();
-const helperPath = join(desktopDir, 'resources', 'sffocuswatch');
+const helperPath = join(desktopDir, 'resources', process.platform === 'win32' ? 'sffocuswatch.exe' : 'sffocuswatch');
 
 function runHelper(args: string[]) {
   return execFileAsync(helperPath, args, { maxBuffer: 64 * 1024 * 1024 });
@@ -242,7 +243,7 @@ test('matches the overlay window geometry', async () => {
   await dialog.getByRole('button', { name: 'Add preset' }).click();
   const editor = dialog.getByRole('region', { name: 'Preset editor' });
   await editor.getByLabel('Preset name').fill('Deep work');
-  await editor.getByLabel('Installed app').selectOption('com.tinyspeck.slackmacgap');
+  await editor.getByLabel('Installed app').selectOption(APP_IDS.slack);
   await editor.getByRole('button', { name: 'Add desktop app' }).click();
   await editor.getByLabel('Protected time').click();
   await dialog.getByRole('button', { name: 'Close settings' }).click();
@@ -328,16 +329,27 @@ test('native helper dry-run matches the mechanics', async () => {
   expect(watchDry.dryRun).toBe(true);
   expect('front' in watchDry).toBe(true);
 
-  const exempt = new Set([
-    'me.superfocus.clone',
-    'me.superfocus.desktop',
-    'me.superfocus.desktop.staging',
-    'com.github.electron',
-    'com.apple.finder',
-    'com.apple.systempreferences',
-    'com.apple.screenshot.launcher',
-    'com.apple.voiceoverutility',
-  ]);
+  const exempt = new Set(
+    process.platform === 'win32'
+      ? [
+          'superfocus.exe',
+          'superfocus staging.exe',
+          'superfocus clone.exe',
+          'explorer.exe',
+          'sffocuswatch.exe',
+          'electron.exe',
+        ]
+      : [
+          'me.superfocus.clone',
+          'me.superfocus.desktop',
+          'me.superfocus.desktop.staging',
+          'com.github.electron',
+          'com.apple.finder',
+          'com.apple.systempreferences',
+          'com.apple.screenshot.launcher',
+          'com.apple.voiceoverutility',
+        ],
+  );
   const blockAll = JSON.parse(
     (await runHelper(['shield', '--apps', 'com.tinyspeck.slackmacgap', '--block-all', '--dry-run'])).stdout,
   ) as { blockAll?: boolean; targets?: Array<{ bundleId: string }> };

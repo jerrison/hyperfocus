@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
+  MOD,
   desktopCommand,
   launchApp,
   setView,
@@ -38,7 +39,7 @@ test('in-app shortcuts open the shell surfaces', async () => {
   await page.keyboard.press('Escape');
   await expect(shortcuts).toBeHidden();
 
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press(`${MOD}+,`);
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(settings).toBeVisible();
   await settings.getByRole('button', { name: 'Close settings' }).click();
@@ -74,10 +75,10 @@ test('in-app shortcuts open the shell surfaces', async () => {
   await expect(page.getByRole('textbox', { name: 'Journal entry' })).toBeFocused();
 
   await blur(page);
-  await page.keyboard.press('Meta+j');
+  await page.keyboard.press(`${MOD}+j`);
   await expect(page.getByRole('region', { name: 'Journal', exact: true })).toBeVisible();
 
-  await page.keyboard.press('Meta+Shift+d');
+  await page.keyboard.press(`${MOD}+Shift+d`);
   await expect(page.getByRole('region', { name: 'Brain dump' })).toBeVisible();
 
   await blur(page);
@@ -98,21 +99,21 @@ test('spotlight and floating timer shortcuts drive the desktop windows', async (
     'toggleWidget',
   ]);
 
-  await page.keyboard.press('Meta+Shift+A');
+  await page.keyboard.press(`${MOD}+Shift+A`);
   const taskSpotlight = await waitForWindow(app, 'Quick Schedule');
   await waitForWindowVisible(app, 'Quick Schedule');
   await expect(taskSpotlight.getByTestId('spotlight-window')).toHaveAttribute('data-mode', 'task');
   await taskSpotlight.keyboard.press('Escape');
   await waitForWindowHidden(app, 'Quick Schedule');
 
-  await page.keyboard.press('Meta+Shift+J');
+  await page.keyboard.press(`${MOD}+Shift+J`);
   const journalSpotlight = await waitForWindow(app, 'Quick Schedule');
   await waitForWindowVisible(app, 'Quick Schedule');
   await expect(journalSpotlight.getByTestId('spotlight-window')).toHaveAttribute('data-mode', 'journal');
   await journalSpotlight.keyboard.press('Escape');
   await waitForWindowHidden(app, 'Quick Schedule');
 
-  await page.keyboard.press('Meta+Shift+C');
+  await page.keyboard.press(`${MOD}+Shift+C`);
   const coachSpotlight = await waitForWindow(app, 'Quick Schedule');
   await waitForWindowVisible(app, 'Quick Schedule');
   await expect(coachSpotlight.getByTestId('spotlight-window')).toHaveAttribute('data-mode', 'coach');
@@ -124,9 +125,9 @@ test('spotlight and floating timer shortcuts drive the desktop windows', async (
   await page.getByRole('button', { name: 'Start focus on Configuring GitHub Copilot and Stripe tax settings' }).click();
   await expect(page.getByRole('region', { name: 'Focus timer' })).toBeVisible();
   await waitForWindowVisible(app, 'Focus Timer');
-  await page.keyboard.press('Meta+Shift+F');
+  await page.keyboard.press(`${MOD}+Shift+F`);
   await waitForWindowHidden(app, 'Focus Timer');
-  await page.keyboard.press('Meta+Shift+F');
+  await page.keyboard.press(`${MOD}+Shift+F`);
   await waitForWindowVisible(app, 'Focus Timer');
 
   await desktopCommand(page, { type: 'finish' });

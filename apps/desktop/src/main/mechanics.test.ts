@@ -4,6 +4,21 @@ import { describe, expect, it } from 'vitest';
 import { BUDGET_IDLE_SECONDS, BUDGET_MAX_ACCRUAL_GAP_MS, BUDGET_TRACK_INTERVAL_MS } from './budgetTracker';
 
 const helperSource = readFileSync(fileURLToPath(new URL('../../native/sffocuswatch.swift', import.meta.url)), 'utf8');
+const windowsHelperSource = readFileSync(
+  fileURLToPath(new URL('../../native/windows-helper/apps_windows.go', import.meta.url)),
+  'utf8',
+);
+const windowsHelperArgs = readFileSync(
+  fileURLToPath(new URL('../../native/windows-helper/args.go', import.meta.url)),
+  'utf8',
+);
+const windowsHelperShield = readFileSync(
+  fileURLToPath(new URL('../../native/windows-helper/shield.go', import.meta.url)),
+  'utf8',
+);
+const buildHelperSource = readFileSync(fileURLToPath(new URL('../../scripts/build-helper.mjs', import.meta.url)), 'utf8');
+const builderConfig = readFileSync(fileURLToPath(new URL('../../electron-builder.yml', import.meta.url)), 'utf8');
+const mainIndexSource = readFileSync(fileURLToPath(new URL('./index.ts', import.meta.url)), 'utf8');
 const windowsSource = readFileSync(fileURLToPath(new URL('./windows.ts', import.meta.url)), 'utf8');
 
 describe('mechanics: native helper source', () => {
@@ -60,5 +75,51 @@ describe('mechanics: main window', () => {
     expect(windowsSource).toContain('minHeight: 600');
     expect(windowsSource).toContain('trafficLightPosition: { x: 19, y: 15 }');
     expect(windowsSource).toContain("titleBarStyle: 'hiddenInset'");
+  });
+});
+
+describe('mechanics: Windows helper and shell', () => {
+  it('exempts itself, the clone, superfocus.exe, superfocus staging.exe and explorer.exe', () => {
+    for (const id of [
+      'superfocus.exe',
+      'superfocus staging.exe',
+      'superfocus clone.exe',
+      'explorer.exe',
+      'sffocuswatch.exe',
+      'electron.exe',
+    ]) {
+      expect(windowsHelperArgs).toContain(`"${id}"`);
+    }
+  });
+
+  it('looks again every 0.3 seconds, minimizes already-open blocked apps and closes newly opened ones', () => {
+    expect(windowsHelperShield).toContain('300 * time.Millisecond');
+    expect(windowsHelperSource).toContain('swMinimize');
+    expect(windowsHelperSource).toContain('wmClose');
+    expect(windowsHelperSource).toContain('terminateProcess');
+    expect(windowsHelperSource).toContain('time.Sleep(1 * time.Second)');
+  });
+
+  it('treats an empty allow list as closing nothing and supports blocking every app', () => {
+    expect(windowsHelperArgs).toContain('return len(policy.allow) > 0 && !policy.allow[id]');
+    expect(windowsHelperArgs).toContain('if policy.blockAll {');
+    expect(windowsHelperArgs).toContain('case "--block-all":');
+  });
+
+  it('builds the Windows helper with Go and bundles it with the app icon', () => {
+    expect(buildHelperSource).toContain('buildWindowsHelper');
+    expect(buildHelperSource).toContain("GOOS: 'windows'");
+    expect(buildHelperSource).toContain('sffocuswatch.exe');
+    expect(builderConfig).toContain('from: resources/sffocuswatch.exe');
+    expect(builderConfig).toContain('to: sffocuswatch.exe');
+    expect(builderConfig).toContain('icon: resources/icon.ico');
+  });
+
+  it('has no app menu on Windows, one instance, deep links and an AppUserModelId', () => {
+    expect(mainIndexSource).toContain("app.setAppUserModelId(APP_USER_MODEL_ID)");
+    expect(mainIndexSource).toContain("if (process.platform !== 'darwin') Menu.setApplicationMenu(null)");
+    expect(mainIndexSource).toContain('app.requestSingleInstanceLock()');
+    expect(mainIndexSource).toContain("app.on('second-instance'");
+    expect(mainIndexSource).toContain('setAsDefaultProtocolClient');
   });
 });

@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  APP_IDS,
   expectToast,
   holdToUnlock,
   launchApp,
@@ -51,7 +52,7 @@ async function createDeepWorkPreset(
   await editor.getByLabel('Add website').fill('x.com');
   await editor.getByRole('button', { name: 'Add website' }).click();
   await expect(editor.getByRole('button', { name: 'Remove x.com' })).toBeVisible();
-  await editor.getByLabel('Installed app').selectOption('com.tinyspeck.slackmacgap');
+  await editor.getByLabel('Installed app').selectOption(APP_IDS.slack);
   await editor.getByRole('button', { name: 'Add desktop app' }).click();
   await expect(editor.getByText(/Slack/)).toBeVisible();
   if (options.focus) {
@@ -284,7 +285,7 @@ test('closes a budgeted app when the limit is reached, extends it and unlocks fo
   const editor = dialog.getByRole('region', { name: 'Limit editor' });
   await editor.getByLabel('Limit name').fill('Social');
   await editor.getByLabel('Minutes per day').fill('1');
-  await editor.getByLabel('Installed app').selectOption('com.tinyspeck.slackmacgap');
+  await editor.getByLabel('Installed app').selectOption(APP_IDS.slack);
   await editor.getByRole('button', { name: 'Add desktop app' }).click();
   await expect(editor.getByText(/Slack/)).toBeVisible();
   await closeSettings(page);
@@ -374,7 +375,7 @@ test('force unlocks today’s budget from Settings', async () => {
   const editor = dialog.getByRole('region', { name: 'Limit editor' });
   await editor.getByLabel('Limit name').fill('Social');
   await editor.getByLabel('Minutes per day').fill('1');
-  await editor.getByLabel('Installed app').selectOption('com.tinyspeck.slackmacgap');
+  await editor.getByLabel('Installed app').selectOption(APP_IDS.slack);
   await editor.getByRole('button', { name: 'Add desktop app' }).click();
   await expect(editor.getByText(/Slack/)).toBeVisible();
   await closeSettings(page);
@@ -499,7 +500,7 @@ test('sets a Top Thing, locks distractions until it is done and marks it done wi
   await waitForShieldHidden(app);
 });
 
-test('saves the browser extension and applies and removes the hosts block', async () => {
+test('saves the browser extension and applies and removes the hosts block where supported', async () => {
   session = await launchApp();
   const { page, app } = session;
   await createDeepWorkPreset(page, { focus: true });
@@ -540,6 +541,15 @@ test('saves the browser extension and applies and removes the hosts block', asyn
 
   const blockingDialog = await openSettings(page);
   await blockingDialog.getByRole('button', { name: 'Distraction Blocking' }).click();
+  if (process.platform === 'win32') {
+    await expect(
+      blockingDialog.getByText('Hosts file blocking is available on macOS. On this computer, use the browser extension.'),
+    ).toBeVisible();
+    await expect(blockingDialog.getByRole('button', { name: 'Block websites in hosts file' })).toBeDisabled();
+    await expect(blockingDialog.getByRole('button', { name: 'Remove from hosts file' })).toBeDisabled();
+    expect(await readFile(session.hostsFilePath, 'utf8')).toBe('127.0.0.1 localhost\n');
+    return;
+  }
   await blockingDialog.getByRole('button', { name: 'Block websites in hosts file' }).click();
   await expectToast(page, 'Blocked 1 site in the hosts file');
   const hosts = await readFile(session.hostsFilePath, 'utf8');

@@ -1,6 +1,6 @@
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { computeFocusScore, monthGridKeys, type Block, type DateKey, type Task } from '@superfocus/core';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,12 @@ const require = createRequire(join(desktopDir, 'package.json'));
 const electronPath = require('electron') as string;
 
 export const VIEWPORT = { width: 1280, height: 1000 };
+export const IS_WINDOWS = process.platform === 'win32';
+export const MOD = IS_WINDOWS ? 'Control' : 'Meta';
+export const APP_IDS = {
+  slack: IS_WINDOWS ? 'slack.exe' : 'com.tinyspeck.slackmacgap',
+  notes: IS_WINDOWS ? 'notes.exe' : 'com.apple.Notes',
+} as const;
 
 export interface AppSession {
   app: ElectronApplication;
@@ -22,58 +28,47 @@ export interface AppSession {
   cleanup: () => Promise<void>;
 }
 
-const FAKE_HELPER_SCRIPT = `#!/bin/sh
-# Fake sffocuswatch for E2E: reports canned apps and never touches real apps.
-case "$1" in
-  installed-apps)
-    echo '[{"name":"Slack","bundleId":"com.tinyspeck.slackmacgap","icon":null},{"name":"Notes","bundleId":"com.apple.Notes","icon":null}]'
-    exit 0
-    ;;
-  list-apps)
-    echo '[{"name":"Slack","bundleId":"com.tinyspeck.slackmacgap"}]'
-    exit 0
-    ;;
-  shield)
-    apps=""
-    prev=""
-    for arg in "$@"; do
-      if [ "$prev" = "--apps" ]; then apps="$arg"; fi
-      prev="$arg"
-    done
-    first=$(printf '%s' "$apps" | cut -d, -f1)
-    name="$first"
-    if [ "$first" = "com.tinyspeck.slackmacgap" ]; then name="Slack"; fi
-    if [ -n "$first" ]; then
-      printf '{"blocked":"%s","name":"%s"}\n' "$first" "$name"
-    fi
-    exec sleep 3600
-    ;;
-  watch)
-    apps=""
-    prev=""
-    for arg in "$@"; do
-      if [ "$prev" = "--apps" ]; then apps="$arg"; fi
-      prev="$arg"
-    done
-    first=$(printf '%s' "$apps" | cut -d, -f1)
-    if [ -n "$first" ]; then
-      printf '{"front":"%s"}\n' "$first"
-    fi
-    exec sleep 3600
-    ;;
-  *)
-    exit 0
-    ;;
-esac
+const FAKE_HELPER_SCRIPT = `// Fake sffocuswatch for E2E: reports canned apps and never touches real apps.
+const args = process.argv.slice(2);
+const command = args[0];
+const isWindows = process.platform === 'win32';
+const slackId = isWindows ? 'slack.exe' : 'com.tinyspeck.slackmacgap';
+const notesId = isWindows ? 'notes.exe' : 'com.apple.Notes';
+function valueOf(flag) {
+  const index = args.indexOf(flag);
+  return index >= 0 ? (args[index + 1] ?? '') : '';
+}
+function emit(event) {
+  process.stdout.write(JSON.stringify(event) + '\\n');
+}
+if (command === 'installed-apps') {
+  process.stdout.write(JSON.stringify([
+    { name: 'Slack', bundleId: slackId, icon: null },
+    { name: 'Notes', bundleId: notesId, icon: null },
+  ]) + '\\n');
+  process.exit(0);
+} else if (command === 'list-apps') {
+  process.stdout.write(JSON.stringify([{ name: 'Slack', bundleId: slackId }]) + '\\n');
+  process.exit(0);
+} else if (command === 'shield') {
+  const first = valueOf('--apps').split(',')[0] ?? '';
+  if (first) emit({ blocked: first, name: first === slackId ? 'Slack' : first });
+  setInterval(() => {}, 1000);
+} else if (command === 'watch') {
+  const first = valueOf('--apps').split(',')[0] ?? '';
+  if (first) emit({ front: first });
+  setInterval(() => {}, 1000);
+} else {
+  process.exit(0);
+}
 `;
 
 export async function launchApp(
   options: { userDataDir?: string; skipOnboarding?: boolean; env?: Record<string, string> } = {},
 ): Promise<AppSession> {
   const userDataDir = options.userDataDir ?? (await mkdtemp(join(tmpdir(), 'superfocus-e2e-')));
-  const helperPath = join(userDataDir, 'fake-sffocuswatch.sh');
+  const helperPath = join(userDataDir, 'fake-sffocuswatch.mjs');
   await writeFile(helperPath, FAKE_HELPER_SCRIPT, 'utf8');
-  await chmod(helperPath, 0o755);
   const hostsFilePath = join(userDataDir, 'hosts');
   await writeFile(hostsFilePath, '127.0.0.1 localhost\n', 'utf8');
   const app = await electron.launch({
