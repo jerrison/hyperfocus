@@ -97,6 +97,7 @@ const blocking: BlockingBridge = {
   removeHosts: () => ipcRenderer.invoke(IPC.blockingRemoveHosts),
   generateExtension: () => ipcRenderer.invoke(IPC.blockingGenerateExtension),
   getWebsiteStatus: () => ipcRenderer.invoke(IPC.blockingWebsiteStatus),
+  forceUnlockBudget: () => ipcRenderer.invoke(IPC.blockingForceUnlockBudget),
 };
 
 const bridge: SuperfocusBridge = {

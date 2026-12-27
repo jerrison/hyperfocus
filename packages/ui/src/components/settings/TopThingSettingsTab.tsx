@@ -158,7 +158,10 @@ export function TopThingSettingsTab() {
           <div className="flex items-center justify-between gap-4 border-t border-border-subtle px-4 py-3">
             <div>
               <p className="text-body text-foreground">Lock distractions until it&apos;s done</p>
-              <p className="text-caption text-muted-foreground">Uses the preset below, or the first preset that locks during Top Thing.</p>
+              <p className="text-caption text-muted-foreground">
+                Uses the preset below, or the first preset that locks during Top Thing. Nothing locks if no preset is
+                marked for Top Thing.
+              </p>
             </div>
             <Switch
               label="Lock distractions until it's done"

@@ -410,6 +410,7 @@ export class BlockingController {
         { windowId: shown.window.id, kind: 'timed', until: new Date(nowMs + TIMED_UNLOCK_MS).toISOString() },
         now,
       );
+      this.#deps.onStoreChanged?.(['blockingUnlocks']);
       this.hide();
       await this.refresh();
       return;
@@ -419,6 +420,7 @@ export class BlockingController {
       if (reason.length === 0) return;
       const until = shown.window.endMs !== null ? new Date(shown.window.endMs).toISOString() : null;
       await addBlockingUnlock(store, { windowId: shown.window.id, kind: 'reason', until, reason }, now);
+      this.#deps.onStoreChanged?.(['blockingUnlocks']);
       await this.#saveUnlockReason(reason, `Unlocked ${shown.window.title}`, now);
       this.hide();
       await this.refresh();
@@ -431,6 +433,7 @@ export class BlockingController {
         : shown.window.endMs;
       const until = untilMs === null || !Number.isFinite(untilMs) ? null : new Date(untilMs).toISOString();
       await addBlockingUnlock(store, { windowId: shown.window.id, kind: 'local', until, reason: null }, now);
+      this.#deps.onStoreChanged?.(['blockingUnlocks']);
       this.hide();
       await this.refresh();
     }
@@ -461,15 +464,19 @@ export class BlockingController {
   }
 
   async #saveUnlockReason(reason: string, title: string, now: Date): Promise<void> {
-    const entry = createJournalEntry({
-      body: reason,
-      date: toDateKey(now),
-      kind: 'unlockReason',
-      title,
-      now,
-    });
-    await this.#deps.store.journalEntries.save(entry);
-    this.#deps.onStoreChanged?.(['journalEntries']);
+    try {
+      const entry = createJournalEntry({
+        body: reason,
+        date: toDateKey(now),
+        kind: 'unlockReason',
+        title,
+        now,
+      });
+      await this.#deps.store.journalEntries.save(entry);
+      this.#deps.onStoreChanged?.(['journalEntries']);
+    } catch (error) {
+      console.error('[blocking] failed to save unlock reason', error);
+    }
   }
 
   async #findAppName(bundleId: string | undefined): Promise<string | null> {

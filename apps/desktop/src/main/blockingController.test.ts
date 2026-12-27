@@ -289,6 +289,7 @@ describe('BlockingController', () => {
     expect(unlocks).toHaveLength(1);
     expect(unlocks[0]?.kind).toBe('timed');
     expect(unlocks[0]?.until).toBe(new Date(NOW.getTime() + TIMED_UNLOCK_MS).toISOString());
+    expect(h.changed).toContainEqual(['blockingUnlocks']);
     expect(h.helper.last('shield')?.stopped).toBe(true);
   });
 
@@ -309,6 +310,7 @@ describe('BlockingController', () => {
     expect(entries[0]?.kind).toBe('unlockReason');
     expect(entries[0]?.body).toBe('Waiting on a deploy');
     expect(entries[0]?.title).toMatch(/^Unlocked /);
+    expect(h.changed).toContainEqual(['blockingUnlocks']);
     expect(h.changed).toContainEqual(['journalEntries']);
   });
 
@@ -333,6 +335,7 @@ describe('BlockingController', () => {
     const unlocks = await h.store.blockingUnlocks.list();
     expect(unlocks[0]?.kind).toBe('local');
     expect(unlocks[0]?.until).toBe(new Date(NOW.getTime() + TIMED_UNLOCK_MS).toISOString());
+    expect(h.changed).toContainEqual(['blockingUnlocks']);
   });
 
   it('shows the offline state when saving the unlock fails', async () => {
@@ -346,6 +349,22 @@ describe('BlockingController', () => {
     expect(h.shield.pushed).toHaveLength(1);
     expect(h.shield.pushed[0]?.unlockState).toBe('offline');
     expect(h.shield.hidden).toBe(0);
+  });
+
+  it('keeps the unlock when saving the journal entry fails', async () => {
+    const h = await setup();
+    await addProtectedLock(h);
+    await h.controller.refresh();
+    h.helper.last('shield')?.emit({ blocked: SLACK, name: 'Slack' });
+    await vi.waitFor(() => expect(h.shield.shown).toHaveLength(1));
+    vi.spyOn(h.store.journalEntries, 'save').mockRejectedValueOnce(new Error('disk full'));
+    await h.controller.handleShieldCommand({ type: 'unlock', reason: 'Waiting on a deploy' });
+    const unlocks = await h.store.blockingUnlocks.list();
+    expect(unlocks[0]?.kind).toBe('reason');
+    expect(unlocks[0]?.reason).toBe('Waiting on a deploy');
+    expect(h.shield.hidden).toBe(1);
+    expect(h.shield.pushed).toHaveLength(0);
+    expect(h.helper.last('shield')?.stopped).toBe(true);
   });
 
   it('pauses the focus session and dismisses without unlocking', async () => {
@@ -416,6 +435,28 @@ describe('BlockingController', () => {
     const entries = await h.store.journalEntries.list();
     expect(entries[0]?.kind).toBe('unlockReason');
     expect(entries[0]?.body).toBe('Client call');
+  });
+
+  it('keeps the budget unlock when saving the journal entry fails', async () => {
+    const h = await setup();
+    const limit = await createBudgetLimit(
+      h.store,
+      { name: 'Social', limitMinutes: 1, items: [{ kind: 'desktop_app', bundleId: SLACK, name: 'Slack', icon: null }] },
+      NOW,
+    );
+    await h.controller.refresh();
+    h.helper.last('watch')?.emit({ front: SLACK });
+    await flush();
+    await h.budget.tick();
+    h.advance(60_000);
+    await h.budget.tick();
+    await h.controller.showBlocked(SLACK, 'Slack');
+    vi.spyOn(h.store.journalEntries, 'save').mockRejectedValueOnce(new Error('disk full'));
+    await h.controller.handleShieldCommand({ type: 'unlockBudgetToday', reason: 'Client call' });
+    const day = await getAttentionBudgetDay(h.store, toDateKey(NOW));
+    expect(day.unlockedToday[limit.id]?.reason).toBe('Client call');
+    expect(h.shield.hidden).toBe(1);
+    expect(h.shield.pushed).toHaveLength(0);
   });
 
   it('shows the shield for the active lock or closed budget app on demand', async () => {

@@ -569,14 +569,24 @@ export function useBlockingSettings() {
   return useQuery({ queryKey: queryKeys.blockingSettings, queryFn: () => getBlockingSettings(store) });
 }
 
+const LIVE_STATUS_REFETCH_MS = 15_000;
+
 export function useBlockingUnlocks() {
   const store = useLocalStore();
-  return useQuery({ queryKey: queryKeys.blockingUnlocks, queryFn: () => store.blockingUnlocks.list() });
+  return useQuery({
+    queryKey: queryKeys.blockingUnlocks,
+    queryFn: () => store.blockingUnlocks.list(),
+    refetchInterval: LIVE_STATUS_REFETCH_MS,
+  });
 }
 
 export function useBlockingState() {
   const store = useLocalStore();
-  return useQuery({ queryKey: queryKeys.blockingState, queryFn: () => loadBlockingState(store, new Date()) });
+  return useQuery({
+    queryKey: queryKeys.blockingState,
+    queryFn: () => loadBlockingState(store, new Date()),
+    refetchInterval: LIVE_STATUS_REFETCH_MS,
+  });
 }
 
 export function useAttentionBudgetSettings() {
@@ -605,6 +615,7 @@ export function useBudgetSnapshot() {
       ]);
       return { dateKey, day, statuses: budgetStatusForDay(settings, day, dateKey) };
     },
+    refetchInterval: LIVE_STATUS_REFETCH_MS,
   });
 }
 

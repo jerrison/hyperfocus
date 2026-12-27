@@ -52,6 +52,15 @@ function createBlockingBridge(showShieldResult = true) {
       hostsApplied: false,
       extensionGeneratedAt: null,
     })),
+    forceUnlockBudget: vi.fn(async () => ({
+      id: TODAY,
+      localDate: TODAY,
+      usedMs: {},
+      warned: [],
+      reached: [],
+      extendedSeconds: {},
+      unlockedToday: {},
+    })),
   };
   return blocking;
 }

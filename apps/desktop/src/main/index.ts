@@ -194,6 +194,7 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.blockingRemoveHosts, () => desktopRuntime.removeHosts());
   ipcMain.handle(IPC.blockingGenerateExtension, () => desktopRuntime.generateExtension());
   ipcMain.handle(IPC.blockingWebsiteStatus, () => desktopRuntime.getWebsiteStatus());
+  ipcMain.handle(IPC.blockingForceUnlockBudget, () => desktopRuntime.forceUnlockBudget());
 
   ipcMain.handle(IPC.appInfo, () => desktopRuntime.getAppInfo());
   ipcMain.handle(IPC.setOpenAtLogin, (_event, enabled: boolean) =>

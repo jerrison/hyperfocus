@@ -389,6 +389,16 @@ describe('computeLockWindows', () => {
     );
     expect(viaSettings[0]!.presetName).toBe('Chosen');
 
+    const unflagged = computeLockWindows(
+      baseInput({
+        presets: [first, chosen],
+        topThingDay: topThingDay({ taskId: t.id }),
+        topThingTask: t,
+        topThingSettings: { ...defaultTopThingSettings, keepClosed: true },
+      }),
+    );
+    expect(unflagged).toEqual([]);
+
     const noLock = computeLockWindows(
       baseInput({
         presets: [first],

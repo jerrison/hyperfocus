@@ -178,7 +178,7 @@ export function topThingLockPreset(
     const explicit = presets.find((preset) => preset.id === explicitId);
     if (explicit) return explicit;
   }
-  return presets.find((preset) => preset.locksDuring.topThing) ?? presets[0] ?? null;
+  return presets.find((preset) => preset.locksDuring.topThing) ?? null;
 }
 
 export function todayDateKey(now: Date = new Date()): DateKey {

@@ -48,6 +48,7 @@ export const IPC = {
   blockingRemoveHosts: 'blocking:remove-hosts',
   blockingGenerateExtension: 'blocking:generate-extension',
   blockingWebsiteStatus: 'blocking:website-status',
+  blockingForceUnlockBudget: 'blocking:force-unlock-budget',
   reminderResize: 'reminder:resize',
   reminderReady: 'reminder:ready',
   reminderCommand: 'reminder:command',

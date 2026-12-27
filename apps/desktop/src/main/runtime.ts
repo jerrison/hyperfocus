@@ -19,6 +19,7 @@ import {
   saveDesktopSettings,
   saveFocusSettings,
   type AppSettings,
+  type AttentionBudgetDay,
   type BlockingStatusInfo,
   type BudgetHeadsUpCandidate,
   type CollectionName,
@@ -787,5 +788,9 @@ export class DesktopRuntime {
 
   getWebsiteStatus(): Promise<WebsiteBlockerStatus> {
     return this.#websiteBlocker.status();
+  }
+
+  forceUnlockBudget(): Promise<AttentionBudgetDay> {
+    return this.#budget.forceUnlock(toDateKey(new Date()));
   }
 }

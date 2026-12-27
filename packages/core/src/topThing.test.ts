@@ -179,7 +179,7 @@ describe('Top Thing history and lock preset', () => {
     expect(topThingHistorySummary(history)).toEqual({ setOn: 4, doneOn: 2 });
   });
 
-  it('picks the lock preset from the day, settings, locksDuring or first preset', () => {
+  it('picks the lock preset from the day, settings or a preset that locks during Top Thing', () => {
     const first = preset({ name: 'First', order: 0 });
     const flagged = preset({
       name: 'Flagged',
@@ -210,7 +210,7 @@ describe('Top Thing history and lock preset', () => {
     ).toBeNull();
     expect(topThingLockPreset({ ...baseDay, state: 'done' }, settings, [first, flagged, chosen])).toBeNull();
     expect(topThingLockPreset({ ...baseDay, lockOff: true }, settings, [first, flagged, chosen])).toBeNull();
-    expect(topThingLockPreset(baseDay, settings, [first, chosen])?.name).toBe('First');
+    expect(topThingLockPreset(baseDay, settings, [first, chosen])).toBeNull();
     expect(topThingLockPreset(baseDay, settings, [])).toBeNull();
   });
 });

@@ -204,10 +204,14 @@ export function BudgetSettingsTab() {
 
   const forceUnlock = () =>
     enqueue(async () => {
-      const currentSettings = await getAttentionBudgetSettings(store);
-      const currentDay = await getAttentionBudgetDay(store, snapshot.dateKey);
-      const next = forceUnlockBudgetToday(currentSettings, currentDay, snapshot.dateKey, new Date());
-      await saveAttentionBudgetDay(store, next);
+      if (bridge?.blocking) {
+        await bridge.blocking.forceUnlockBudget();
+      } else {
+        const currentSettings = await getAttentionBudgetSettings(store);
+        const currentDay = await getAttentionBudgetDay(store, snapshot.dateKey);
+        const next = forceUnlockBudgetToday(currentSettings, currentDay, snapshot.dateKey, new Date());
+        await saveAttentionBudgetDay(store, next);
+      }
       await refresh();
       toast('Your closed apps and sites open again for the rest of today.');
     });

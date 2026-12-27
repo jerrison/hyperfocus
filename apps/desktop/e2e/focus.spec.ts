@@ -22,6 +22,39 @@ import {
 
 let session: AppSession | undefined;
 
+const SAMPLE_BLOCK_TITLES = [
+  'Deep work',
+  'lunch',
+  'Backtest PMT strategy v2',
+  'Draft the season plan',
+  'Dinner at Aziza (4 people)',
+  'Reservation at Aziza',
+  'check fantasy waivers',
+  'Backtest PMT strategy v3',
+  'Review research milestones',
+  'Weekly review',
+  'Winter break',
+];
+
+async function launchFocusApp(options?: Parameters<typeof launchApp>[0]): Promise<AppSession> {
+  const appSession = await launchApp(options);
+  await appSession.page.evaluate(async (titles) => {
+    const blocks = await window.superfocus!.storage.list('blocks');
+    for (const block of blocks) {
+      const item = block as { id: string; title?: string };
+      if (item.title && titles.includes(item.title)) {
+        await window.superfocus!.storage.delete('blocks', item.id);
+      }
+    }
+  }, SAMPLE_BLOCK_TITLES);
+  await waitForStore(appSession, (value) =>
+    Object.values(value.collections.blocks ?? {}).every(
+      (block) => !SAMPLE_BLOCK_TITLES.includes((block as { title?: string }).title ?? ''),
+    ),
+  );
+  return appSession;
+}
+
 test.afterEach(async () => {
   if (session) {
     await session.close();
@@ -31,7 +64,7 @@ test.afterEach(async () => {
 });
 
 test('starts focus from a block, pauses, resumes, finishes and records the summary', async () => {
-  session = await launchApp();
+  session = await launchFocusApp();
   const { page, app } = session;
   await setView(page, 'Day');
 
@@ -128,7 +161,7 @@ test('starts focus from a block, pauses, resumes, finishes and records the summa
 });
 
 test('floating timer expands from the bubble, controls focus, music and finishes into the widget summary', async () => {
-  session = await launchApp();
+  session = await launchFocusApp();
   const { page, app } = session;
   await setView(page, 'Day');
   await createTodayBlock(page, {
@@ -204,7 +237,7 @@ test('floating timer expands from the bubble, controls focus, music and finishes
 });
 
 test('shows the block-ended prompt in the floating timer and keeps going', async () => {
-  session = await launchApp();
+  session = await launchFocusApp();
   const { page, app } = session;
   await setView(page, 'Day');
   const { blockId } = await createTodayBlock(page, {
@@ -244,7 +277,7 @@ test('shows the block-ended prompt in the floating timer and keeps going', async
 });
 
 test('pomodoro auto-starts a break, chimes, runs into overtime and resumes work', async () => {
-  session = await launchApp();
+  session = await launchFocusApp();
   const { page, app } = session;
   await setView(page, 'Day');
   await createTodayBlock(page, {
@@ -325,7 +358,7 @@ test('pomodoro auto-starts a break, chimes, runs into overtime and resumes work'
 });
 
 test('tray menu drives focus, settings, spotlight and widget visibility', async () => {
-  session = await launchApp();
+  session = await launchFocusApp();
   const { page, app } = session;
 
   const idleTray = await trayState(page);
@@ -416,7 +449,7 @@ test('tray menu drives focus, settings, spotlight and widget visibility', async 
 });
 
 test('spotlight creates tasks, journal notes, opens blocks and hands off to coach', async () => {
-  session = await launchApp();
+  session = await launchFocusApp();
   const { page, app } = session;
   await setView(page, 'Day');
 
@@ -496,7 +529,7 @@ test('spotlight creates tasks, journal notes, opens blocks and hands off to coac
 });
 
 test('shows priming, block reminders, notices and budget heads-ups in the reminder window', async () => {
-  session = await launchApp();
+  session = await launchFocusApp();
   const { page, app } = session;
 
   const reminder = await waitForWindow(app, 'Block Reminder');
@@ -589,7 +622,7 @@ test('shows priming, block reminders, notices and budget heads-ups in the remind
 });
 
 test('focus page controls music and settings, and focus state persists across restart', async () => {
-  const first = await launchApp();
+  const first = await launchFocusApp();
   session = first;
   const { page } = first;
 
@@ -668,7 +701,7 @@ test('focus page controls music and settings, and focus state persists across re
   await first.close();
   session = undefined;
 
-  const second = await launchApp({ userDataDir });
+  const second = await launchFocusApp({ userDataDir });
   session = second;
   const page2 = second.page;
   await expect(page2.getByRole('dialog', { name: 'Focus session complete' })).toHaveCount(0);
@@ -727,7 +760,7 @@ test('focus page controls music and settings, and focus state persists across re
 });
 
 test('floating timer can be dragged and resized from its header and handle', async () => {
-  session = await launchApp();
+  session = await launchFocusApp();
   const { page, app } = session;
   await setView(page, 'Day');
   const { blockId } = await createTodayBlock(page, {
@@ -798,7 +831,7 @@ test('floating timer can be dragged and resized from its header and handle', asy
 });
 
 test('closing the main window hides it to the tray and reopens it', async () => {
-  session = await launchApp();
+  session = await launchFocusApp();
   const { page, app } = session;
   await setView(page, 'Day');
 
@@ -828,7 +861,7 @@ test('closing the main window hides it to the tray and reopens it', async () => 
 });
 
 test('finishing focus on a recurring block only completes that occurrence', async () => {
-  session = await launchApp();
+  session = await launchFocusApp();
   const { page } = session;
   await setView(page, 'Day');
   const now = new Date();

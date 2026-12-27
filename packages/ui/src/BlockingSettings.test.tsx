@@ -1,8 +1,12 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MemoryStorageAdapter,
+  createBudgetLimit,
+  createLocalStore,
+  getAttentionBudgetDay,
+  saveAttentionBudgetDay,
   toDateKey,
   type BlockingPreset,
   type BlockingSettings,
@@ -10,15 +14,19 @@ import {
   type TopThingSettings,
 } from '@superfocus/core';
 import { App } from './App';
+import type { BlockingBridge } from './lib/windows';
 import { createAppRouter } from './router';
 import { useUiStore, type SettingsTab } from './state/uiStore';
-import { seedCompletedOnboarding } from './test/helpers';
+import { createTestBridge, seedCompletedOnboarding } from './test/helpers';
 
-function renderSettings(platform = 'darwin') {
-  const storage = new MemoryStorageAdapter();
+function renderSettings(
+  platform = 'darwin',
+  options: { storage?: MemoryStorageAdapter; bridge?: ReturnType<typeof createTestBridge> } = {},
+) {
+  const storage = options.storage ?? new MemoryStorageAdapter();
   seedCompletedOnboarding(storage);
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: ['/'] }) });
-  render(<App router={router} storage={storage} environment={{ platform }} />);
+  render(<App router={router} storage={storage} environment={{ platform, bridge: options.bridge }} />);
   return { storage };
 }
 
@@ -169,6 +177,37 @@ describe('Attention Budget settings', () => {
     expect(await within(dialog).findByText(/0 min of 15 min used · Open/)).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Reopen apps and sites today' })).toBeDisabled();
     expect(within(dialog).getByText('Nothing is closed right now.')).toBeInTheDocument();
+  });
+
+  it('force unlocks today’s budget through the desktop bridge', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    const limit = await createBudgetLimit(
+      store,
+      {
+        name: 'Social',
+        limitMinutes: 1,
+        items: [{ kind: 'desktop_app', bundleId: 'com.tinyspeck.slackmacgap', name: 'Slack', icon: null }],
+      },
+      new Date(),
+    );
+    const today = toDateKey(new Date());
+    const day = await getAttentionBudgetDay(store, today);
+    await saveAttentionBudgetDay(store, { ...day, usedMs: { [limit.id]: 60_000 }, reached: [limit.id] });
+    const forceUnlockBudget = vi.fn(async () => day);
+    const bridge = createTestBridge({
+      blocking: { forceUnlockBudget, listInstalledApps: vi.fn(async () => []) } as unknown as BlockingBridge,
+    });
+    renderSettings('darwin', { storage, bridge });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const dialog = await openTab('budget');
+    const button = await within(dialog).findByRole('button', { name: 'Reopen apps and sites today' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(forceUnlockBudget).toHaveBeenCalledTimes(1));
+    const stored = await getAttentionBudgetDay(store, today);
+    expect(stored.usedMs[limit.id]).toBe(60_000);
+    expect(stored.unlockedToday[limit.id]).toBeUndefined();
   });
 });
 

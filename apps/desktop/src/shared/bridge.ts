@@ -1,4 +1,5 @@
 import type {
+  AttentionBudgetDay,
   BlockingStatusInfo,
   ChimePhase,
   ChimeStyle,
@@ -88,6 +89,7 @@ export interface BlockingBridge {
   removeHosts(): Promise<HostsRemoveResult>;
   generateExtension(): Promise<ExtensionGenerateResult>;
   getWebsiteStatus(): Promise<WebsiteBlockerStatus>;
+  forceUnlockBudget(): Promise<AttentionBudgetDay>;
 }
 
 export interface TrayState {
