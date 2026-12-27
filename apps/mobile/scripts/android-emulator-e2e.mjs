@@ -72,7 +72,13 @@ function readPrefs() {
 
 function prefValue(xml, key) {
   const match = new RegExp(`<string name="${key}">([^<]*)</string>`).exec(xml);
-  return match ? match[1] : null;
+  if (!match) return null;
+  return match[1]
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
 }
 
 function prefBoolean(xml, key) {
@@ -188,6 +194,10 @@ async function main() {
   screenshot('android-06-settings.png');
   await settings.getByRole('button', { name: 'Light', exact: true }).click();
   await settings.getByLabel('Reminder lead time').selectOption('0');
+  await settings.getByRole('switch', { name: 'Home-screen widgets' }).click();
+  await waitFor('widgets disabled snapshot synced', () => prefValue(readPrefs(), 'widget_snapshot')?.includes('"enabled":false'));
+  await settings.getByRole('switch', { name: 'Home-screen widgets' }).click();
+  await waitFor('widgets enabled snapshot synced', () => prefValue(readPrefs(), 'widget_snapshot')?.includes('"enabled":true'));
   await settings.getByRole('button', { name: /App blocking/ }).click();
 
   let blocking = page.getByTestId('overlay-blocking');
@@ -238,6 +248,8 @@ async function main() {
   screenshot('android-08-focus.png');
 
   adbShell(`am start -n ${ACTIVITY} -a android.intent.action.VIEW -d superfocus://focus/pause`);
+  adbShell(`am start -n ${ACTIVITY} -a android.intent.action.VIEW -d superfocus://focus//pause`);
+  adbShell(`am start -n ${ACTIVITY} -a android.intent.action.VIEW -d superfocus://focus//end`);
   adbShell(`am start -n ${ACTIVITY} --es sf_action pauseFocus`);
   await sleep(600);
   if (!prefBoolean(readPrefs(), 'focus_active') || prefBoolean(readPrefs(), 'paused')) {
