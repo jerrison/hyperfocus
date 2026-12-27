@@ -145,6 +145,9 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.widgetHide, () => desktopRuntime.widget.hide());
   ipcMain.handle(IPC.widgetShow, () => desktopRuntime.widget.show());
   ipcMain.handle(IPC.widgetFocus, () => desktopRuntime.widget.focus());
+  ipcMain.handle(IPC.widgetRefreshHover, (_event, expanded: boolean) =>
+    desktopRuntime.widget.refreshHover(assertBoolean(expanded, 'expanded')),
+  );
 
   ipcMain.handle(IPC.spotlightHide, () => desktopRuntime.hideSpotlight());
   ipcMain.handle(IPC.spotlightResize, (_event, height: number, width?: number) =>

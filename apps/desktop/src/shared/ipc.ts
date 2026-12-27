@@ -24,6 +24,7 @@ export const IPC = {
   widgetShow: 'desktop:widget-show',
   widgetFocus: 'desktop:widget-focus',
   widgetHover: 'desktop:widget-hover',
+  widgetRefreshHover: 'desktop:widget-refresh-hover',
   widgetMiniChanged: 'desktop:widget-mini-changed',
   spotlightHide: 'spotlight:hide',
   spotlightResize: 'spotlight:resize',

@@ -55,6 +55,7 @@ const widget: WidgetBridge = {
   hide: () => ipcRenderer.invoke(IPC.widgetHide).then(() => undefined),
   show: () => ipcRenderer.invoke(IPC.widgetShow).then(() => undefined),
   focus: () => ipcRenderer.invoke(IPC.widgetFocus).then(() => undefined),
+  refreshHover: (expanded) => ipcRenderer.invoke(IPC.widgetRefreshHover, expanded).then(() => undefined),
   onHover: (callback) => subscribe<boolean>(IPC.widgetHover, callback),
   onMiniChanged: (callback) => subscribe<boolean>(IPC.widgetMiniChanged, callback),
 };

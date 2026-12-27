@@ -172,6 +172,14 @@ export class WidgetController {
     }, HOVER_POLL_MS);
   }
 
+  refreshHover(expanded: boolean): void {
+    const window = this.getWindow();
+    if (!window || !this.#hoverPoll) return;
+    const point = screen.getCursorScreenPoint();
+    const bounds = window.getBounds();
+    this.#applyHoverState(isPointInHoverZone(point, bounds, expanded), true);
+  }
+
   stopHoverPoll(): void {
     if (this.#hoverPoll) clearInterval(this.#hoverPoll);
     this.#hoverPoll = null;
@@ -193,9 +201,9 @@ export class WidgetController {
     this.#window = null;
   }
 
-  #applyHoverState(inside: boolean): void {
+  #applyHoverState(inside: boolean, force = false): void {
     const window = this.getWindow();
-    if (!window || inside === this.#lastHoverInside) return;
+    if (!window || (!force && inside === this.#lastHoverInside)) return;
     this.#lastHoverInside = inside;
     window.setIgnoreMouseEvents(!inside, { forward: true });
     window.webContents.send(IPC.widgetHover, inside);

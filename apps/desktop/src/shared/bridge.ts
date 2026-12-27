@@ -48,6 +48,7 @@ export interface WidgetBridge {
   hide(): Promise<void>;
   show(): Promise<void>;
   focus(): Promise<void>;
+  refreshHover(expanded: boolean): Promise<void>;
   onHover(callback: (inside: boolean) => void): () => void;
   onMiniChanged(callback: (mini: boolean) => void): () => void;
 }
