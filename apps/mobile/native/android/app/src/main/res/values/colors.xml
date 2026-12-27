@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sf_overlay_background">#0F172A</color>
+    <color name="sf_overlay_text">#F8FAFC</color>
+    <color name="sf_overlay_muted">#CBD5E1</color>
+    <color name="sf_overlay_accent">#6366F1</color>
+    <color name="sf_overlay_button">#334155</color>
+    <color name="sf_widget_background">#FFFFFF</color>
+    <color name="sf_widget_border">#E5E7EB</color>
+    <color name="sf_widget_text">#111827</color>
+    <color name="sf_widget_muted">#6B7280</color>
+</resources>

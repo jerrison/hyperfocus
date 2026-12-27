@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/sf_overlay_background"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="32dp">
+
+    <View
+        android:id="@+id/block_overlay_accent"
+        android:layout_width="96dp"
+        android:layout_height="6dp"
+        android:background="@color/sf_overlay_accent" />
+
+    <TextView
+        android:id="@+id/block_overlay_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:text="@string/block_overlay_title"
+        android:textColor="@color/sf_overlay_text"
+        android:textSize="28sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/block_overlay_message"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center"
+        android:lineSpacingExtra="4dp"
+        android:text="@string/block_overlay_message"
+        android:textColor="@color/sf_overlay_muted"
+        android:textSize="16sp" />
+
+    <Button
+        android:id="@+id/block_overlay_pause"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="28dp"
+        android:backgroundTint="@color/sf_overlay_accent"
+        android:text="@string/block_overlay_pause"
+        android:textColor="@color/sf_overlay_text"
+        android:textSize="16sp" />
+
+    <Button
+        android:id="@+id/block_overlay_end"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="10dp"
+        android:backgroundTint="@color/sf_overlay_button"
+        android:text="@string/block_overlay_end"
+        android:textColor="@color/sf_overlay_text"
+        android:textSize="16sp" />
+
+    <Button
+        android:id="@+id/block_overlay_open"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="10dp"
+        android:backgroundTint="@android:color/transparent"
+        android:text="@string/block_overlay_open"
+        android:textColor="@color/sf_overlay_muted"
+        android:textSize="14sp" />
+</LinearLayout>

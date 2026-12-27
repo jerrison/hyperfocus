@@ -1,0 +1,420 @@
+package me.superfocus.clone;
+
+import android.Manifest;
+import android.app.AlarmManager;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.Settings;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import org.json.JSONObject;
+
+@CapacitorPlugin(
+    name = "SuperfocusNative",
+    permissions = {
+        @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }),
+        @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }),
+        @Permission(alias = "camera", strings = { Manifest.permission.CAMERA })
+    }
+)
+public class SuperfocusNativePlugin extends Plugin {
+
+    private static SuperfocusNativePlugin activeInstance;
+
+    private SpeechRecognizer speechRecognizer;
+
+    @Override
+    public void load() {
+        activeInstance = this;
+    }
+
+    public static void dispatchIntent() {
+        SuperfocusNativePlugin plugin = activeInstance;
+        if (plugin == null) return;
+        try {
+            plugin.notifyListeners("intent", new JSObject());
+        } catch (Exception ignored) {
+            // The web view may not be ready yet; the pending intent stays queued in BlockingStore.
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (activeInstance == this) activeInstance = null;
+        destroySpeechRecognizer();
+        super.handleOnDestroy();
+    }
+
+    @PluginMethod
+    public void getStatus(PluginCall call) {
+        call.resolve(buildStatus());
+    }
+
+    @PluginMethod
+    public void openSettings(PluginCall call) {
+        String target = call.getString("target", "appDetails");
+        Context context = getContext();
+        Intent intent;
+        if ("accessibility".equals(target)) {
+            intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+        } else if ("overlay".equals(target)) {
+            intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.getPackageName()));
+        } else if ("notifications".equals(target)) {
+            intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
+        } else if ("exactAlarm".equals(target) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + context.getPackageName()));
+        } else {
+            intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.getPackageName()));
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            context.startActivity(intent);
+            call.resolve();
+        } catch (ActivityNotFoundException exception) {
+            call.reject("Could not open settings", "UNAVAILABLE");
+        }
+    }
+
+    @PluginMethod
+    public void requestPermissions(PluginCall call) {
+        Context context = getContext();
+        List<String> aliases = new ArrayList<>();
+        if (
+            Boolean.TRUE.equals(call.getBoolean("notifications", false)) &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            aliases.add("notifications");
+        }
+        if (Boolean.TRUE.equals(call.getBoolean("microphone", false)) && !hasPermission(context, Manifest.permission.RECORD_AUDIO)) {
+            aliases.add("microphone");
+        }
+        if (Boolean.TRUE.equals(call.getBoolean("camera", false)) && !hasPermission(context, Manifest.permission.CAMERA)) {
+            aliases.add("camera");
+        }
+        if (aliases.isEmpty()) {
+            call.resolve(buildStatus());
+            return;
+        }
+        requestPermissionForAliases(aliases.toArray(new String[0]), call, "permissionsCallback");
+    }
+
+    @PermissionCallback
+    private void permissionsCallback(PluginCall call) {
+        call.resolve(buildStatus());
+    }
+
+    @PluginMethod
+    public void getInstalledApps(PluginCall call) {
+        Context context = getContext();
+        PackageManager manager = context.getPackageManager();
+        Intent launcher = new Intent(Intent.ACTION_MAIN, null);
+        launcher.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> activities = manager.queryIntentActivities(launcher, 0);
+        List<JSObject> apps = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (ResolveInfo info : activities) {
+            if (info.activityInfo == null) continue;
+            String packageName = info.activityInfo.packageName;
+            if (packageName == null) continue;
+            if (packageName.equals(context.getPackageName()) || BlockingPolicy.isExempt(packageName)) continue;
+            if (!seen.add(packageName)) continue;
+            CharSequence label = info.loadLabel(manager);
+            JSObject app = new JSObject();
+            app.put("packageName", packageName);
+            app.put("label", label != null && label.length() > 0 ? label.toString() : packageName);
+            apps.add(app);
+        }
+        Collections.sort(apps, (left, right) -> left.optString("label", "").compareToIgnoreCase(right.optString("label", "")));
+        JSArray array = new JSArray();
+        for (JSObject app : apps) array.put(app);
+        JSObject result = new JSObject();
+        result.put("apps", array);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void setBlockingConfig(PluginCall call) {
+        try {
+            JSONObject options = new JSONObject(call.getData().toString());
+            BlockingStore.saveBlockingConfig(getContext(), options);
+            call.resolve();
+        } catch (Exception exception) {
+            call.reject("Invalid blocking config", "INVALID_CONFIG");
+        }
+    }
+
+    @PluginMethod
+    public void updateWidgets(PluginCall call) {
+        JSObject snapshot = call.getObject("snapshot");
+        if (snapshot == null) {
+            call.reject("Missing snapshot", "INVALID_SNAPSHOT");
+            return;
+        }
+        String json = snapshot.toString();
+        BlockingStore.setWidgetSnapshot(getContext(), json);
+        WidgetUpdater.updateAll(getContext(), json);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void scheduleReminders(PluginCall call) {
+        JSArray reminders = call.getArray("reminders");
+        if (reminders == null) {
+            call.reject("Missing reminders", "INVALID_REMINDERS");
+            return;
+        }
+        String json = reminders.toString();
+        BlockingStore.setReminders(getContext(), json);
+        ReminderScheduler.reschedule(getContext(), json);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getLaunchIntent(PluginCall call) {
+        JSONObject pending = BlockingStore.consumePendingIntent(getContext());
+        if (pending == null) {
+            call.resolve();
+            return;
+        }
+        try {
+            call.resolve(new JSObject(pending.toString()));
+        } catch (Exception exception) {
+            call.resolve();
+        }
+    }
+
+    @PluginMethod
+    public void vibrate(PluginCall call) {
+        int ms = call.getInt("ms", 20);
+        Vibrator vibrator = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
+        if (vibrator != null && vibrator.hasVibrator()) {
+            vibrator.vibrate(VibrationEffect.createOneShot(Math.max(1, ms), VibrationEffect.DEFAULT_AMPLITUDE));
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void speechAvailable(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("available", SpeechRecognizer.isRecognitionAvailable(getContext()));
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void startSpeech(PluginCall call) {
+        final String language = call.getString("language", "en-US");
+        final AppCompatActivity activity = getActivity();
+        if (activity == null) {
+            call.reject("No activity", "UNAVAILABLE");
+            return;
+        }
+        if (!hasPermission(getContext(), Manifest.permission.RECORD_AUDIO)) {
+            call.reject("Microphone permission is needed for voice input.", "PERMISSION_DENIED");
+            return;
+        }
+        activity.runOnUiThread(() -> startSpeechOnUiThread(language));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stopSpeech(PluginCall call) {
+        AppCompatActivity activity = getActivity();
+        if (activity != null) {
+            activity.runOnUiThread(this::destroySpeechRecognizer);
+        } else {
+            destroySpeechRecognizer();
+        }
+        call.resolve();
+    }
+
+    private void startSpeechOnUiThread(String language) {
+        destroySpeechRecognizer();
+        Context context = getContext();
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            JSObject error = new JSObject();
+            error.put("message", "Speech recognition is not available on this device.");
+            notifyListeners("speechError", error);
+            notifyListeners("speechEnd", new JSObject());
+            return;
+        }
+        try {
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context);
+            speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                @Override
+                public void onReadyForSpeech(Bundle params) {}
+
+                @Override
+                public void onBeginningOfSpeech() {}
+
+                @Override
+                public void onRmsChanged(float rmsdB) {}
+
+                @Override
+                public void onBufferReceived(byte[] buffer) {}
+
+                @Override
+                public void onEndOfSpeech() {}
+
+                @Override
+                public void onError(int error) {
+                    JSObject data = new JSObject();
+                    data.put("message", speechErrorMessage(error));
+                    notifyListeners("speechError", data);
+                    notifyListeners("speechEnd", new JSObject());
+                    destroySpeechRecognizer();
+                }
+
+                @Override
+                public void onResults(Bundle results) {
+                    String text = firstResult(results);
+                    if (text != null && !text.isEmpty()) {
+                        JSObject data = new JSObject();
+                        data.put("text", text);
+                        data.put("isFinal", true);
+                        notifyListeners("speechResult", data);
+                    }
+                    notifyListeners("speechEnd", new JSObject());
+                    destroySpeechRecognizer();
+                }
+
+                @Override
+                public void onPartialResults(Bundle partialResults) {
+                    String text = firstResult(partialResults);
+                    if (text != null && !text.isEmpty()) {
+                        JSObject data = new JSObject();
+                        data.put("text", text);
+                        data.put("isFinal", false);
+                        notifyListeners("speechPartial", data);
+                    }
+                }
+
+                @Override
+                public void onEvent(int eventType, Bundle params) {}
+            });
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            String resolvedLanguage = language != null && !language.isEmpty() && !"auto".equals(language)
+                ? language
+                : Locale.getDefault().toLanguageTag();
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolvedLanguage);
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            speechRecognizer.startListening(intent);
+        } catch (Exception exception) {
+            JSObject data = new JSObject();
+            data.put("message", "Speech recognition could not start.");
+            notifyListeners("speechError", data);
+            notifyListeners("speechEnd", new JSObject());
+        }
+    }
+
+    private void destroySpeechRecognizer() {
+        if (speechRecognizer == null) return;
+        try {
+            speechRecognizer.stopListening();
+            speechRecognizer.destroy();
+        } catch (Exception ignored) {
+            // The recognizer may already be released.
+        }
+        speechRecognizer = null;
+    }
+
+    private static String firstResult(Bundle results) {
+        if (results == null) return null;
+        ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        if (matches == null || matches.isEmpty()) return null;
+        return matches.get(0);
+    }
+
+    private static String speechErrorMessage(int error) {
+        switch (error) {
+            case SpeechRecognizer.ERROR_AUDIO:
+                return "Audio recording error.";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
+                return "Microphone permission is needed for voice input.";
+            case SpeechRecognizer.ERROR_NETWORK:
+            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
+                return "Speech recognition needs a network connection.";
+            case SpeechRecognizer.ERROR_NO_MATCH:
+                return "I didn't catch that. Try again.";
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
+                return "Speech recognition is busy. Try again in a moment.";
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
+                return "I didn't hear anything. Try again.";
+            default:
+                return "Speech recognition failed.";
+        }
+    }
+
+    private JSObject buildStatus() {
+        Context context = getContext();
+        JSObject status = new JSObject();
+        status.put("accessibility", isAccessibilityServiceEnabled(context));
+        status.put("overlay", Settings.canDrawOverlays(context));
+        status.put("notifications", NotificationManagerCompat.from(context).areNotificationsEnabled());
+        status.put("exactAlarm", canScheduleExactAlarms(context));
+        status.put("microphone", hasPermission(context, Manifest.permission.RECORD_AUDIO));
+        status.put("camera", hasPermission(context, Manifest.permission.CAMERA));
+        status.put("batteryUnrestricted", isIgnoringBatteryOptimizations(context));
+        return status;
+    }
+
+    private static boolean hasPermission(Context context, String permission) {
+        return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private static boolean isAccessibilityServiceEnabled(Context context) {
+        try {
+            String enabled = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled == null || enabled.isEmpty()) return false;
+            String full = context.getPackageName() + "/" + SuperfocusAccessibilityService.class.getName();
+            String shortName = context.getPackageName() + "/." + SuperfocusAccessibilityService.class.getSimpleName();
+            for (String entry : enabled.split(":")) {
+                if (entry.equalsIgnoreCase(full) || entry.equalsIgnoreCase(shortName)) return true;
+            }
+        } catch (Exception ignored) {
+            // Fall through to disabled.
+        }
+        return false;
+    }
+
+    private static boolean canScheduleExactAlarms(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true;
+        AlarmManager manager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        return manager != null && manager.canScheduleExactAlarms();
+    }
+
+    private static boolean isIgnoringBatteryOptimizations(Context context) {
+        PowerManager manager = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        return manager != null && manager.isIgnoringBatteryOptimizations(context.getPackageName());
+    }
+}
