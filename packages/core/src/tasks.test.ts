@@ -24,8 +24,8 @@ import {
   sortGoals,
   stackTasks,
 } from './index';
-import type { Goal, Milestone, Subtask, Task } from './domain';
-import { newGoalId, newMilestoneId, newTaskId } from './ids';
+import type { Block, Goal, Milestone, Subtask, Task } from './domain';
+import { newBlockId, newGoalId, newMilestoneId, newTaskId } from './ids';
 
 const NOW = new Date('2026-12-26T12:00:00.000Z');
 const NOW_ISO = NOW.toISOString();
@@ -50,6 +50,26 @@ function milestone(overrides: Partial<Milestone> = {}): Milestone {
 
 function subtask(taskId: Task['id'], title: string, order: number): Subtask {
   return createSubtask({ taskId, title, order });
+}
+
+function block(overrides: Partial<Block> = {}): Block {
+  return {
+    id: newBlockId(),
+    title: 'Block',
+    notes: '',
+    type: 'task',
+    startTime: '2026-12-26T09:00:00.000Z',
+    endTime: '2026-12-26T10:00:00.000Z',
+    goalId: null,
+    taskId: null,
+    isCompleted: false,
+    isAllDay: false,
+    ritual: null,
+    recurrence: null,
+    recurrenceExceptions: [],
+    excludedFromFocusScore: false,
+    ...overrides,
+  };
 }
 
 describe('goal ordering', () => {
@@ -202,13 +222,19 @@ describe('tasks and milestones', () => {
     expect(moved[2]).toMatchObject({ goalId: other, milestoneId: null });
   });
 
-  it('deletes tasks together with their subtasks', () => {
+  it('deletes tasks together with their subtasks and linked blocks', () => {
     const first = task({ title: 'First' });
     const second = task({ title: 'Second' });
     const subtasks = [subtask(first.id, 'A', 0), subtask(second.id, 'B', 0)];
-    const result = deleteTasksCascade([first, second], subtasks, new Set([first.id]));
+    const blocks = [
+      block({ title: 'Linked to first', taskId: first.id }),
+      block({ title: 'Linked to second', taskId: second.id }),
+      block({ title: 'Unlinked' }),
+    ];
+    const result = deleteTasksCascade([first, second], subtasks, new Set([first.id]), blocks);
     expect(result.tasks.map((item) => item.title)).toEqual(['Second']);
     expect(result.subtasks.map((item) => item.title)).toEqual(['B']);
+    expect(result.blocks.map((item) => item.title)).toEqual(['Linked to second', 'Unlinked']);
   });
 });
 
@@ -354,17 +380,25 @@ describe('goal lifecycle', () => {
       task({ title: 'Stays', goalId: keep.id }),
     ];
 
+    const blocks = [
+      block({ title: 'Doomed block', goalId: doomed.id }),
+      block({ title: 'Kept block', goalId: keep.id }),
+    ];
+
     const result = deleteGoal({
       goal: doomed,
       goals: [inbox, doomed, keep],
       tasks,
       milestones: [doomedMilestone, keepMilestone],
+      blocks,
       now: NOW,
     });
     expect(result.goals.map((item) => item.name)).toEqual(['Inbox', 'Keep']);
     expect(result.tasks[0]).toMatchObject({ goalId: inbox.id, milestoneId: null });
     expect(result.tasks[1]).toMatchObject({ goalId: keep.id });
     expect(result.milestones.map((item) => item.title)).toEqual(['Stays']);
+    expect(result.blocks[0]).toMatchObject({ title: 'Doomed block', goalId: inbox.id });
+    expect(result.blocks[1]).toMatchObject({ title: 'Kept block', goalId: keep.id });
     expect(result.inbox.id).toBe(inbox.id);
   });
 

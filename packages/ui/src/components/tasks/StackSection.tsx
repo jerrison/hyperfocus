@@ -33,7 +33,8 @@ export function StackSection({
 }: StackSectionProps) {
   const theme = useUiStore((state) => state.theme);
   const isDark = theme === 'dark';
-  const items = stackTasks(tasks, todayKey);
+  const archivedGoalIds = new Set(goals.filter((goal) => goal.archived).map((goal) => goal.id));
+  const items = stackTasks(tasks, todayKey).filter((task) => !task.goalId || !archivedGoalIds.has(task.goalId));
 
   return (
     <section aria-label="Stack" className="flex flex-col gap-1.5 rounded-xl border border-border bg-surface-1 p-3">

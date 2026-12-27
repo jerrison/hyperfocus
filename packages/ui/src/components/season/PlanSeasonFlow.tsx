@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Cancel01Icon, Plus } from '@hugeicons/core-free-icons';
 import { useQueryClient } from '@tanstack/react-query';
@@ -81,6 +81,8 @@ export function PlanSeasonFlow({ plan, onClose }: { plan: SeasonPlan; onClose: (
   const [customDuration, setCustomDuration] = useState(plan.durationWeeks !== 12 && plan.durationWeeks !== 4);
   const [newGoalName, setNewGoalName] = useState('');
   const [signed, setSigned] = useState<{ season: Season; goalCount: number } | null>(null);
+  const [signing, setSigning] = useState(false);
+  const signingRef = useRef(false);
 
   const latestPlan = (): SeasonPlan =>
     queryClient.getQueryData<SeasonPlan[]>(queryKeys.seasonPlans)?.find((item) => item.id === plan.id) ?? plan;
@@ -191,18 +193,26 @@ export function PlanSeasonFlow({ plan, onClose }: { plan: SeasonPlan; onClose: (
   };
 
   const sign = async () => {
+    if (signingRef.current) return;
     const current = latestPlan();
     if (!current.manifestoText.trim() || !current.signerName.trim()) return;
-    const now = new Date();
-    const result = applySeasonPlan({ plan: current, seasons, goals, now });
-    for (const season of result.seasons) await store.seasons.save(season);
-    for (const goal of result.goals) await store.goals.save(goal);
-    await queryClient.invalidateQueries();
-    setSigned({
-      season: result.season,
-      goalCount: result.goals.filter((goal) => goal.kind === 'season' && !goal.archived).length,
-    });
-    toast(`${result.season.name} is live.`);
+    signingRef.current = true;
+    setSigning(true);
+    try {
+      const now = new Date();
+      const result = applySeasonPlan({ plan: current, seasons, goals, now });
+      for (const season of result.seasons) await store.seasons.save(season);
+      for (const goal of result.goals) await store.goals.save(goal);
+      await queryClient.invalidateQueries();
+      setSigned({
+        season: result.season,
+        goalCount: result.goals.filter((goal) => goal.kind === 'season' && !goal.archived).length,
+      });
+      toast(`${result.season.name} is live.`);
+    } finally {
+      signingRef.current = false;
+      setSigning(false);
+    }
   };
 
   const closeSigned = async () => {
@@ -642,7 +652,7 @@ export function PlanSeasonFlow({ plan, onClose }: { plan: SeasonPlan; onClose: (
             {plan.step === 'review' ? footerButton('Continue', continueToManifesto, { disabled: totalGoals === 0 }) : null}
             {plan.step === 'manifesto'
               ? footerButton('Sign my commitment', () => void sign(), {
-                  disabled: !plan.manifestoText.trim() || !plan.signerName.trim(),
+                  disabled: signing || !plan.manifestoText.trim() || !plan.signerName.trim(),
                 })
               : null}
           </div>

@@ -1,4 +1,4 @@
-import type { DateKey, Goal, GoalKind, Milestone, Subtask, Task } from './domain';
+import type { Block, DateKey, Goal, GoalKind, Milestone, Subtask, Task } from './domain';
 import { newGoalId, newMilestoneId, newSubtaskId, newTaskId, type GoalId, type MilestoneId, type TaskId } from './ids';
 
 export const GOAL_COLOR_CYCLE = ['blue', 'green', 'teal', 'purple', 'pink', 'orange', 'indigo', 'yellow', 'red'] as const;
@@ -225,10 +225,12 @@ export function deleteTasksCascade(
   tasks: readonly Task[],
   subtasks: readonly Subtask[],
   ids: ReadonlySet<TaskId>,
-): { tasks: Task[]; subtasks: Subtask[] } {
+  blocks: readonly Block[] = [],
+): { tasks: Task[]; subtasks: Subtask[]; blocks: Block[] } {
   return {
     tasks: tasks.filter((task) => !ids.has(task.id)),
     subtasks: subtasks.filter((subtask) => !ids.has(subtask.taskId)),
+    blocks: blocks.filter((block) => block.taskId === null || !ids.has(block.taskId)),
   };
 }
 
@@ -392,6 +394,7 @@ export interface DeleteGoalInput {
   goals: readonly Goal[];
   tasks: readonly Task[];
   milestones: readonly Milestone[];
+  blocks?: readonly Block[];
   now?: Date;
 }
 
@@ -399,16 +402,19 @@ export interface DeleteGoalResult {
   goals: Goal[];
   tasks: Task[];
   milestones: Milestone[];
+  blocks: Block[];
   inbox: Goal;
 }
 
 export function deleteGoal(input: DeleteGoalInput): DeleteGoalResult {
   const { goals: withInbox, inbox } = ensureInbox(input.goals, input.now);
+  const blocks = [...(input.blocks ?? [])];
   if (input.goal.kind === 'inbox') {
     return {
       goals: withInbox,
       tasks: [...input.tasks],
       milestones: [...input.milestones],
+      blocks,
       inbox,
     };
   }
@@ -418,6 +424,7 @@ export function deleteGoal(input: DeleteGoalInput): DeleteGoalResult {
       task.goalId === input.goal.id ? { ...task, goalId: inbox.id, milestoneId: null } : task,
     ),
     milestones: input.milestones.filter((milestone) => milestone.goalId !== input.goal.id),
+    blocks: blocks.map((block) => (block.goalId === input.goal.id ? { ...block, goalId: inbox.id } : block)),
     inbox,
   };
 }

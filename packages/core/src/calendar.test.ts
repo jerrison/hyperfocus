@@ -11,6 +11,7 @@ import {
   fromDateKey,
   monthGridKeys,
   parseRecurrence,
+  seasonRecap,
   seedSampleData,
   startOfWeek,
   timestampFor,
@@ -172,6 +173,25 @@ describe('sample data', () => {
     expect(data.milestones.some((milestone) => milestone.dueDate === '2026-12-25')).toBe(true);
     expect(data.tasks.some((task) => task.milestoneId !== null)).toBe(true);
     expect(data.season).toMatchObject({ number: 1, manifestoSignerName: 'Jerrison Li' });
+    expect(data.season.startDate).toBe(startOfWeek(TODAY));
+  });
+
+  it('starts the sample season on the current week so the wrap recap includes this week on any date', () => {
+    const friday = '2027-01-01' as const;
+    const data = createSampleData(friday, new Date('2027-01-01T12:00:00.000Z'));
+    expect(data.season.startDate).toBe('2026-12-28');
+    expect(data.season.name).toBe('Winter 2026');
+    const recap = seasonRecap({
+      season: data.season,
+      goals: data.goals,
+      tasks: data.tasks,
+      milestones: data.milestones,
+      blocks: data.blocks,
+      focusSessions: data.focusSessions,
+    });
+    expect(recap.tasksCompleted).toBeGreaterThanOrEqual(1);
+    expect(recap.focusMinutes).toBeGreaterThan(0);
+    expect(recap.goals.some((entry) => entry.minutes > 0)).toBe(true);
   });
 
   it('seeds once and leaves existing data alone', async () => {

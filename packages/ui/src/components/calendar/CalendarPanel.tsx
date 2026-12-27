@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import {
   addDays,
+  canCompleteTask,
   dateKeyOfTimestamp,
   defaultCalendarSettings,
   expandBlocks,
@@ -96,16 +97,22 @@ export function CalendarPanel() {
     [goals, isDark],
   );
 
+  const archivedGoalIds = useMemo(
+    () => new Set(goals.filter((goal) => goal.archived).map((goal) => goal.id)),
+    [goals],
+  );
+
   const occurrences = useMemo(() => expandBlocks(blocks, rangeStart, rangeEnd), [blocks, rangeStart, rangeEnd]);
 
   const filtered = useMemo(
     () =>
       occurrences.filter((occurrence) => {
         if (!settings.protectedTimeVisible && occurrence.block.type === 'protected') return false;
+        if (occurrence.block.goalId && archivedGoalIds.has(occurrence.block.goalId)) return false;
         if (selectedGoalId && occurrence.block.goalId !== selectedGoalId) return false;
         return true;
       }),
-    [occurrences, settings.protectedTimeVisible, selectedGoalId],
+    [occurrences, settings.protectedTimeVisible, selectedGoalId, archivedGoalIds],
   );
 
   const blocksByDate = useMemo(() => {
@@ -156,7 +163,12 @@ export function CalendarPanel() {
         }
       }
       for (const task of tasks) {
-        if (task.deadline === dateKey && task.completedAt === null && (!selectedGoalId || task.goalId === selectedGoalId)) {
+        if (
+          task.deadline === dateKey &&
+          task.completedAt === null &&
+          (!task.goalId || !archivedGoalIds.has(task.goalId)) &&
+          (!selectedGoalId || task.goalId === selectedGoalId)
+        ) {
           items.push({
             id: `deadline:${task.id}`,
             kind: 'deadline',
@@ -170,6 +182,7 @@ export function CalendarPanel() {
         if (
           milestone.dueDate === dateKey &&
           milestone.completedAt === null &&
+          !archivedGoalIds.has(milestone.goalId) &&
           (!selectedGoalId || milestone.goalId === selectedGoalId)
         ) {
           items.push({
@@ -184,7 +197,7 @@ export function CalendarPanel() {
       if (items.length > 0) map.set(dateKey, items);
     }
     return map;
-  }, [dates, filtered, tasks, milestones, selectedGoalId]);
+  }, [dates, filtered, tasks, milestones, selectedGoalId, archivedGoalIds]);
 
   const stackByDate = useMemo(() => {
     const map = new Map<DateKey, Task[]>();
@@ -200,13 +213,14 @@ export function CalendarPanel() {
             task.plannedFor === dateKey &&
             task.completedAt === null &&
             !scheduledTaskIds.has(task.id) &&
+            (!task.goalId || !archivedGoalIds.has(task.goalId)) &&
             (!selectedGoalId || task.goalId === selectedGoalId),
         )
         .sort((a, b) => (a.plannedOrder ?? 0) - (b.plannedOrder ?? 0));
       if (items.length > 0) map.set(dateKey, items);
     }
     return map;
-  }, [dates, tasks, blocks, selectedGoalId]);
+  }, [dates, tasks, blocks, selectedGoalId, archivedGoalIds]);
 
   const monthCounts = useMemo(() => {
     const map = new Map<DateKey, number>();
@@ -332,7 +346,7 @@ export function CalendarPanel() {
     if (updated.id !== block.id) selectBlock(updated.id, occurrenceDate);
     if (block.taskId) {
       const task = tasks.find((item) => item.id === block.taskId);
-      if (task) await setTaskCompleted(task, completed, saveTask);
+      if (task && canCompleteTask(task)) await setTaskCompleted(task, completed, saveTask);
     }
   };
 
@@ -344,6 +358,7 @@ export function CalendarPanel() {
   };
 
   const toggleTaskComplete = (task: Task) => {
+    if (!canCompleteTask(task)) return;
     const completed = task.completedAt === null;
     void setTaskCompleted(task, completed, saveTask);
     for (const block of blocks) {

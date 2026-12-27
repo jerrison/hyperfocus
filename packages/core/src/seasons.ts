@@ -243,7 +243,7 @@ export function applySeasonPlan(input: ApplySeasonPlanInput): ApplySeasonPlanRes
 
   const selected = new Set(input.plan.selectedGoalIds);
   const goals = input.goals.map((goal) => {
-    if (goal.kind === 'inbox') return goal;
+    if (goal.kind === 'inbox' || goal.archived) return goal;
     if (selected.has(goal.id)) return { ...goal, kind: 'season' as const, archived: false };
     if (goal.kind === 'season') return { ...goal, kind: 'support' as const };
     return goal;

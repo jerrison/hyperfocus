@@ -15,6 +15,7 @@ import {
 import { toast } from 'sonner';
 import { useLocalStore } from '../../data/LocalStoreContext';
 import {
+  useBlocks,
   useDeleteMilestone,
   useGoals,
   useMilestones,
@@ -36,6 +37,7 @@ export function useGoalActions() {
   const tasks = useTasks().data ?? [];
   const milestones = useMilestones().data ?? [];
   const subtasks = useSubtasks().data ?? [];
+  const blocks = useBlocks().data ?? [];
   const saveGoal = useSaveGoal();
   const saveGoals = useSaveGoals();
   const saveMilestone = useSaveMilestone();
@@ -91,12 +93,16 @@ export function useGoalActions() {
   };
 
   const remove = async (goal: Goal) => {
-    const result = deleteGoal({ goal, goals, tasks, milestones, now: new Date() });
+    const result = deleteGoal({ goal, goals, tasks, milestones, blocks, now: new Date() });
     await store.goals.delete(goal.id);
     for (const milestone of milestones.filter((item) => item.goalId === goal.id)) {
       await store.milestones.delete(milestone.id);
     }
     for (const task of result.tasks) await store.tasks.save(task);
+    for (const block of result.blocks) {
+      const original = blocks.find((item) => item.id === block.id);
+      if (original && original.goalId !== block.goalId) await store.blocks.save(block);
+    }
     if (!goals.some((item) => item.kind === 'inbox')) await store.goals.save(result.inbox);
     await queryClient.invalidateQueries();
     toast(`Deleted “${goal.name}”`);
@@ -130,7 +136,11 @@ export function useGoalActions() {
   };
 
   const deleteMilestone = (milestone: Milestone) => {
+    const affected = tasks.filter((task) => task.milestoneId === milestone.id);
     deleteMilestoneMutation.mutate(milestone.id);
+    if (affected.length > 0) {
+      saveTasks.mutate(affected.map((task) => ({ ...task, milestoneId: null })));
+    }
   };
 
   return {

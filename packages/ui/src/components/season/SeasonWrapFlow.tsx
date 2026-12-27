@@ -203,7 +203,7 @@ export function SeasonWrapFlow({ season, onClose, onPlanNext }: SeasonWrapFlowPr
             </p>
             <h2 className="text-heading font-semibold">{card?.label}</h2>
           </div>
-          <IconButton label="Close season wrap" size="sm" onClick={() => finish('close')}>
+          <IconButton label="Close season wrap" size="sm" onClick={onClose}>
             <Icon icon={Cancel01Icon} size={14} />
           </IconButton>
         </header>

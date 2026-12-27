@@ -1,7 +1,17 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MemoryStorageAdapter, addDays, computeFocusScore, createSampleData, startOfWeek, toDateKey } from '@superfocus/core';
+import {
+  MemoryStorageAdapter,
+  addDays,
+  computeFocusScore,
+  createLocalStore,
+  createSampleData,
+  seedSampleData,
+  startOfWeek,
+  toDateKey,
+  type Task,
+} from '@superfocus/core';
 import { App } from './App';
 import { createAppRouter } from './router';
 import { useUiStore } from './state/uiStore';
@@ -227,6 +237,70 @@ describe('App shell', () => {
     await waitFor(async () => {
       const milestones = (await storage.list('milestones')) as unknown as { title: string; completedAt: string | null }[];
       expect(milestones.find((milestone) => milestone.title === 'PMT trial approved')?.completedAt).not.toBeNull();
+    });
+  });
+
+  it('hides archived goals’ milestones and blocks from the calendar', async () => {
+    renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const thursdayKey = addDays(startOfWeek(todayKey()), 3);
+    act(() => useUiStore.setState({ currentDate: thursdayKey }));
+    const row = await screen.findByTestId('all-day-row');
+    expect(await within(row).findByRole('button', { name: /Backtest report v1/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tasks' }));
+    await screen.findByRole('region', { name: 'Tasks' });
+    fireEvent.click(screen.getByRole('button', { name: 'Goal actions: Fully backtest 5 PMT strategies' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive goal' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('group', { name: 'Fully backtest 5 PMT strategies' })).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Day' }));
+    await screen.findByRole('region', { name: 'Calendar' });
+    await waitFor(() => {
+      const rowAfter = screen.queryByTestId('all-day-row');
+      expect(rowAfter ? within(rowAfter).queryByRole('button', { name: /Backtest report v1/ }) : null).toBeNull();
+    });
+
+    act(() => useUiStore.setState({ currentDate: startOfWeek(todayKey()) }));
+    await waitFor(() => {
+      const blocks = Array.from(document.querySelectorAll('[data-block-id]'));
+      expect(blocks.some((block) => block.textContent?.includes('Backtest PMT strategy v2'))).toBe(false);
+    });
+  });
+
+  it('does not complete a recurring non-habit task from the calendar', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    await seedSampleData(store, todayKey());
+    const tasks = (await storage.list('tasks')) as unknown as Task[];
+    const paperwork = tasks.find((task) => task.title === 'Submit PMT trial paperwork') as Task;
+    await store.tasks.save({ ...paperwork, recurrence: 'FREQ=DAILY' });
+    const backtest = tasks.find((task) => task.title === 'Backtest PMT strategy v2') as Task;
+    await store.tasks.save({ ...backtest, recurrence: 'FREQ=DAILY' });
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    act(() => useUiStore.setState({ currentDate: addDays(startOfWeek(todayKey()), 4) }));
+    const row = await screen.findByTestId('all-day-row');
+    fireEvent.click(await within(row).findByRole('button', { name: /Submit PMT trial paperwork/ }));
+    await waitFor(async () => {
+      const saved = ((await storage.list('tasks')) as unknown as Task[]).find(
+        (task) => task.title === 'Submit PMT trial paperwork',
+      );
+      expect(saved?.completedAt).toBeNull();
+    });
+
+    act(() => useUiStore.setState({ currentDate: startOfWeek(todayKey()) }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Complete Backtest PMT strategy v2' }));
+    await waitFor(async () => {
+      const saved = ((await storage.list('tasks')) as unknown as Task[]).find(
+        (task) => task.title === 'Backtest PMT strategy v2',
+      );
+      expect(saved?.completedAt).toBeNull();
+      const blocks = (await storage.list('blocks')) as unknown as { title: string; isCompleted: boolean }[];
+      expect(blocks.find((block) => block.title === 'Backtest PMT strategy v2')?.isCompleted).toBe(true);
     });
   });
 

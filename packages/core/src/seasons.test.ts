@@ -171,6 +171,7 @@ describe('applying a season plan', () => {
     const unselectedSeasonGoal = goal({ name: 'Unselected season goal', kind: 'season', order: 1 });
     const promotedSupport = goal({ name: 'Promoted support', kind: 'support', order: 2 });
     const untouchedSupport = goal({ name: 'Untouched support', kind: 'support', order: 3 });
+    const archivedSeasonGoal = goal({ name: 'Archived season goal', kind: 'season', order: 4, archived: true });
     const inbox = goal({ name: 'Inbox', kind: 'inbox', order: 0 });
     const plan = {
       ...createSeasonPlan({ now: NOW, startDate: '2027-01-04', durationWeeks: 4 }),
@@ -187,7 +188,7 @@ describe('applying a season plan', () => {
     const result = applySeasonPlan({
       plan,
       seasons: [previous],
-      goals: [inbox, selectedSeasonGoal, unselectedSeasonGoal, promotedSupport, untouchedSupport],
+      goals: [inbox, selectedSeasonGoal, unselectedSeasonGoal, promotedSupport, untouchedSupport, archivedSeasonGoal],
       now: NOW,
     });
 
@@ -212,12 +213,13 @@ describe('applying a season plan', () => {
     expect(byName.get('Unselected season goal')).toMatchObject({ kind: 'support' });
     expect(byName.get('Promoted support')).toMatchObject({ kind: 'season', archived: false });
     expect(byName.get('Untouched support')).toMatchObject({ kind: 'support' });
+    expect(byName.get('Archived season goal')).toMatchObject({ kind: 'season', archived: true });
     expect(byName.get('Inbox')).toMatchObject({ kind: 'inbox' });
     expect(byName.get('Run a half marathon')).toMatchObject({ kind: 'season', color: 'pink', icon: 'activity' });
     expect(byName.get('Admin')).toMatchObject({ kind: 'support', color: 'gray', icon: 'dollar' });
     expect(result.createdGoalIds).toHaveLength(2);
-    expect(byName.get('Run a half marathon')?.order).toBe(4);
-    expect(byName.get('Admin')?.order).toBe(5);
+    expect(byName.get('Run a half marathon')?.order).toBe(5);
+    expect(byName.get('Admin')?.order).toBe(6);
   });
 
   it('applies goal handoff actions for restart', () => {

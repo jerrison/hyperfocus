@@ -80,16 +80,17 @@ function upsertEntity<T extends { id: string }>(current: T[] | undefined, entity
     : [...current, entity];
 }
 
+function mutationScope(queryKey: readonly unknown[]) {
+  return { id: queryKey.join(':') };
+}
+
 function useSaveEntity<T extends { id: string }>(queryKey: readonly unknown[], persist: (entity: T) => Promise<void>) {
   const queryClient = useQueryClient();
   return useMutation({
+    scope: mutationScope(queryKey),
     mutationFn: persist,
     onMutate: (entity) => {
       queryClient.setQueryData<T[]>(queryKey, (current) => upsertEntity(current, entity));
-    },
-    onSuccess: (_result, entity) => {
-      queryClient.setQueryData<T[]>(queryKey, (current) => upsertEntity(current, entity));
-      void queryClient.invalidateQueries({ queryKey });
     },
     onError: () => {
       void queryClient.invalidateQueries({ queryKey });
@@ -100,17 +101,12 @@ function useSaveEntity<T extends { id: string }>(queryKey: readonly unknown[], p
 function useDeleteEntity<T extends { id: string }>(queryKey: readonly unknown[], remove: (id: T['id']) => Promise<void>) {
   const queryClient = useQueryClient();
   return useMutation({
+    scope: mutationScope(queryKey),
     mutationFn: remove,
     onMutate: (id) => {
       queryClient.setQueryData<T[]>(queryKey, (current) =>
         current ? current.filter((item) => item.id !== id) : current,
       );
-    },
-    onSuccess: (_result, id) => {
-      queryClient.setQueryData<T[]>(queryKey, (current) =>
-        current ? current.filter((item) => item.id !== id) : current,
-      );
-      void queryClient.invalidateQueries({ queryKey });
     },
     onError: () => {
       void queryClient.invalidateQueries({ queryKey });
@@ -118,11 +114,20 @@ function useDeleteEntity<T extends { id: string }>(queryKey: readonly unknown[],
   });
 }
 
-function useBulkSave<T>(queryKey: readonly unknown[], persist: (entities: T[]) => Promise<void>) {
+function useBulkSave<T extends { id: string }>(queryKey: readonly unknown[], persist: (entities: T[]) => Promise<void>) {
   const queryClient = useQueryClient();
   return useMutation({
+    scope: mutationScope(queryKey),
     mutationFn: persist,
-    onSuccess: () => {
+    onMutate: (entities) => {
+      queryClient.setQueryData<T[]>(queryKey, (current) => {
+        if (!current) return current;
+        let next = current;
+        for (const entity of entities) next = upsertEntity(next, entity) ?? next;
+        return next;
+      });
+    },
+    onError: () => {
       void queryClient.invalidateQueries({ queryKey });
     },
   });

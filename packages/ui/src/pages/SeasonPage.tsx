@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Compass, Plus } from '@hugeicons/core-free-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -103,17 +103,19 @@ export function SeasonPage() {
   const [goalDialog, setGoalDialog] = useState<GoalDialogState>(null);
   const [duplicateTarget, setDuplicateTarget] = useState<Goal | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Goal | null>(null);
+  const creatingPlanRef = useRef(false);
 
   useEffect(() => {
-    if (seasonFlow !== 'plan' || !plansQuery.isSuccess || plan) return;
-    let cancelled = false;
+    if (seasonFlow !== 'plan' || !plansQuery.isSuccess || plan || creatingPlanRef.current) return;
+    creatingPlanRef.current = true;
     void (async () => {
-      await store.seasonPlans.save(createSeasonPlan({ now: new Date() }));
-      if (!cancelled) await queryClient.invalidateQueries({ queryKey: queryKeys.seasonPlans });
+      try {
+        await store.seasonPlans.save(createSeasonPlan({ now: new Date() }));
+        await queryClient.invalidateQueries({ queryKey: queryKeys.seasonPlans });
+      } finally {
+        creatingPlanRef.current = false;
+      }
     })();
-    return () => {
-      cancelled = true;
-    };
   }, [seasonFlow, plansQuery.isSuccess, plan, store, queryClient]);
 
   const replacePlan = async (input: {
@@ -121,17 +123,23 @@ export function SeasonPage() {
     selectedGoalIds?: GoalId[];
     keepCoachMemory?: boolean;
   }) => {
-    const existingPlans = queryClient.getQueryData<SeasonPlan[]>(queryKeys.seasonPlans) ?? [];
-    for (const existing of existingPlans) await store.seasonPlans.delete(existing.id);
-    const created = createSeasonPlan({
-      now: new Date(),
-      step: input.step,
-      selectedGoalIds: input.selectedGoalIds ?? [],
-      keepCoachMemory: input.keepCoachMemory ?? true,
-    });
-    await store.seasonPlans.save(created);
-    await queryClient.invalidateQueries({ queryKey: queryKeys.seasonPlans });
-    openSeasonFlow('plan');
+    if (creatingPlanRef.current) return;
+    creatingPlanRef.current = true;
+    try {
+      const existingPlans = queryClient.getQueryData<SeasonPlan[]>(queryKeys.seasonPlans) ?? [];
+      for (const existing of existingPlans) await store.seasonPlans.delete(existing.id);
+      const created = createSeasonPlan({
+        now: new Date(),
+        step: input.step,
+        selectedGoalIds: input.selectedGoalIds ?? [],
+        keepCoachMemory: input.keepCoachMemory ?? true,
+      });
+      await store.seasonPlans.save(created);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.seasonPlans });
+      openSeasonFlow('plan');
+    } finally {
+      creatingPlanRef.current = false;
+    }
   };
 
   const startKickoff = async () => {
@@ -139,9 +147,15 @@ export function SeasonPage() {
       openSeasonFlow('plan');
       return;
     }
-    await store.seasonPlans.save(createSeasonPlan({ now: new Date() }));
-    await queryClient.invalidateQueries({ queryKey: queryKeys.seasonPlans });
-    openSeasonFlow('plan');
+    if (creatingPlanRef.current) return;
+    creatingPlanRef.current = true;
+    try {
+      await store.seasonPlans.save(createSeasonPlan({ now: new Date() }));
+      await queryClient.invalidateQueries({ queryKey: queryKeys.seasonPlans });
+      openSeasonFlow('plan');
+    } finally {
+      creatingPlanRef.current = false;
+    }
   };
 
   const handlePlanNext = async () => {
@@ -178,7 +192,8 @@ export function SeasonPage() {
     .sort((a, b) => b.startDate.localeCompare(a.startDate));
 
   const renderGoalCard = (goal: Goal, group: Goal[]) => {
-    const index = group.findIndex((item) => item.id === goal.id);
+    const movable = group.filter((item) => item.kind !== 'inbox');
+    const index = movable.findIndex((item) => item.id === goal.id);
     const progress = goalProgress(goal.id, tasks, milestones);
     const colors = resolveGoalColors(goal.color, isDark);
     return (
@@ -205,7 +220,7 @@ export function SeasonPage() {
           <GoalMenu
             goal={goal}
             canMoveUp={index > 0}
-            canMoveDown={index !== -1 && index < group.length - 1}
+            canMoveDown={index !== -1 && index < movable.length - 1}
             onEdit={() => setGoalDialog({ mode: 'edit', goal })}
             onDuplicate={() => setDuplicateTarget(goal)}
             onMoveUp={() => move(goal, 'up')}
@@ -228,6 +243,60 @@ export function SeasonPage() {
       </div>
     );
   };
+
+  const archivedSection =
+    archivedGoals.length > 0 ? (
+      <section aria-label="Archived goals" className="flex flex-col gap-2">
+        <button
+          type="button"
+          aria-pressed={showArchivedGoals}
+          onClick={toggleShowArchivedGoals}
+          className="inline-flex h-8 items-center self-start rounded-full border border-border bg-card px-3 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+        >
+          Show archived ({archivedGoals.length})
+        </button>
+        {showArchivedGoals
+          ? archivedGoals.map((goal) => {
+              const colors = resolveGoalColors(goal.color, isDark);
+              return (
+                <div
+                  key={goal.id}
+                  role="group"
+                  aria-label={goal.name}
+                  className="flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-1 p-2.5"
+                >
+                  <span
+                    className="flex size-6 shrink-0 items-center justify-center rounded-md"
+                    style={{ backgroundColor: colors.eventColor, color: colors.textColor }}
+                  >
+                    <Icon icon={goalIcon(goal.icon)} size={14} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-body text-foreground">{goal.name}</p>
+                    <p className="text-caption text-muted-foreground">Archived</p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Restore ${goal.name}`}
+                    onClick={() => restore(goal)}
+                    className="h-7 rounded-md border border-border bg-card px-2 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+                  >
+                    Restore
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete archived ${goal.name}`}
+                    onClick={() => setDeleteTarget(goal)}
+                    className="h-7 rounded-md bg-destructive-surface px-2 text-caption font-medium text-destructive-text transition-colors hover:bg-destructive-surface-hover"
+                  >
+                    Delete
+                  </button>
+                </div>
+              );
+            })
+          : null}
+      </section>
+    ) : null;
 
   const deleteTaskCount = deleteTarget ? tasks.filter((task) => task.goalId === deleteTarget.id).length : 0;
   const deleteMilestoneCount = deleteTarget
@@ -347,58 +416,7 @@ export function SeasonPage() {
                 )}
               </section>
 
-              {archivedGoals.length > 0 ? (
-                <section aria-label="Archived goals" className="flex flex-col gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={showArchivedGoals}
-                    onClick={toggleShowArchivedGoals}
-                    className="inline-flex h-8 items-center self-start rounded-full border border-border bg-card px-3 text-caption font-medium text-foreground transition-colors hover:bg-hover"
-                  >
-                    Show archived ({archivedGoals.length})
-                  </button>
-                  {showArchivedGoals
-                    ? archivedGoals.map((goal) => {
-                        const colors = resolveGoalColors(goal.color, isDark);
-                        return (
-                          <div
-                            key={goal.id}
-                            role="group"
-                            aria-label={goal.name}
-                            className="flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-1 p-2.5"
-                          >
-                            <span
-                              className="flex size-6 shrink-0 items-center justify-center rounded-md"
-                              style={{ backgroundColor: colors.eventColor, color: colors.textColor }}
-                            >
-                              <Icon icon={goalIcon(goal.icon)} size={14} />
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-body text-foreground">{goal.name}</p>
-                              <p className="text-caption text-muted-foreground">Archived</p>
-                            </div>
-                            <button
-                              type="button"
-                              aria-label={`Restore ${goal.name}`}
-                              onClick={() => restore(goal)}
-                              className="h-7 rounded-md border border-border bg-card px-2 text-caption font-medium text-foreground transition-colors hover:bg-hover"
-                            >
-                              Restore
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Delete archived ${goal.name}`}
-                              onClick={() => setDeleteTarget(goal)}
-                              className="h-7 rounded-md bg-destructive-surface px-2 text-caption font-medium text-destructive-text transition-colors hover:bg-destructive-surface-hover"
-                            >
-                              Delete
-                            </button>
-                          </div>
-                        );
-                      })
-                    : null}
-                </section>
-              ) : null}
+              {archivedSection}
 
               {pastSeasons.length > 0 ? <PastSeasons seasons={pastSeasons} /> : null}
             </div>
@@ -432,6 +450,7 @@ export function SeasonPage() {
                   </button>
                 </div>
               </div>
+              {archivedSection}
               {pastSeasons.length > 0 ? <PastSeasons seasons={pastSeasons} /> : null}
             </div>
           )}
@@ -443,7 +462,7 @@ export function SeasonPage() {
         <SeasonWrapFlow season={active} onClose={closeSeasonFlow} onPlanNext={() => void handlePlanNext()} />
       ) : null}
       {seasonFlow === 'restart' && active ? (
-        <RestartSeasonDialog onClose={closeSeasonFlow} onContinue={(input) => void handleRestartContinue(input)} />
+        <RestartSeasonDialog onClose={closeSeasonFlow} onContinue={(input) => handleRestartContinue(input)} />
       ) : null}
 
       <GoalDialog

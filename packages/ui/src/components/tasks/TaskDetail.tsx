@@ -13,6 +13,7 @@ import {
   buildRecurrence,
   canCompleteTask,
   createSubtask,
+  deleteTasksCascade,
   describeRecurrence,
   milestonesForGoal,
   moveOrdered,
@@ -32,6 +33,7 @@ import {
 import { toast } from 'sonner';
 import {
   queryKeys,
+  useBlocks,
   useDeleteSubtask,
   useGoals,
   useMilestones,
@@ -169,6 +171,7 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
   const milestones = useMilestones().data ?? [];
   const subtasks = useSubtasks().data ?? [];
   const tasks = useTasks().data ?? [];
+  const blocks = useBlocks().data ?? [];
   const saveTask = useSaveTask();
   const saveSubtask = useSaveSubtask();
   const saveSubtasks = useSaveSubtasks();
@@ -201,7 +204,7 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
     if (next !== task.title) save({ title: next });
   };
 
-  const goalOptions = sortGoals(goals.filter((goal) => !goal.archived));
+  const goalOptions = sortGoals(goals.filter((goal) => !goal.archived || goal.id === task.goalId));
   const goalMilestones = task.goalId ? milestonesForGoal(milestones, task.goalId) : [];
   const taskSubtasks = sortSubtasks(subtasks.filter((subtask) => subtask.taskId === task.id));
   const completedSubtasks = taskSubtasks.filter((subtask) => subtask.completedAt !== null).length;
@@ -285,8 +288,13 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
   };
 
   const removeTask = async () => {
-    await store.tasks.delete(task.id);
-    for (const subtask of taskSubtasks) await store.subtasks.delete(subtask.id);
+    const result = deleteTasksCascade(tasks, subtasks, new Set([task.id]), blocks);
+    const remainingTaskIds = new Set(result.tasks.map((item) => item.id));
+    const remainingSubtaskIds = new Set(result.subtasks.map((item) => item.id));
+    const remainingBlockIds = new Set(result.blocks.map((item) => item.id));
+    for (const item of tasks) if (!remainingTaskIds.has(item.id)) await store.tasks.delete(item.id);
+    for (const item of subtasks) if (!remainingSubtaskIds.has(item.id)) await store.subtasks.delete(item.id);
+    for (const item of blocks) if (!remainingBlockIds.has(item.id)) await store.blocks.delete(item.id);
     await queryClient.invalidateQueries();
     onClose();
     toast('Deleted task.');
@@ -357,7 +365,8 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
           aria-label="Task goal"
           value={task.goalId ?? ''}
           onChange={(event) => {
-            const goalId = event.target.value ? (event.target.value as GoalId) : null;
+            if (!event.target.value) return;
+            const goalId = event.target.value as GoalId;
             const milestoneId =
               task.milestoneId && milestones.some((milestone) => milestone.id === task.milestoneId && milestone.goalId === goalId)
                 ? task.milestoneId
@@ -366,7 +375,6 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
           }}
           className="h-8 w-full rounded-lg border border-border bg-card px-2 text-body text-foreground outline-none focus-visible:border-focus"
         >
-          <option value="">No goal</option>
           {goalOptions.map((goal) => (
             <option key={goal.id} value={goal.id}>
               {goal.name}

@@ -1,4 +1,4 @@
-import { addDays, addMonths, startOfMonth, startOfWeek, timestampFor } from './date';
+import { addDays, addMonths, startOfWeek, timestampFor } from './date';
 import {
   blockSchema,
   focusSessionSchema,
@@ -60,7 +60,7 @@ export function createSampleData(todayKey: DateKey, now: Date = new Date()): Sam
   const saturday = addDays(weekStart, 5);
   const sunday = addDays(weekStart, 6);
 
-  const seasonStart = startOfMonth(todayKey);
+  const seasonStart = weekStart;
   const season: Season = seasonSchema.parse({
     id: newSeasonId(),
     name: seasonNameFor(seasonStart),

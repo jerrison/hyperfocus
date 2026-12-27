@@ -273,7 +273,9 @@ describe('Season page', () => {
     expect(manifesto.value).toContain('What success looks like: Finish the beta by March');
     expect(within(dialog).getByLabelText('Signer name')).toHaveValue('Jerrison Li');
     fireEvent.change(within(dialog).getByLabelText('Signer name'), { target: { value: 'Jerrison' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Sign my commitment' }));
+    const signButton = within(dialog).getByRole('button', { name: 'Sign my commitment' });
+    fireEvent.click(signButton);
+    fireEvent.click(signButton);
 
     const ready = await screen.findByRole('dialog', { name: 'Season ready' });
     expect(within(ready).getByRole('heading', { name: 'Your season is live' })).toBeInTheDocument();
@@ -413,9 +415,12 @@ describe('Season page', () => {
     const backtestGroup = within(restart).getByRole('group', { name: 'Action for Fully backtest 5 PMT strategies' });
     fireEvent.click(within(backtestGroup).getByRole('button', { name: 'New target' }));
     fireEvent.click(within(restart).getByLabelText('Coach keeps what it knows about you'));
-    fireEvent.click(within(restart).getByRole('button', { name: 'Continue to season planning' }));
+    const continueButton = within(restart).getByRole('button', { name: 'Continue to season planning' });
+    fireEvent.click(continueButton);
+    fireEvent.click(continueButton);
 
     const dialog = await screen.findByRole('dialog', { name: 'Plan your season' });
+    await waitFor(async () => expect(await plansIn(storage)).toHaveLength(1));
     expect(within(dialog).getByText('Step 2 of 7')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(within(dialog).getByText('Step 3 of 7')).toBeInTheDocument());
@@ -457,6 +462,52 @@ describe('Season page', () => {
       expect(backtest?.archived).toBe(false);
       expect(goals.find((goal) => goal.name === 'Be in a relationship with someone I see regularly')?.archived).toBe(true);
     });
+  });
+
+  it('cancels the wrap from the header close button without completing the season', async () => {
+    const { storage } = renderSeason();
+    const region = await screen.findByRole('region', { name: 'Season' });
+    await within(region).findByText('Your manifesto, signed');
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Wrap season' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Season wrap' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close season wrap' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Season wrap' })).not.toBeInTheDocument());
+    expect(await within(region).findByText('Your manifesto, signed')).toBeInTheDocument();
+    const seasons = await seasonsIn(storage);
+    expect(seasons[0]).toMatchObject({ status: 'active', wrappedAt: null });
+  });
+
+  it('keeps archived goals restorable when no season is active', async () => {
+    const { storage } = renderSeason();
+    const region = await screen.findByRole('region', { name: 'Season' });
+    await within(region).findByText('Your manifesto, signed');
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Goal actions: Health & Habits' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive support area' }));
+    await waitFor(() => {
+      expect(within(region).queryByRole('group', { name: 'Health & Habits' })).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Wrap season' }));
+    const wrap = await screen.findByRole('dialog', { name: 'Season wrap' });
+    for (let index = 0; index < 4; index += 1) {
+      fireEvent.click(within(wrap).getByRole('button', { name: 'Next card' }));
+    }
+    fireEvent.click(within(wrap).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Season wrap' })).not.toBeInTheDocument());
+    expect(await within(region).findByText("Let's kick off your Season")).toBeInTheDocument();
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Show archived (1)' }));
+    fireEvent.click(await within(region).findByRole('button', { name: 'Restore Health & Habits' }));
+    await waitFor(() => {
+      expect(within(region).queryByRole('button', { name: /Show archived/ })).not.toBeInTheDocument();
+    });
+    await waitFor(async () => {
+      expect((await goalsIn(storage)).find((goal) => goal.name === 'Health & Habits')?.archived).toBe(false);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Tasks' }));
+    expect(await screen.findByRole('group', { name: 'Health & Habits' })).toBeInTheDocument();
   });
 
   it('kicks off season planning from the top bar when there is no active season', async () => {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { sortGoals, type Goal, type GoalHandoffAction, type GoalHandoffEntry, type GoalId } from '@superfocus/core';
 import { useGoals } from '../../data/queries';
 import { cn } from '../../lib/cn';
@@ -15,7 +15,7 @@ const ACTIONS: readonly { value: GoalHandoffAction; label: string }[] = [
 
 export interface RestartSeasonDialogProps {
   onClose: () => void;
-  onContinue: (input: { handoff: GoalHandoffEntry[]; keepCoachMemory: boolean }) => void;
+  onContinue: (input: { handoff: GoalHandoffEntry[]; keepCoachMemory: boolean }) => void | Promise<void>;
 }
 
 export function RestartSeasonDialog({ onClose, onContinue }: RestartSeasonDialogProps) {
@@ -25,6 +25,8 @@ export function RestartSeasonDialog({ onClose, onContinue }: RestartSeasonDialog
   const [completedIds, setCompletedIds] = useState<Set<GoalId>>(new Set());
   const [actions, setActions] = useState<Map<GoalId, GoalHandoffAction>>(new Map());
   const [keepCoachMemory, setKeepCoachMemory] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const seasonGoals = sortGoals(goals.filter((goal) => goal.kind === 'season' && !goal.archived));
 
@@ -45,13 +47,21 @@ export function RestartSeasonDialog({ onClose, onContinue }: RestartSeasonDialog
     });
   };
 
-  const submit = () => {
-    const handoff: GoalHandoffEntry[] = seasonGoals.map((goal) => ({
-      goalId: goal.id,
-      completed: completedIds.has(goal.id),
-      action: actions.get(goal.id) ?? 'keep',
-    }));
-    onContinue({ handoff, keepCoachMemory });
+  const submit = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const handoff: GoalHandoffEntry[] = seasonGoals.map((goal) => ({
+        goalId: goal.id,
+        completed: completedIds.has(goal.id),
+        action: actions.get(goal.id) ?? 'keep',
+      }));
+      await onContinue({ handoff, keepCoachMemory });
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -160,8 +170,9 @@ export function RestartSeasonDialog({ onClose, onContinue }: RestartSeasonDialog
           </button>
           <button
             type="button"
-            onClick={submit}
-            className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-body font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
+            disabled={submitting}
+            onClick={() => void submit()}
+            className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-body font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-50"
           >
             Continue to season planning
           </button>

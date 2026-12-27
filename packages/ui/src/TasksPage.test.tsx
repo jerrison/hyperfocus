@@ -6,6 +6,7 @@ import {
   addDays,
   startOfWeek,
   toDateKey,
+  type Block,
   type Goal,
   type Milestone,
   type Subtask,
@@ -38,6 +39,10 @@ async function milestonesIn(storage: MemoryStorageAdapter): Promise<Milestone[]>
 
 async function subtasksIn(storage: MemoryStorageAdapter): Promise<Subtask[]> {
   return (await storage.list('subtasks')) as unknown as Subtask[];
+}
+
+async function blocksIn(storage: MemoryStorageAdapter): Promise<Block[]> {
+  return (await storage.list('blocks')) as unknown as Block[];
 }
 
 async function openTask(title: string) {
@@ -344,6 +349,8 @@ describe('Tasks page', () => {
       const subtasks = await subtasksIn(storage);
       expect(subtasks.some((subtask) => subtask.title === 'Collect historical price data')).toBe(false);
       expect(subtasks.some((subtask) => subtask.title === 'Enable Copilot billing')).toBe(true);
+      const blocks = await blocksIn(storage);
+      expect(blocks.some((block) => block.title === 'Backtest PMT strategy v2')).toBe(false);
     });
   });
 
@@ -494,6 +501,12 @@ describe('Tasks page', () => {
     await waitFor(async () => {
       expect((await milestonesIn(storage)).some((milestone) => milestone.title === 'Ship report')).toBe(false);
     });
+
+    fireEvent.click(within(backtest).getByRole('button', { name: 'Delete milestone: Backtest report v1' }));
+    await waitFor(async () => {
+      const task = (await tasksIn(storage)).find((item) => item.title === 'Backtest PMT strategy v3');
+      expect(task?.milestoneId).toBeNull();
+    });
   });
 
   it('deletes a task from the detail and cascades its subtasks', async () => {
@@ -508,6 +521,49 @@ describe('Tasks page', () => {
       expect(tasks.some((task) => task.title === 'Backtest PMT strategy v2')).toBe(false);
       const subtasks = await subtasksIn(storage);
       expect(subtasks.some((subtask) => subtask.title === 'Collect historical price data')).toBe(false);
+      const blocks = await blocksIn(storage);
+      expect(blocks.some((block) => block.title === 'Backtest PMT strategy v2')).toBe(false);
     });
+  });
+
+  it('disables Move up for the first support area and keeps archived goals in task detail', async () => {
+    const { storage } = renderTasks();
+    const stack = await screen.findByRole('region', { name: 'Stack' });
+    fireEvent.click(
+      await within(stack).findByRole('button', { name: 'Configuring GitHub Copilot and Stripe tax settings' }),
+    );
+    const detail = await screen.findByRole('complementary', { name: 'Task detail' });
+    const finance = (await goalsIn(storage)).find((goal) => goal.name === 'Finance & Admin');
+    const goalSelect = within(detail).getByLabelText('Task goal');
+    expect(within(goalSelect).queryByRole('option', { name: 'No goal' })).not.toBeInTheDocument();
+    expect(goalSelect).toHaveValue(finance?.id ?? '');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Goal actions: Finance & Admin' }));
+    expect(await screen.findByRole('button', { name: 'Move up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move down' })).toBeEnabled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Move up' })).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Goal actions: Finance & Admin' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive support area' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('group', { name: 'Finance & Admin' })).not.toBeInTheDocument();
+    });
+    expect(
+      within(stack).queryByRole('button', { name: 'Configuring GitHub Copilot and Stripe tax settings' }),
+    ).not.toBeInTheDocument();
+    expect(within(detail).getByLabelText('Task goal')).toHaveValue(finance?.id ?? '');
+    expect(within(detail).getByRole('option', { name: 'Finance & Admin' })).toBeInTheDocument();
+  });
+
+  it('closes menu-opened dialogs with Escape and keeps focus inside the dialog', async () => {
+    renderTasks();
+    const trigger = await screen.findByRole('button', { name: 'Goal actions: Fully backtest 5 PMT strategies' });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole('button', { name: 'Duplicate goal' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Duplicate goal' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Duplicate goal' })).not.toBeInTheDocument());
   });
 });

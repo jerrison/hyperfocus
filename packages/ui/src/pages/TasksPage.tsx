@@ -27,6 +27,7 @@ import {
   reorderStack,
   sortGoals,
   toDateKey,
+  type Block,
   type DateKey,
   type Goal,
   type GoalId,
@@ -50,6 +51,7 @@ import { TaskDetail } from '../components/tasks/TaskDetail';
 import { IconButton } from '../components/ui/IconButton';
 import { useLocalStore } from '../data/LocalStoreContext';
 import {
+  useBlocks,
   useGoals,
   useMilestones,
   useSaveTask,
@@ -371,6 +373,7 @@ const EMPTY_GOALS: Goal[] = [];
 const EMPTY_TASKS: Task[] = [];
 const EMPTY_MILESTONES: Milestone[] = [];
 const EMPTY_SUBTASKS: Subtask[] = [];
+const EMPTY_BLOCKS: Block[] = [];
 
 export function TasksPage() {
   const store = useLocalStore();
@@ -379,6 +382,7 @@ export function TasksPage() {
   const tasks = useTasks().data ?? EMPTY_TASKS;
   const milestones = useMilestones().data ?? EMPTY_MILESTONES;
   const subtasks = useSubtasks().data ?? EMPTY_SUBTASKS;
+  const blocks = useBlocks().data ?? EMPTY_BLOCKS;
   const saveTask = useSaveTask();
   const saveTasks = useSaveTasks();
   const {
@@ -464,14 +468,18 @@ export function TasksPage() {
 
   const bulkDelete = async () => {
     const ids = new Set(selectedIds);
-    const result = deleteTasksCascade(tasks, subtasks, ids);
+    const result = deleteTasksCascade(tasks, subtasks, ids, blocks);
     const remainingTaskIds = new Set(result.tasks.map((task) => task.id));
     const remainingSubtaskIds = new Set(result.subtasks.map((subtask) => subtask.id));
+    const remainingBlockIds = new Set(result.blocks.map((block) => block.id));
     for (const task of tasks) {
       if (!remainingTaskIds.has(task.id)) await store.tasks.delete(task.id);
     }
     for (const subtask of subtasks) {
       if (!remainingSubtaskIds.has(subtask.id)) await store.subtasks.delete(subtask.id);
+    }
+    for (const block of blocks) {
+      if (!remainingBlockIds.has(block.id)) await store.blocks.delete(block.id);
     }
     await queryClient.invalidateQueries();
     if (selectedTaskId && ids.has(selectedTaskId)) selectTask(null);
@@ -488,7 +496,8 @@ export function TasksPage() {
   };
 
   const renderGoal = (goal: Goal, group: Goal[]) => {
-    const index = group.findIndex((item) => item.id === goal.id);
+    const movable = group.filter((item) => item.kind !== 'inbox');
+    const index = movable.findIndex((item) => item.id === goal.id);
     return (
       <GoalGroup
         key={goal.id}
@@ -500,7 +509,7 @@ export function TasksPage() {
         showCompleted={tasksShowCompleted}
         selectedIds={selectedIds}
         canMoveUp={index > 0}
-        canMoveDown={index !== -1 && index < group.length - 1}
+        canMoveDown={index !== -1 && index < movable.length - 1}
         onToggleSelect={toggleSelect}
         onSelectTask={(task) => selectTask(task.id)}
         onToggleTask={toggleTask}
