@@ -7,11 +7,13 @@ import {
   createJournalEntry,
   parseBraindump,
   toDateKey,
+  updateJournalEntry,
   type BraindumpDraft,
   type DateKey,
   type Goal,
   type GoalId,
   type JournalAttachment,
+  type JournalEntry,
 } from '@superfocus/core';
 import { useLocalStore } from '../data/LocalStoreContext';
 import { useAppSettings, useGoals } from '../data/queries';
@@ -49,6 +51,7 @@ export function BraindumpScreen({ initialText, onClose }: BraindumpScreenProps) 
   const [speechError, setSpeechError] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const screenshotInputRef = useRef<HTMLInputElement>(null);
+  const savedEntryRef = useRef<JournalEntry | null>(null);
 
   useEffect(() => {
     if (initialText) setText(initialText);
@@ -107,26 +110,31 @@ export function BraindumpScreen({ initialText, onClose }: BraindumpScreenProps) 
 
   const addTasks = async () => {
     const ready = drafts.filter((draft) => draft.title.trim().length > 0);
-    if (ready.length === 0 || saving) return;
+    if ((ready.length === 0 && attachments.length === 0) || saving) return;
     setSaving(true);
     try {
-      const created = await applyBraindump(store, ready);
       if (attachments.length > 0) {
-        const entry = createJournalEntry({
-          body: combinedText.trim() || 'Brain dump',
-          date: todayKey,
-          kind: 'note',
-          title: 'Brain dump',
-          attachments,
-          now: new Date(),
-        });
+        const body = combinedText.trim() || 'Brain dump';
+        const entry = savedEntryRef.current
+          ? updateJournalEntry(savedEntryRef.current, { body, date: todayKey, kind: 'note', title: 'Brain dump', attachments })
+          : createJournalEntry({ body, date: todayKey, kind: 'note', title: 'Brain dump', attachments, now: new Date() });
         await store.journalEntries.save(entry);
+        savedEntryRef.current = entry;
       }
+      const created = ready.length > 0 ? await applyBraindump(store, ready) : [];
       await queryClient.invalidateQueries();
-      toast(`Added ${created.length} ${created.length === 1 ? 'task' : 'tasks'} from your brain dump`);
+      if (created.length > 0) {
+        toast(
+          attachments.length > 0
+            ? `Added ${created.length} ${created.length === 1 ? 'task' : 'tasks'} and saved the photo to Journal`
+            : `Added ${created.length} ${created.length === 1 ? 'task' : 'tasks'} from your brain dump`,
+        );
+      } else {
+        toast('Saved to Journal');
+      }
       onClose();
     } catch {
-      toast("Couldn't add those tasks.");
+      toast(attachments.length > 0 ? "Couldn't save that brain dump." : "Couldn't add those tasks.");
     } finally {
       setSaving(false);
     }
@@ -356,11 +364,11 @@ export function BraindumpScreen({ initialText, onClose }: BraindumpScreenProps) 
         </button>
         <button
           type="button"
-          disabled={saving || readyCount === 0}
+          disabled={saving || (readyCount === 0 && attachments.length === 0)}
           onClick={() => void addTasks()}
           className="h-11 flex-1 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-40"
         >
-          Add {readyCount} {readyCount === 1 ? 'task' : 'tasks'}
+          {readyCount > 0 ? `Add ${readyCount} ${readyCount === 1 ? 'task' : 'tasks'}` : attachments.length > 0 ? 'Save to Journal' : 'Add 0 tasks'}
         </button>
       </div>
     </section>

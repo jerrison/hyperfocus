@@ -300,6 +300,96 @@ describe('Mobile companion shell', () => {
     expect(after.some((task) => /brand guidelines/i.test(task.title))).toBe(true);
   });
 
+  it('saves a photo-only brain dump to Journal and retries without duplicating tasks or entries', async () => {
+    installFakeNative();
+    const base = new MemoryStorageAdapter();
+    let failJournal = false;
+    const storage = {
+      get: (collection: Parameters<MemoryStorageAdapter['get']>[0], id: string) => base.get(collection, id),
+      put: async (collection: Parameters<MemoryStorageAdapter['put']>[0], id: string, value: unknown) => {
+        if (collection === 'journalEntries' && failJournal) {
+          failJournal = false;
+          throw new Error('QuotaExceededError');
+        }
+        return base.put(collection, id, value);
+      },
+      delete: (collection: Parameters<MemoryStorageAdapter['delete']>[0], id: string) => base.delete(collection, id),
+      list: (collection: Parameters<MemoryStorageAdapter['list']>[0]) => base.list(collection),
+      clear: (collection: Parameters<MemoryStorageAdapter['clear']>[0]) => base.clear(collection),
+    } as unknown as MemoryStorageAdapter;
+    renderMobile({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const baselineEntries = (await listCollection(storage, 'journalEntries')).length;
+    const baselineTasks = (await listCollection(storage, 'tasks')).length;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
+    const overlay = await screen.findByTestId('overlay-braindump');
+    fireEvent.change(within(overlay).getByLabelText('Brain dump photo'), {
+      target: { files: [new File(['photo-bytes'], 'whiteboard.png', { type: 'image/png' })] },
+    });
+    await within(overlay).findByAltText('whiteboard.png');
+    const saveButton = within(overlay).getByRole('button', { name: 'Save to Journal' });
+    expect(saveButton).toBeEnabled();
+    failJournal = true;
+    fireEvent.click(saveButton);
+    await waitFor(() => expect(failJournal).toBe(false));
+    expect(await listCollection(storage, 'journalEntries')).toHaveLength(baselineEntries);
+    expect(await listCollection(storage, 'tasks')).toHaveLength(baselineTasks);
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Save to Journal' }));
+    await waitFor(async () => expect(await listCollection(storage, 'journalEntries')).toHaveLength(baselineEntries + 1));
+    await waitFor(() => expect(screen.queryByTestId('overlay-braindump')).not.toBeInTheDocument());
+    const entries = await listCollection<JournalEntry>(storage, 'journalEntries');
+    expect(entries.some((entry) => entry.attachments[0]?.name === 'whiteboard.png')).toBe(true);
+    expect(await listCollection(storage, 'tasks')).toHaveLength(baselineTasks);
+  });
+
+  it('retries a brain dump with text and a photo without duplicating the journal entry or tasks', async () => {
+    installFakeNative();
+    const base = new MemoryStorageAdapter();
+    let failTasks = false;
+    const storage = {
+      get: (collection: Parameters<MemoryStorageAdapter['get']>[0], id: string) => base.get(collection, id),
+      put: async (collection: Parameters<MemoryStorageAdapter['put']>[0], id: string, value: unknown) => {
+        if (collection === 'tasks' && failTasks) {
+          failTasks = false;
+          throw new Error('QuotaExceededError');
+        }
+        return base.put(collection, id, value);
+      },
+      delete: (collection: Parameters<MemoryStorageAdapter['delete']>[0], id: string) => base.delete(collection, id),
+      list: (collection: Parameters<MemoryStorageAdapter['list']>[0]) => base.list(collection),
+      clear: (collection: Parameters<MemoryStorageAdapter['clear']>[0]) => base.clear(collection),
+    } as unknown as MemoryStorageAdapter;
+    renderMobile({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const baselineEntries = (await listCollection(storage, 'journalEntries')).length;
+    const baselineTasks = (await listCollection(storage, 'tasks')).length;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
+    const overlay = await screen.findByTestId('overlay-braindump');
+    fireEvent.change(within(overlay).getByLabelText('Brain dump text'), { target: { value: 'Call the bank on Friday' } });
+    fireEvent.change(within(overlay).getByLabelText('Brain dump photo'), {
+      target: { files: [new File(['photo-bytes'], 'note.png', { type: 'image/png' })] },
+    });
+    await within(overlay).findByAltText('note.png');
+    await within(overlay).findByRole('list', { name: 'Brain dump drafts' });
+    failTasks = true;
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Add 1 task' }));
+    await waitFor(() => expect(failTasks).toBe(false));
+    expect(await listCollection(storage, 'journalEntries')).toHaveLength(baselineEntries + 1);
+    expect(await listCollection(storage, 'tasks')).toHaveLength(baselineTasks);
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Add 1 task' }));
+    await waitFor(() => expect(screen.queryByTestId('overlay-braindump')).not.toBeInTheDocument());
+    expect(await listCollection(storage, 'journalEntries')).toHaveLength(baselineEntries + 1);
+    expect(await listCollection(storage, 'tasks')).toHaveLength(baselineTasks + 1);
+  });
+
   it('opens brain dump with shared text from a share intent', async () => {
     installFakeNative({ launchIntent: { action: 'share', text: 'Buy milk\nCall the dentist' } });
     renderMobile();
@@ -404,7 +494,7 @@ describe('Mobile companion shell', () => {
   });
 
   it('updates profile, theme, reminder lead time and widgets in settings', async () => {
-    installFakeNative();
+    const native = installFakeNative();
     const { storage } = renderMobile();
     await screen.findByRole('region', { name: 'Calendar' });
 
@@ -432,6 +522,10 @@ describe('Mobile companion shell', () => {
     await waitFor(async () => {
       const settings = (await storage.get('mobileSettings', 'mobile')) as MobileSettings;
       expect(settings.widgets.enabled).toBe(false);
+    });
+    await waitFor(() => {
+      const call = [...native.calls].reverse().find((item) => item.name === 'updateWidgets');
+      expect((call?.arg as { snapshot?: { enabled?: boolean } } | undefined)?.snapshot?.enabled).toBe(false);
     });
 
     fireEvent.click(within(overlay).getByRole('button', { name: 'Close settings' }));

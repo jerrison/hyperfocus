@@ -143,7 +143,7 @@ export function useMobileSync(input: MobileSyncInput): void {
   });
 
   useEffect(() => {
-    if (!ready || !mobileSettings.widgets.enabled) return;
+    if (!ready) return;
     const timer = window.setTimeout(() => {
       const snapshotData = buildWidgetSnapshot({
         todayKey: toDateKey(new Date()),
@@ -153,6 +153,7 @@ export function useMobileSync(input: MobileSyncInput): void {
         goals: [...goals],
         focusSessions: [...focusSessions],
         clock24,
+        enabled: mobileSettings.widgets.enabled,
       });
       void native.updateWidgets(snapshotData).catch(() => undefined);
     }, 250);
