@@ -28,4 +28,6 @@
     <string name="widget_habit_description">Today’s habits with streaks. Tap a habit to check in.</string>
     <string name="widget_habit_grid_label">Habit grid</string>
     <string name="widget_habit_grid_description">The last 7 days of habit check-ins.</string>
+    <string name="widget_disabled_title">Widgets are off</string>
+    <string name="widget_disabled_body">Turn on in Settings</string>
 </resources>

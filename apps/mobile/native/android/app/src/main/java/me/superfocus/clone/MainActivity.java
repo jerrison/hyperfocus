@@ -61,7 +61,18 @@ public class MainActivity extends BridgeActivity {
     private static boolean isExternalFocusControl(Uri data) {
         String host = data.getHost();
         String path = data.getPath();
-        String combined = ((host != null ? host : "") + (path != null ? path : "")).replaceFirst("^/+", "");
-        return combined.equals("focus/pause") || combined.equals("focus/end") || combined.startsWith("focus/pause/") || combined.startsWith("focus/end/");
+        String combined = (host != null ? host : "") + "/" + (path != null ? path : "");
+        String[] rawSegments = combined.split("/");
+        String first = null;
+        String second = null;
+        for (String segment : rawSegments) {
+            if (segment == null || segment.isEmpty()) continue;
+            if (first == null) first = segment;
+            else {
+                second = segment;
+                break;
+            }
+        }
+        return "focus".equals(first) && ("pause".equals(second) || "end".equals(second));
     }
 }

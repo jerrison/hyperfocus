@@ -54,6 +54,17 @@ public final class WidgetUpdater {
     private static void updateSchedule(Context context, AppWidgetManager manager, JSONObject snapshot) {
         int[] ids = ids(context, manager, ScheduleWidgetProvider.class);
         if (ids.length == 0) return;
+        if (!snapshot.optBoolean("enabled", true)) {
+            for (int id : ids) {
+                RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_schedule);
+                views.setTextViewText(R.id.widget_schedule_next_title, context.getString(R.string.widget_disabled_title));
+                views.setTextViewText(R.id.widget_schedule_next_time, context.getString(R.string.widget_disabled_body));
+                views.setTextViewText(R.id.widget_schedule_list, "");
+                views.setOnClickPendingIntent(R.id.widget_schedule_root, openUri(context, "superfocus://settings", 4100 + id));
+                manager.updateAppWidget(id, views);
+            }
+            return;
+        }
         JSONObject schedule = snapshot.optJSONObject("schedule");
         JSONObject next = schedule != null ? schedule.optJSONObject("next") : null;
         JSONArray items = schedule != null ? schedule.optJSONArray("items") : null;
@@ -84,6 +95,17 @@ public final class WidgetUpdater {
     private static void updateProgress(Context context, AppWidgetManager manager, JSONObject snapshot) {
         int[] ids = ids(context, manager, ProgressWidgetProvider.class);
         if (ids.length == 0) return;
+        if (!snapshot.optBoolean("enabled", true)) {
+            for (int id : ids) {
+                RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_progress);
+                views.setTextViewText(R.id.widget_progress_score, "—");
+                views.setTextViewText(R.id.widget_progress_detail, context.getString(R.string.widget_disabled_title));
+                views.setTextViewText(R.id.widget_progress_habits, context.getString(R.string.widget_disabled_body));
+                views.setOnClickPendingIntent(R.id.widget_progress_root, openUri(context, "superfocus://settings", 4200 + id));
+                manager.updateAppWidget(id, views);
+            }
+            return;
+        }
         JSONObject progress = snapshot.optJSONObject("progress");
         int score = progress != null ? progress.optInt("focusScore", 0) : 0;
         int focusedMinutes = progress != null ? progress.optInt("focusedMinutes", 0) : 0;
@@ -106,6 +128,18 @@ public final class WidgetUpdater {
     private static void updateHabit(Context context, AppWidgetManager manager, JSONObject snapshot) {
         int[] ids = ids(context, manager, HabitWidgetProvider.class);
         if (ids.length == 0) return;
+        if (!snapshot.optBoolean("enabled", true)) {
+            int[] rowIds = new int[] { R.id.widget_habit_row_1, R.id.widget_habit_row_2, R.id.widget_habit_row_3 };
+            for (int id : ids) {
+                RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_habit);
+                views.setOnClickPendingIntent(R.id.widget_habit_root, openUri(context, "superfocus://settings", 4300 + id));
+                for (int rowId : rowIds) views.setViewVisibility(rowId, View.GONE);
+                views.setViewVisibility(R.id.widget_habit_empty, View.VISIBLE);
+                views.setTextViewText(R.id.widget_habit_empty, context.getString(R.string.widget_disabled_title));
+                manager.updateAppWidget(id, views);
+            }
+            return;
+        }
         JSONArray habits = snapshot.optJSONArray("habits");
         int[] rowIds = new int[] { R.id.widget_habit_row_1, R.id.widget_habit_row_2, R.id.widget_habit_row_3 };
         for (int id : ids) {
@@ -138,6 +172,15 @@ public final class WidgetUpdater {
     private static void updateHabitGrid(Context context, AppWidgetManager manager, JSONObject snapshot) {
         int[] ids = ids(context, manager, HabitGridWidgetProvider.class);
         if (ids.length == 0) return;
+        if (!snapshot.optBoolean("enabled", true)) {
+            for (int id : ids) {
+                RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_habit_grid);
+                views.setTextViewText(R.id.widget_habit_grid_text, context.getString(R.string.widget_disabled_title));
+                views.setOnClickPendingIntent(R.id.widget_habit_grid_root, openUri(context, "superfocus://settings", 4400 + id));
+                manager.updateAppWidget(id, views);
+            }
+            return;
+        }
         JSONObject grid = snapshot.optJSONObject("habitGrid");
         JSONArray habits = grid != null ? grid.optJSONArray("habits") : null;
         StringBuilder text = new StringBuilder();
