@@ -2,7 +2,12 @@ import type { z } from 'zod';
 import { createCollection } from './collection';
 import {
   appSettingsSchema,
+  attentionBudgetDaySchema,
+  attentionBudgetSettingsSchema,
   blockSchema,
+  blockingPresetSchema,
+  blockingSettingsSchema,
+  blockingUnlockSchema,
   calendarSettingsSchema,
   coachMemoryEntrySchema,
   coachMessageSchema,
@@ -25,6 +30,8 @@ import {
   syncSessionSchema,
   taskSchema,
   toolkitSettingsSchema,
+  topThingDaySchema,
+  topThingSettingsSchema,
 } from './domain';
 import type { CollectionName, StorageAdapter } from './storage';
 
@@ -53,6 +60,13 @@ export const collectionSchemas = {
   loopRuns: loopRunSchema,
   toolkitSettings: toolkitSettingsSchema,
   appSettings: appSettingsSchema,
+  blockingPresets: blockingPresetSchema,
+  blockingSettings: blockingSettingsSchema,
+  blockingUnlocks: blockingUnlockSchema,
+  attentionBudgetSettings: attentionBudgetSettingsSchema,
+  attentionBudgetDays: attentionBudgetDaySchema,
+  topThingSettings: topThingSettingsSchema,
+  topThingDays: topThingDaySchema,
 } satisfies Record<CollectionName, z.ZodType<{ id: string }>>;
 
 export function createLocalStore(adapter: StorageAdapter) {
@@ -81,6 +95,21 @@ export function createLocalStore(adapter: StorageAdapter) {
     loopRuns: createCollection({ adapter, name: 'loopRuns', schema: collectionSchemas.loopRuns }),
     toolkitSettings: createCollection({ adapter, name: 'toolkitSettings', schema: collectionSchemas.toolkitSettings }),
     appSettings: createCollection({ adapter, name: 'appSettings', schema: collectionSchemas.appSettings }),
+    blockingPresets: createCollection({ adapter, name: 'blockingPresets', schema: collectionSchemas.blockingPresets }),
+    blockingSettings: createCollection({ adapter, name: 'blockingSettings', schema: collectionSchemas.blockingSettings }),
+    blockingUnlocks: createCollection({ adapter, name: 'blockingUnlocks', schema: collectionSchemas.blockingUnlocks }),
+    attentionBudgetSettings: createCollection({
+      adapter,
+      name: 'attentionBudgetSettings',
+      schema: collectionSchemas.attentionBudgetSettings,
+    }),
+    attentionBudgetDays: createCollection({
+      adapter,
+      name: 'attentionBudgetDays',
+      schema: collectionSchemas.attentionBudgetDays,
+    }),
+    topThingSettings: createCollection({ adapter, name: 'topThingSettings', schema: collectionSchemas.topThingSettings }),
+    topThingDays: createCollection({ adapter, name: 'topThingDays', schema: collectionSchemas.topThingDays }),
   };
 }
 

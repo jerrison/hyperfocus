@@ -215,6 +215,13 @@ const USER_DATA_COLLECTIONS = [
   'loops',
   'loopRuns',
   'toolkitSettings',
+  'blockingPresets',
+  'blockingSettings',
+  'blockingUnlocks',
+  'attentionBudgetSettings',
+  'attentionBudgetDays',
+  'topThingSettings',
+  'topThingDays',
 ] as const;
 
 export async function clearUserData(store: LocalStore): Promise<void> {

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import {
+  attentionBudgetLimitIdSchema,
   blockIdSchema,
+  blockingPresetIdSchema,
+  blockingUnlockIdSchema,
   coachMemoryIdSchema,
   coachMessageIdSchema,
   coachThreadIdSchema,
@@ -611,3 +614,151 @@ export const appSettingsSchema = z.object({
 export type AppSettings = z.infer<typeof appSettingsSchema>;
 
 export const defaultAppSettings: AppSettings = appSettingsSchema.parse({ id: 'app' });
+
+export const blockingPresetModeSchema = z.enum(['block', 'allow']);
+export type BlockingPresetMode = z.infer<typeof blockingPresetModeSchema>;
+
+export const desktopAppRefSchema = z.object({
+  bundleId: z.string().min(1),
+  name: z.string().min(1),
+  icon: z.string().nullable().default(null),
+});
+export type DesktopAppRef = z.infer<typeof desktopAppRefSchema>;
+
+export const blockingLocksDuringSchema = z.object({
+  focus: z.boolean().default(false),
+  sleep: z.boolean().default(false),
+  protectedTime: z.boolean().default(false),
+  topThing: z.boolean().default(false),
+});
+export type BlockingLocksDuring = z.infer<typeof blockingLocksDuringSchema>;
+
+export const defaultBlockingLocksDuring: BlockingLocksDuring = blockingLocksDuringSchema.parse({});
+
+export const blockingPresetSchema = z.object({
+  id: blockingPresetIdSchema,
+  name: z.string().min(1),
+  mode: blockingPresetModeSchema.default('block'),
+  websites: z.array(z.string().min(1)).default([]),
+  desktopApps: z.array(desktopAppRefSchema).default([]),
+  locksDuring: blockingLocksDuringSchema.default(defaultBlockingLocksDuring),
+  order: z.number().int().nonnegative().default(0),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type BlockingPreset = z.infer<typeof blockingPresetSchema>;
+
+export const holdSecondsSchema = z.union([z.literal(10), z.literal(20), z.literal(30), z.literal(60)]);
+export type HoldSeconds = z.infer<typeof holdSecondsSchema>;
+
+export const websiteBlockingStateSchema = z.object({
+  hostsApplied: z.boolean().default(false),
+  lastAppliedAt: timestampSchema.nullable().default(null),
+  extensionGeneratedAt: timestampSchema.nullable().default(null),
+});
+export type WebsiteBlockingState = z.infer<typeof websiteBlockingStateSchema>;
+
+export const blockingSettingsSchema = z.object({
+  id: z.literal('blocking'),
+  holdSeconds: holdSecondsSchema.default(10),
+  websiteBlocking: websiteBlockingStateSchema.default({
+    hostsApplied: false,
+    lastAppliedAt: null,
+    extensionGeneratedAt: null,
+  }),
+});
+export type BlockingSettings = z.infer<typeof blockingSettingsSchema>;
+
+export const defaultBlockingSettings: BlockingSettings = blockingSettingsSchema.parse({ id: 'blocking' });
+
+export const blockingUnlockKindSchema = z.enum(['timed', 'reason', 'local']);
+export type BlockingUnlockKind = z.infer<typeof blockingUnlockKindSchema>;
+
+export const blockingUnlockSchema = z.object({
+  id: blockingUnlockIdSchema,
+  windowId: z.string().min(1),
+  kind: blockingUnlockKindSchema,
+  until: timestampSchema.nullable().default(null),
+  reason: z.string().nullable().default(null),
+  createdAt: timestampSchema,
+});
+export type BlockingUnlock = z.infer<typeof blockingUnlockSchema>;
+
+export const attentionBudgetItemSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('desktop_app'),
+    bundleId: z.string().min(1),
+    name: z.string().min(1),
+    icon: z.string().nullable().default(null),
+  }),
+  z.object({
+    kind: z.literal('website'),
+    urlPattern: z.string().min(1),
+  }),
+]);
+export type AttentionBudgetItem = z.infer<typeof attentionBudgetItemSchema>;
+
+export const attentionBudgetLimitSchema = z.object({
+  id: attentionBudgetLimitIdSchema,
+  name: z.string().default(''),
+  limitMinutes: z.number().int().min(1).max(1440),
+  weekdays: z.array(z.number().int().min(0).max(6)).default([0, 1, 2, 3, 4, 5, 6]),
+  enabled: z.boolean().default(true),
+  items: z.array(attentionBudgetItemSchema).default([]),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type AttentionBudgetLimit = z.infer<typeof attentionBudgetLimitSchema>;
+
+export const attentionBudgetSettingsSchema = z.object({
+  id: z.literal('budget'),
+  limits: z.array(attentionBudgetLimitSchema).default([]),
+});
+export type AttentionBudgetSettings = z.infer<typeof attentionBudgetSettingsSchema>;
+
+export const defaultAttentionBudgetSettings: AttentionBudgetSettings = attentionBudgetSettingsSchema.parse({ id: 'budget' });
+
+export const attentionBudgetUnlockSchema = z.object({
+  reason: z.string().nullable().default(null),
+  at: timestampSchema,
+});
+export type AttentionBudgetUnlock = z.infer<typeof attentionBudgetUnlockSchema>;
+
+export const attentionBudgetDaySchema = z.object({
+  id: dateKeySchema,
+  localDate: dateKeySchema,
+  usedMs: z.record(z.string(), z.number().nonnegative()).default({}),
+  warned: z.array(z.string()).default([]),
+  reached: z.array(z.string()).default([]),
+  extendedSeconds: z.record(z.string(), z.number().nonnegative()).default({}),
+  unlockedToday: z.record(z.string(), attentionBudgetUnlockSchema).default({}),
+});
+export type AttentionBudgetDay = z.infer<typeof attentionBudgetDaySchema>;
+
+export const topThingDayStateSchema = z.enum(['planned', 'done']);
+export type TopThingDayState = z.infer<typeof topThingDayStateSchema>;
+
+export const topThingDaySchema = z.object({
+  id: dateKeySchema,
+  date: dateKeySchema,
+  state: topThingDayStateSchema.default('planned'),
+  taskId: taskIdSchema,
+  presetId: blockingPresetIdSchema.nullable().default(null),
+  lockOff: z.boolean().default(false),
+  doneNote: z.string().nullable().default(null),
+  doneAt: timestampSchema.nullable().default(null),
+  keepTaskOpen: z.boolean().default(false),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type TopThingDay = z.infer<typeof topThingDaySchema>;
+
+export const topThingSettingsSchema = z.object({
+  id: z.literal('topThing'),
+  doneNote: z.boolean().default(true),
+  keepClosed: z.boolean().default(true),
+  presetId: blockingPresetIdSchema.nullable().default(null),
+});
+export type TopThingSettings = z.infer<typeof topThingSettingsSchema>;
+
+export const defaultTopThingSettings: TopThingSettings = topThingSettingsSchema.parse({ id: 'topThing' });
