@@ -1,0 +1,252 @@
+import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const desktopDir = process.cwd();
+const require = createRequire(join(desktopDir, 'package.json'));
+const electronPath = require('electron') as string;
+
+export const VIEWPORT = { width: 1280, height: 1000 };
+
+export interface AppSession {
+  app: ElectronApplication;
+  page: Page;
+  userDataDir: string;
+  storePath: string;
+  close: () => Promise<void>;
+  cleanup: () => Promise<void>;
+}
+
+export async function launchApp(options: { userDataDir?: string } = {}): Promise<AppSession> {
+  const userDataDir = options.userDataDir ?? (await mkdtemp(join(tmpdir(), 'superfocus-e2e-')));
+  const app = await electron.launch({
+    args: ['.'],
+    cwd: desktopDir,
+    executablePath: electronPath,
+    env: { ...process.env, SUPERFOCUS_USER_DATA_DIR: userDataDir },
+  });
+  const page = await app.firstWindow();
+  await page.waitForSelector('[aria-label="Calendar"]');
+  await page.waitForFunction(() => !document.body.innerText.includes('Loading…'));
+  // Let the OS settle any initial window tiling before pinning a deterministic size.
+  await page.waitForTimeout(1500);
+  await app.evaluate(({ BrowserWindow }, size) => {
+    const win =
+      BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Superfocus') ??
+      BrowserWindow.getAllWindows()[0];
+    win?.setBounds({ x: 20, y: 20, width: size.width, height: size.height });
+  }, VIEWPORT);
+  await page.waitForFunction(
+    (size) => window.innerWidth === size.width && window.innerHeight === size.height,
+    VIEWPORT,
+  );
+  const storePath = join(userDataDir, 'store.json');
+  return {
+    app,
+    page,
+    userDataDir,
+    storePath,
+    close: async () => {
+      await app.close();
+    },
+    cleanup: async () => {
+      await rm(userDataDir, { recursive: true, force: true });
+    },
+  };
+}
+
+export interface StoreShape {
+  version?: number;
+  collections: Record<string, Record<string, Record<string, unknown>>>;
+}
+
+export async function readStore(session: AppSession): Promise<StoreShape> {
+  const raw = await readFile(session.storePath, 'utf8');
+  return JSON.parse(raw) as StoreShape;
+}
+
+export async function waitForStore(
+  session: AppSession,
+  predicate: (store: StoreShape) => boolean,
+  timeout = 8000,
+): Promise<StoreShape> {
+  const start = Date.now();
+  let last: StoreShape | null = null;
+  while (Date.now() - start < timeout) {
+    try {
+      last = await readStore(session);
+      if (predicate(last)) return last;
+    } catch {
+      // The file may not exist yet or be mid-rename; retry.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const counts = last
+    ? Object.fromEntries(Object.entries(last.collections).map(([key, value]) => [key, Object.keys(value).length]))
+    : null;
+  throw new Error(`Store condition not met within ${timeout}ms. Last counts: ${JSON.stringify(counts)}`);
+}
+
+export async function waitForBlock(
+  session: AppSession,
+  title: string,
+  predicate: (block: Record<string, unknown>) => boolean,
+): Promise<Record<string, unknown>> {
+  const store = await waitForStore(session, (value) =>
+    Object.values(value.collections.blocks ?? {}).some((block) => block.title === title && predicate(block)),
+  );
+  const block = Object.values(store.collections.blocks ?? {}).find((item) => item.title === title && predicate(item));
+  if (!block) throw new Error(`Block ${title} not found`);
+  return block;
+}
+
+export function dateKeyOf(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function addDaysKey(key: string, days: number): string {
+  const [year, month, day] = key.split('-').map(Number);
+  const date = new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1, 12);
+  date.setDate(date.getDate() + days);
+  return dateKeyOf(date);
+}
+
+export function mondayOf(key: string): string {
+  const [year, month, day] = key.split('-').map(Number);
+  const date = new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1, 12);
+  const offset = (date.getDay() + 6) % 7;
+  date.setDate(date.getDate() - offset);
+  return dateKeyOf(date);
+}
+
+export async function todayKey(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+}
+
+export const norm = (text: string) =>
+  text
+    .split(/[|\n]/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' | ');
+
+export async function focusScore(page: Page): Promise<string> {
+  return norm(await page.getByTestId('focus-score-card').innerText());
+}
+
+export function viewButton(page: Page, view: 'Day' | 'Week' | 'Month') {
+  return page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: view, exact: true });
+}
+
+export async function setView(page: Page, view: 'Day' | 'Week' | 'Month'): Promise<void> {
+  await viewButton(page, view).click();
+  await expect(viewButton(page, view)).toHaveAttribute('aria-pressed', 'true');
+}
+
+export async function scrollGrid(page: Page, top: number): Promise<void> {
+  await page.evaluate((value) => {
+    const element = document.querySelector('.calendar-content');
+    if (element) element.scrollTop = value;
+  }, top);
+}
+
+export function column(page: Page, dateKey: string) {
+  return page.locator(`[data-date="${dateKey}"]`).first();
+}
+
+export async function createBlockAt(
+  page: Page,
+  dateKey: string,
+  hour: number,
+  options: { detail?: boolean } = {},
+): Promise<void> {
+  await scrollGrid(page, Math.max(0, hour * 72 - 300));
+  const box = await column(page, dateKey).boundingBox();
+  if (!box) throw new Error(`No column found for ${dateKey}`);
+  await page.mouse.dblclick(box.x + 40, box.y + hour * 72 + 2);
+  if (options.detail === false) {
+    await expect(page.locator('[data-block-id]').filter({ hasText: 'New block' }).first()).toBeVisible();
+  } else {
+    await expect(page.getByRole('region', { name: 'Block detail' })).toBeVisible();
+  }
+}
+
+export function blockCard(page: Page, title: string) {
+  return page.locator('[data-block-id]').filter({ hasText: title }).first();
+}
+
+export function blockCardInColumn(page: Page, dateKey: string, title: string) {
+  return page.locator(`[data-date="${dateKey}"] [data-block-id]`).filter({ hasText: title }).first();
+}
+
+export async function dragBlock(
+  page: Page,
+  title: string,
+  delta: { x?: number; y: number },
+  options: { scrollTo?: number; grabY?: number } = {},
+): Promise<void> {
+  if (options.scrollTo !== undefined) await scrollGrid(page, options.scrollTo);
+  const card = blockCard(page, title);
+  const box = await card.boundingBox();
+  if (!box) throw new Error(`No block card found for ${title}`);
+  const x = box.x + Math.min(30, box.width / 2);
+  const y = box.y + (options.grabY ?? Math.min(20, box.height / 2));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + (delta.x ?? 0), y + delta.y, { steps: 10 });
+  await page.mouse.up();
+}
+
+export async function resizeBlock(
+  page: Page,
+  title: string,
+  edge: 'start' | 'end',
+  deltaY: number,
+  options: { scrollTo?: number } = {},
+): Promise<void> {
+  if (options.scrollTo !== undefined) await scrollGrid(page, options.scrollTo);
+  const card = blockCard(page, title);
+  const box = await card.boundingBox();
+  if (!box) throw new Error(`No block card found for ${title}`);
+  const x = box.x + Math.min(30, box.width / 2);
+  const y = edge === 'start' ? box.y + 2 : box.y + box.height - 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + deltaY, { steps: 10 });
+  await page.mouse.up();
+}
+
+export async function expectToast(page: Page, text: string | RegExp): Promise<void> {
+  await expect(page.locator('[data-sonner-toaster]')).toContainText(text);
+}
+
+export function blockDetail(page: Page) {
+  return page.getByRole('region', { name: 'Block detail' });
+}
+
+export function navRail(page: Page) {
+  return page.getByRole('navigation', { name: 'Main' });
+}
+
+export function calendarHeading(page: Page) {
+  return page.getByRole('heading', { level: 2 });
+}
+
+export async function selectBlockInDayView(page: Page, title: string): Promise<void> {
+  await blockCard(page, title).click();
+  await expect(blockDetail(page)).toBeVisible();
+}
+
+export function localTime(dateKey: string, hours: number, minutes = 0): Date {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1, hours, minutes, 0, 0);
+}
+
+export function minutesOf(date: Date): number {
+  return date.getHours() * 60 + date.getMinutes();
+}

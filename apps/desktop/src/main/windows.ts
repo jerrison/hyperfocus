@@ -117,6 +117,7 @@ export function createAppWindow(kind: DesktopWindowKind): BrowserWindow {
   }
 
   const spec = WINDOW_SPECS[kind];
+  const isMacMain = process.platform === 'darwin' && kind === 'main';
   const window = new BrowserWindow({
     width: spec.width,
     height: spec.height,
@@ -130,7 +131,8 @@ export function createAppWindow(kind: DesktopWindowKind): BrowserWindow {
     skipTaskbar: spec.skipTaskbar,
     show: spec.show,
     title: APP_TITLE,
-    backgroundColor: '#f7f5f2',
+    backgroundColor: '#f5f5f5',
+    ...(isMacMain ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 19, y: 15 } } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

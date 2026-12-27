@@ -9,6 +9,7 @@
     "build": "electron-vite build",
     "preview": "install-electron && electron-vite preview",
     "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "package:dir": "electron-vite build && electron-builder --dir",
     "package:mac": "electron-vite build && electron-builder --mac",
     "package:win": "electron-vite build && electron-builder --win",
@@ -16,6 +17,8 @@
     "install:electron": "install-electron"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@superfocus/core": "workspace:*",
     "@superfocus/ui": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",

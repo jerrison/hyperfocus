@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r --if-present typecheck",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:e2e": "pnpm build && pnpm --filter @superfocus/desktop test:e2e",
     "test:watch": "vitest",
     "clean": "pnpm -r --if-present clean"
   },
