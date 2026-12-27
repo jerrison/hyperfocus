@@ -122,7 +122,7 @@ export function createCustomLoop(input: CreateCustomLoopInput, now: Date = new D
     templateId: null,
     schedule: input.schedule ?? 'daily',
     time: input.time ?? '09:00',
-    weekdays: input.weekdays ?? [1, 2, 3, 4, 5],
+    weekdays: input.schedule === 'once' ? [] : (input.weekdays ?? [1, 2, 3, 4, 5]),
     enabled: input.enabled ?? true,
     instructions: input.instructions?.trim() ?? '',
     lastRunAt: null,
@@ -137,7 +137,11 @@ export async function listLoops(store: LocalStore): Promise<Loop[]> {
 }
 
 export async function saveLoop(store: LocalStore, loop: Loop, now: Date = new Date()): Promise<Loop> {
-  const next = loopSchema.parse({ ...loop, updatedAt: now.toISOString() });
+  const next = loopSchema.parse({
+    ...loop,
+    weekdays: loop.schedule === 'once' ? [] : loop.weekdays,
+    updatedAt: now.toISOString(),
+  });
   await store.loops.save(next);
   return next;
 }
@@ -146,6 +150,15 @@ export async function deleteLoop(store: LocalStore, id: LoopId): Promise<void> {
   const runs = await store.loopRuns.list();
   for (const run of runs) {
     if (run.loopId === id) await store.loopRuns.delete(run.id);
+  }
+  const threads = await store.coachThreads.list();
+  const messages = await store.coachMessages.list();
+  for (const thread of threads) {
+    if (thread.loopId !== id) continue;
+    for (const message of messages) {
+      if (message.threadId === thread.id) await store.coachMessages.delete(message.id);
+    }
+    await store.coachThreads.delete(thread.id);
   }
   await store.loops.delete(id);
 }
@@ -163,11 +176,16 @@ export function parseLoopTime(time: string): number {
 }
 
 export function isLoopDue(loop: Loop, now: Date = new Date()): boolean {
-  if (!loop.enabled || loop.schedule === 'once') return false;
+  if (!loop.enabled) return false;
   const todayKey = toDateKey(now);
   const weekday = now.getDay();
-  if (!loop.weekdays.includes(weekday)) return false;
   const minutes = now.getHours() * 60 + now.getMinutes();
+  if (loop.schedule === 'once') {
+    if (loop.lastRunAt) return false;
+    if (loop.weekdays.length > 0 && !loop.weekdays.includes(weekday)) return false;
+    return minutes >= parseLoopTime(loop.time);
+  }
+  if (!loop.weekdays.includes(weekday)) return false;
   if (minutes < parseLoopTime(loop.time)) return false;
   if (!loop.lastRunAt) return true;
   return dateKeyOfTimestamp(loop.lastRunAt) < todayKey;
@@ -191,8 +209,7 @@ export interface LoopSummary {
 export function buildLoopSummary(loop: Loop, ctx: CoachContext): LoopSummary {
   const plan = computeDailyPlan(ctx);
   const templateId = loop.templateId ?? '';
-  const instructions = loop.instructions.toLowerCase();
-  if (templateId === 'morning-brief' || instructions.includes('summarize today')) {
+  if (templateId === 'morning-brief') {
     if (plan.todayBlocks.length === 0 && plan.plannedTasks.length === 0) {
       return { status: 'skipped_empty', summary: 'Nothing is scheduled today yet. Add a block or a task and I will brief you next time.' };
     }
@@ -206,7 +223,7 @@ export function buildLoopSummary(loop: Loop, ctx: CoachContext): LoopSummary {
     if (plan.nextUp) lines.push(`Protect your first block: “${plan.nextUp.title}”.`);
     return { status: 'ok', summary: lines.join('\n') };
   }
-  if (templateId === 'never-miss-a-task' || instructions.includes('open tasks')) {
+  if (templateId === 'never-miss-a-task') {
     const open = plan.openTasks;
     if (open.length === 0) {
       return { status: 'skipped_empty', summary: 'No open tasks — you are all caught up.' };
@@ -216,7 +233,7 @@ export function buildLoopSummary(loop: Loop, ctx: CoachContext): LoopSummary {
     if (open.length > 6) lines.push(`…and ${open.length - 6} more.`);
     return { status: 'ok', summary: lines.join('\n') };
   }
-  if (templateId === 'focus-trend' || instructions.includes('focused time')) {
+  if (templateId === 'focus-trend') {
     const thisWeek = focusMinutesBetween(ctx, addDays(ctx.todayKey, -6), ctx.todayKey);
     const lastWeek = focusMinutesBetween(ctx, addDays(ctx.todayKey, -13), addDays(ctx.todayKey, -7));
     if (thisWeek === 0 && lastWeek === 0) {
@@ -226,11 +243,11 @@ export function buildLoopSummary(loop: Loop, ctx: CoachContext): LoopSummary {
     const trend = delta === 0 ? 'the same as last week' : delta > 0 ? `up ${delta} min from last week` : `down ${Math.abs(delta)} min from last week`;
     return { status: 'ok', summary: `Focus trend: ${thisWeek} focused minutes in the last 7 days — ${trend} (last week: ${lastWeek} min).` };
   }
-  if (templateId === 'weekly-review' || instructions.includes('recap')) {
+  if (templateId === 'weekly-review') {
     const weekly = computeWeeklySummary(ctx);
     return { status: 'ok', summary: weekly.text };
   }
-  if (templateId === 'daily-wrap' || instructions.includes('tomorrow')) {
+  if (templateId === 'daily-wrap') {
     const completed = ctx.blocks.filter(
       (block) => block.isCompleted && !block.isAllDay && dateKeyOfTimestamp(block.startTime) === ctx.todayKey,
     ).length;
@@ -250,7 +267,7 @@ export function buildLoopSummary(loop: Loop, ctx: CoachContext): LoopSummary {
   }
   const custom = loop.instructions.trim();
   const base = `Today: ${blocks} open ${blocks === 1 ? 'block' : 'blocks'}, ${open} open ${open === 1 ? 'task' : 'tasks'}.`;
-  return { status: 'ok', summary: custom ? `${custom}\n${base}` : base };
+  return { status: 'ok', summary: custom ? `Custom loop: ${custom}\n${base}` : base };
 }
 
 export interface RunLoopResult {
@@ -313,7 +330,8 @@ export async function runLoopInStore(
       summary: error instanceof Error ? error.message : 'Loop failed',
     });
     await store.loopRuns.save(failed);
-    return { run: failed, loop, thread: null, message: null };
+    const updatedLoop = await saveLoop(store, { ...loop, lastRunAt: now.toISOString() }, now);
+    return { run: failed, loop: updatedLoop, thread: null, message: null };
   }
 }
 

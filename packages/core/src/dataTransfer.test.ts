@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dataExportSummary, exportAllData, importAllData, parseDataExport, serializeDataExport } from './dataTransfer';
 import { createJournalEntry } from './journal';
 import { seedSampleData } from './seed';
-import { completeOnboarding } from './settings';
+import { completeOnboarding, getAppSettings, saveCoachProviderSettings } from './settings';
 import { MemoryStorageAdapter } from './storage';
 import { createLocalStore } from './store';
 
@@ -63,5 +63,44 @@ describe('data export and import', () => {
     expect(await store.goals.list()).toHaveLength(1);
     await expect(importAllData(store, '{"collections":{}}')).resolves.toMatchObject({ total: 0 });
     expect(await store.goals.list()).toEqual([]);
+  });
+
+  it('redacts the coach provider API key on export and preserves the local key on import', async () => {
+    const source = createLocalStore(new MemoryStorageAdapter());
+    await saveCoachProviderSettings(source, {
+      mode: 'openai-compatible',
+      baseUrl: 'https://provider.example/v1',
+      model: 'demo-model',
+      apiKey: 'local-demo-token',
+    });
+    const data = await exportAllData(source, NOW);
+    const json = serializeDataExport(data);
+    expect(json).not.toContain('local-demo-token');
+    const exportedSettings = data.collections.appSettings[0] as { coach: { provider: { apiKey: string } } };
+    expect(exportedSettings.coach.provider.apiKey).toBe('');
+
+    const target = createLocalStore(new MemoryStorageAdapter());
+    await saveCoachProviderSettings(target, {
+      mode: 'openai-compatible',
+      baseUrl: 'https://provider.example/v1',
+      model: 'demo-model',
+      apiKey: 'existing-token',
+    });
+    await importAllData(target, json);
+    expect((await getAppSettings(target)).coach.provider.apiKey).toBe('existing-token');
+
+    const fresh = createLocalStore(new MemoryStorageAdapter());
+    await importAllData(fresh, json);
+    expect((await getAppSettings(fresh)).coach.provider.apiKey).toBe('');
+
+    const other = createLocalStore(new MemoryStorageAdapter());
+    await saveCoachProviderSettings(other, {
+      mode: 'openai-compatible',
+      baseUrl: 'https://other-provider.example/v1',
+      model: 'other-model',
+      apiKey: 'other-token',
+    });
+    await importAllData(other, json);
+    expect((await getAppSettings(other)).coach.provider.apiKey).toBe('');
   });
 });

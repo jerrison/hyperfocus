@@ -76,20 +76,57 @@ const STOPWORDS = new Set([
   'week',
 ]);
 
-function nextWeekday(todayKey: DateKey, weekday: number): DateKey {
+function nextWeekday(todayKey: DateKey, weekday: number, includeToday = false): DateKey {
   const [year, month, day] = todayKey.split('-').map(Number);
   const date = new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1, 12);
   const current = date.getDay();
   let delta = (weekday - current + 7) % 7;
-  if (delta === 0) delta = 7;
+  if (delta === 0 && !includeToday) delta = 7;
   return addDays(todayKey, delta);
+}
+
+function isValidDateKey(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
+function stripListMarker(value: string): string {
+  const trimmed = value.replace(/^\s+/, '');
+  if (/^[-*•]\s*$/.test(trimmed) || /^\d+[.)]\s*$/.test(trimmed)) return '';
+  return trimmed
+    .replace(/^[-*•]\s*/, '')
+    .replace(/^\d+[.)]\s+/, '')
+    .replace(/^\[\s*[xX ]?\s*\]\s*/, '')
+    .trim();
+}
+
+const ABBREVIATIONS = /\b(?:Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|No|Fig|approx|dept|Inc|Ltd|Co|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\./gi;
+
+function splitLines(text: string): string[] {
+  return text.split('\n').flatMap((line) => {
+    const protectedLine = line
+      .replace(ABBREVIATIONS, (match) => `${match.slice(0, -1)}\u0000`)
+      .replace(/^(\s*\d+[.)])\s+/, (match) => `${match.slice(0, -1)}\u0001`);
+    return protectedLine
+      .split(/(?<=[.!?])\s+(?=[A-Z])/)
+      .map((part) => part.replace(/\u0000/g, '.').replace(/\u0001/g, ' ').trim())
+      .filter((part) => part.length > 0);
+  });
 }
 
 function parseDeadline(text: string, todayKey: DateKey): { deadline: DateKey | null; rest: string } {
   const patterns: { regex: RegExp; resolve: (match: RegExpExecArray) => DateKey | null }[] = [
     {
       regex: /\b(?:by|due(?:\s+by)?|before)\s+(\d{4}-\d{2}-\d{2})\b/i,
-      resolve: (match) => match[1] as DateKey,
+      resolve: (match) => {
+        const value = match[1] ?? '';
+        return isValidDateKey(value) ? (value as DateKey) : null;
+      },
     },
     {
       regex: /\b(?:by|due(?:\s+by)?|before)\s+(\d{1,2})\/(\d{1,2})\b/i,
@@ -99,11 +136,12 @@ function parseDeadline(text: string, todayKey: DateKey): { deadline: DateKey | n
         const day = Number(match[2]);
         if (month < 1 || month > 12 || day < 1 || day > 31) return null;
         const candidate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` as DateKey;
+        if (!isValidDateKey(candidate)) return null;
         return candidate < todayKey ? (addDays(candidate, 365) as DateKey) : candidate;
       },
     },
     {
-      regex: /\b(?:by|due(?:\s+by)?|before)\s+(today|tonight|tomorrow|next week|next\s+(?:sun|mon|tues?|wed|thu(?:rs?)?|fri|sat)(?:day)?|(?:sun|mon|tues?|wed|thu(?:rs?)?|fri|sat)(?:day)?)\b/i,
+      regex: /\b(?:by|due(?:\s+by)?|before)\s+(today|tonight|tomorrow|next week|next\s+(?:sun(?:day)?|mon(?:day)?|tues?(?:day)?|wed(?:nesday)?|thu(?:rs?)?(?:day)?|fri(?:day)?|sat(?:urday)?)|(?:sun(?:day)?|mon(?:day)?|tues?(?:day)?|wed(?:nesday)?|thu(?:rs?)?(?:day)?|fri(?:day)?|sat(?:urday)?))\b/i,
       resolve: (match) => {
         const token = (match[1] ?? '').toLowerCase().replace(/\s+/g, ' ');
         if (token === 'today' || token === 'tonight') return todayKey;
@@ -112,7 +150,7 @@ function parseDeadline(text: string, todayKey: DateKey): { deadline: DateKey | n
         const weekdayToken = token.replace(/^next\s+/, '');
         const weekday = WEEKDAYS[weekdayToken];
         if (weekday === undefined) return null;
-        return nextWeekday(todayKey, weekday);
+        return nextWeekday(todayKey, weekday, !token.startsWith('next '));
       },
     },
   ];
@@ -201,10 +239,9 @@ function autoAssignGoal(title: string, goals: readonly Goal[]): Goal | null {
 }
 
 function cleanTitle(value: string): string {
-  const trimmed = value
-    .replace(/^[\s\-*•\d.)\]]+/, '')
+  const trimmed = stripListMarker(value)
     .replace(/\s+/g, ' ')
-    .replace(/^[,;:\-–—\s]+|[,;:\-–—\s]+$/g, '')
+    .replace(/^[,;:\-–—\s]+|[,;:\-–—.!?\s]+$/g, '')
     .trim();
   if (!trimmed) return '';
   return trimmed[0]?.toUpperCase() + trimmed.slice(1);
@@ -216,17 +253,13 @@ export function parseBraindump(
 ): BraindumpResult {
   const autoAssign = input.autoAssignGoals ?? true;
   const inbox = input.goals.find((goal) => goal.kind === 'inbox' && !goal.archived) ?? null;
-  const lines = text
-    .replace(/\r\n/g, '\n')
-    .split(/\n|(?<=[.!?])\s+(?=[A-Z])/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+  const lines = splitLines(text.replace(/\r\n/g, '\n'));
   const drafts: BraindumpDraft[] = [];
   const seen = new Set<string>();
   let skippedLines = 0;
   let index = 0;
   for (const line of lines) {
-    let working = line.replace(/^[\s\-*•\d.)\]]+/, '').trim();
+    let working = stripListMarker(line);
     if (!working || !/[a-z0-9]/i.test(working)) {
       skippedLines += 1;
       continue;
@@ -280,13 +313,19 @@ export async function applyBraindump(
   for (const draft of drafts) {
     const title = draft.title.trim();
     if (!title) continue;
+    const estimatedMinutes =
+      typeof draft.estimatedMinutes === 'number' && Number.isFinite(draft.estimatedMinutes) && draft.estimatedMinutes > 0
+        ? Math.round(draft.estimatedMinutes)
+        : null;
+    const deadline =
+      draft.deadline && /^\d{4}-\d{2}-\d{2}$/.test(draft.deadline) && isValidDateKey(draft.deadline) ? draft.deadline : null;
     const siblings = existing.filter((task) => task.goalId === draft.goalId);
     const task = createTask({
       title,
       goalId: draft.goalId,
       notes: draft.notes,
-      estimatedMinutes: draft.estimatedMinutes,
-      deadline: draft.deadline,
+      estimatedMinutes,
+      deadline,
       order: nextOrder(siblings),
       now,
     });

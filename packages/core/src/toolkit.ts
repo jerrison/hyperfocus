@@ -1,7 +1,7 @@
 import { toDateKey } from './date';
 import { blockSchema, type Block, type ExtensionId } from './domain';
 import { newBlockId } from './ids';
-import { getToolkitSettings, saveToolkitSettings } from './settings';
+import { getAppSettings, saveToolkitSettings } from './settings';
 import type { LocalStore } from './store';
 
 export interface ExtensionCard {
@@ -154,6 +154,50 @@ function unescapeIcsText(value: string): string {
     .replace(/\\\\/g, '\\');
 }
 
+function parseTzid(params: string): string | null {
+  const match = /(?:^|;)TZID=([^;:]+)/i.exec(params);
+  if (!match?.[1]) return null;
+  return match[1].trim().replace(/^"|"$/g, '');
+}
+
+function zonedTimeToUtc(
+  year: number,
+  month: number,
+  day: number,
+  hours: number,
+  minutes: number,
+  seconds: number,
+  timeZone: string,
+): Date | null {
+  try {
+    const utcGuess = Date.UTC(year, month - 1, day, hours, minutes, seconds);
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    let timestamp = utcGuess;
+    for (let index = 0; index < 3; index += 1) {
+      const parts = formatter.formatToParts(new Date(timestamp));
+      const value = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? NaN);
+      const asUtc = Date.UTC(value('year'), value('month') - 1, value('day'), value('hour'), value('minute'), value('second'));
+      if (!Number.isFinite(asUtc)) return null;
+      const diff = utcGuess - asUtc;
+      if (diff === 0) break;
+      timestamp += diff;
+    }
+    const date = new Date(timestamp);
+    return Number.isNaN(date.getTime()) ? null : date;
+  } catch {
+    return null;
+  }
+}
+
 function parseIcsDate(value: string, params: string): { iso: string; isDateOnly: boolean } | null {
   const trimmed = value.trim();
   const dateOnly = /^(\d{4})(\d{2})(\d{2})$/.exec(trimmed);
@@ -174,10 +218,27 @@ function parseIcsDate(value: string, params: string): { iso: string; isDateOnly:
   const minutes = Number(dateTime[5]);
   const seconds = Number(dateTime[6]);
   const utc = Boolean(dateTime[7]);
-  const date = utc ? new Date(Date.UTC(year, month - 1, day, hours, minutes, seconds)) : new Date(year, month - 1, day, hours, minutes, seconds);
+  const tzid = parseTzid(params);
+  const date = utc
+    ? new Date(Date.UTC(year, month - 1, day, hours, minutes, seconds))
+    : tzid
+      ? (zonedTimeToUtc(year, month, day, hours, minutes, seconds, tzid) ?? new Date(year, month - 1, day, hours, minutes, seconds))
+      : new Date(year, month - 1, day, hours, minutes, seconds);
   if (Number.isNaN(date.getTime())) return null;
-  void params;
   return { iso: date.toISOString(), isDateOnly: false };
+}
+
+function parseIcsDuration(value: string): number | null {
+  const match = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i.exec(value.trim());
+  if (!match) return null;
+  const sign = match[1] === '-' ? -1 : 1;
+  const weeks = Number(match[2] ?? 0);
+  const days = Number(match[3] ?? 0);
+  const hours = Number(match[4] ?? 0);
+  const minutes = Number(match[5] ?? 0);
+  const seconds = Number(match[6] ?? 0);
+  const ms = (((weeks * 7 + days) * 24 + hours) * 60 + minutes) * 60_000 + seconds * 1000;
+  return ms > 0 ? sign * ms : null;
 }
 
 function hashString(value: string): string {
@@ -194,17 +255,25 @@ export function parseIcs(contents: string): ParsedIcsEvent[] {
   let current: Record<string, { value: string; params: string }> | null = null;
   const flush = () => {
     if (!current) return;
+    if (current.STATUS?.value.trim().toUpperCase() === 'CANCELLED') {
+      current = null;
+      return;
+    }
     const start = current.DTSTART ? parseIcsDate(current.DTSTART.value, current.DTSTART.params) : null;
     if (!start) {
       current = null;
       return;
     }
     const end = current.DTEND ? parseIcsDate(current.DTEND.value, current.DTEND.params) : null;
+    const durationMs = current.DURATION ? parseIcsDuration(current.DURATION.value) : null;
     const title = current.SUMMARY ? unescapeIcsText(current.SUMMARY.value).trim() : 'Untitled event';
     const notes = current.DESCRIPTION ? unescapeIcsText(current.DESCRIPTION.value).trim() : '';
     const uid = current.UID?.value.trim() ?? '';
     const isAllDay = start.isDateOnly;
     let endIso = end?.iso ?? null;
+    if (!endIso && durationMs) {
+      endIso = new Date(new Date(start.iso).getTime() + durationMs).toISOString();
+    }
     if (!endIso) {
       endIso = isAllDay
         ? new Date(new Date(start.iso).getTime() + 86_400_000).toISOString()
@@ -240,7 +309,7 @@ export function parseIcs(contents: string): ParsedIcsEvent[] {
     const value = line.slice(colon + 1);
     const [name, ...paramParts] = keyPart.split(';');
     const key = (name ?? '').toUpperCase();
-    if (!['DTSTART', 'DTEND', 'SUMMARY', 'DESCRIPTION', 'UID'].includes(key)) continue;
+    if (!['DTSTART', 'DTEND', 'DURATION', 'SUMMARY', 'DESCRIPTION', 'UID', 'STATUS'].includes(key)) continue;
     current[key] = { value, params: paramParts.join(';') };
   }
   return events;
@@ -258,14 +327,21 @@ export async function importSystemCalendar(
   contents: string,
   now: Date = new Date(),
 ): Promise<ImportSystemCalendarResult> {
-  const events = parseIcs(contents);
+  const parsedEvents = parseIcs(contents);
+  const uniqueEvents = new Map<string, ParsedIcsEvent>();
+  for (const event of parsedEvents) uniqueEvents.set(event.externalId, event);
+  const events = [...uniqueEvents.values()];
   const existing = await store.blocks.list();
+  const settings = await getAppSettings(store);
+  const treatAsEvents = settings.time.treatAllImportsAsEvents;
   const byExternalId = new Map(
     existing.filter((block) => block.source === 'systemCalendar' && block.externalId).map((block) => [block.externalId as string, block]),
   );
+  const keptIds = new Set<string>();
   let imported = 0;
   let updated = 0;
   for (const event of events) {
+    const ended = new Date(event.endTime).getTime() < now.getTime();
     const match = byExternalId.get(event.externalId);
     if (match) {
       const next: Block = blockSchema.parse({
@@ -275,8 +351,10 @@ export async function importSystemCalendar(
         startTime: event.startTime,
         endTime: event.endTime,
         isAllDay: event.isAllDay,
+        isCompleted: treatAsEvents ? ended : match.isCompleted,
       });
       await store.blocks.save(next);
+      keptIds.add(next.id);
       updated += 1;
     } else {
       const block: Block = blockSchema.parse({
@@ -288,7 +366,7 @@ export async function importSystemCalendar(
         endTime: event.endTime,
         goalId: null,
         taskId: null,
-        isCompleted: false,
+        isCompleted: treatAsEvents ? ended : false,
         isAllDay: event.isAllDay,
         ritual: null,
         recurrence: null,
@@ -300,10 +378,15 @@ export async function importSystemCalendar(
         externalId: event.externalId,
       });
       await store.blocks.save(block);
+      keptIds.add(block.id);
       imported += 1;
     }
   }
-  const current = await getToolkitSettings(store);
+  for (const block of existing) {
+    if (block.source === 'systemCalendar' && !keptIds.has(block.id)) {
+      await store.blocks.delete(block.id);
+    }
+  }
   await saveToolkitSettings(store, {
     systemCalendar: {
       lastImportedAt: now.toISOString(),
@@ -311,7 +394,6 @@ export async function importSystemCalendar(
       eventCount: events.length,
     },
   });
-  void current;
   return { events: events.length, imported, updated };
 }
 

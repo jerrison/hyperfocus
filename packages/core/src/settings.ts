@@ -1,5 +1,7 @@
 import { parseBraindump, applyBraindump, type BraindumpDraft } from './braindump';
 import { toDateKey } from './date';
+import { parseDateText } from './journal';
+import type { GoalId } from './ids';
 import {
   appSettingsSchema,
   defaultAppSettings,
@@ -179,7 +181,8 @@ export async function bootstrapStore(
 }
 
 export async function chooseSampleData(store: LocalStore, todayKey: DateKey, now: Date = new Date()): Promise<AppSettings> {
-  await seedSampleData(store, todayKey, now);
+  const existing = await store.seasons.list();
+  if (existing.length === 0) await seedSampleData(store, todayKey, now);
   return completeOnboarding(store, 'sample', now);
 }
 
@@ -411,25 +414,42 @@ function parseCsvLine(line: string): string[] {
   return cells;
 }
 
+function validDateKey(year: number, month: number, day: number): DateKey | null {
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` as DateKey;
+}
+
 function parseEstimateCell(value: string): number | null {
   const trimmed = value.trim().toLowerCase();
   if (!trimmed) return null;
   const hours = /^(\d+(?:\.\d+)?)\s*h/.exec(trimmed);
-  if (hours) return Math.round(Number(hours[1]) * 60);
-  const minutes = /^(\d+)\s*m?/.exec(trimmed);
-  if (minutes) return Number(minutes[1]);
+  if (hours) {
+    const minutes = Math.round(Number(hours[1]) * 60);
+    return minutes > 0 ? minutes : null;
+  }
+  const minutes = /^(\d+)\s*(?:m|min|mins|minute|minutes)?$/.exec(trimmed);
+  if (minutes) {
+    const parsed = Number(minutes[1]);
+    return parsed > 0 ? parsed : null;
+  }
   const numeric = Number(trimmed);
-  return Number.isFinite(numeric) && numeric > 0 ? Math.round(numeric) : null;
+  if (!Number.isFinite(numeric) || numeric <= 0) return null;
+  return numeric % 1 !== 0 ? Math.round(numeric * 60) : Math.round(numeric);
 }
 
 function parseDeadlineCell(value: string): DateKey | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}` as DateKey;
-  const parsed = new Date(trimmed);
-  if (!Number.isNaN(parsed.getTime())) return toDateKey(parsed);
-  return null;
+  if (iso) return validDateKey(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  return parseDateText(trimmed);
+}
+
+function taskDedupeKey(title: string, goalId: GoalId | null, deadline: DateKey | null): string {
+  return `${title.trim().toLowerCase()}|${goalId ?? ''}|${deadline ?? ''}`;
 }
 
 export async function importTasksFromCsv(
@@ -451,6 +471,7 @@ export async function importTasksFromCsv(
   const deadlineIndex = find('deadline', 'due', 'due_date', 'due date');
   const goalIndex = find('goal', 'goal_name', 'project', 'list');
   const created: Task[] = [];
+  const existingKeys = new Set(existing.map((task) => taskDedupeKey(task.title, task.goalId, task.deadline)));
   let skipped = 0;
   const startRow = titleIndex >= 0 ? 1 : 0;
   for (const line of lines.slice(startRow)) {
@@ -471,17 +492,24 @@ export async function importTasksFromCsv(
       if (draft?.goalId) goal = goals.find((item) => item.id === draft.goalId) ?? null;
     }
     if (!goal) goal = inbox;
+    const deadline = deadlineIndex >= 0 ? parseDeadlineCell(cells[deadlineIndex] ?? '') : null;
+    const key = taskDedupeKey(title, goal?.id ?? null, deadline);
+    if (existingKeys.has(key)) {
+      skipped += 1;
+      continue;
+    }
     const task = createTask({
       title,
       notes: (notesIndex >= 0 ? cells[notesIndex] : '')?.trim() ?? '',
       estimatedMinutes: estimateIndex >= 0 ? parseEstimateCell(cells[estimateIndex] ?? '') : null,
-      deadline: deadlineIndex >= 0 ? parseDeadlineCell(cells[deadlineIndex] ?? '') : null,
+      deadline,
       goalId: goal?.id ?? null,
       order: nextOrder(existing.filter((item) => item.goalId === (goal?.id ?? null))),
       now,
     });
     await store.tasks.save(task);
     existing.push(task);
+    existingKeys.add(key);
     created.push(task);
   }
   return { tasks: created, skipped };
@@ -499,9 +527,21 @@ export async function importTasksFromText(
     todayKey: toDateKey(now),
     autoAssignGoals: options.autoAssignGoals ?? true,
   });
-  const drafts: BraindumpDraft[] = parsed.drafts;
+  const existing = await store.tasks.list();
+  const existingKeys = new Set(existing.map((task) => taskDedupeKey(task.title, task.goalId, task.deadline)));
+  const drafts: BraindumpDraft[] = [];
+  let duplicates = 0;
+  for (const draft of parsed.drafts) {
+    const key = taskDedupeKey(draft.title, draft.goalId, draft.deadline);
+    if (existingKeys.has(key)) {
+      duplicates += 1;
+      continue;
+    }
+    existingKeys.add(key);
+    drafts.push(draft);
+  }
   const tasks = await applyBraindump(store, drafts, now);
-  return { tasks, skipped: parsed.skippedLines };
+  return { tasks, skipped: parsed.skippedLines + duplicates };
 }
 
 export async function recordTaskImport(

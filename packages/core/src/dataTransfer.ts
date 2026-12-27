@@ -11,11 +11,53 @@ export interface DataExport {
   collections: Record<CollectionName, unknown[]>;
 }
 
+function redactSettings(item: unknown): unknown {
+  if (!isRecord(item)) return item;
+  const coach = isRecord(item.coach) ? item.coach : null;
+  const provider = coach && isRecord(coach.provider) ? coach.provider : null;
+  if (!provider || typeof provider.apiKey !== 'string' || provider.apiKey.length === 0) return item;
+  return { ...item, coach: { ...coach, provider: { ...provider, apiKey: '' } } };
+}
+
+interface ProviderIdentity {
+  mode: string;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+}
+
+function settingsProvider(item: unknown): ProviderIdentity | null {
+  if (!isRecord(item)) return null;
+  const coach = isRecord(item.coach) ? item.coach : null;
+  const provider = coach && isRecord(coach.provider) ? coach.provider : null;
+  if (!provider) return null;
+  return {
+    mode: typeof provider.mode === 'string' ? provider.mode : '',
+    baseUrl: typeof provider.baseUrl === 'string' ? provider.baseUrl : '',
+    model: typeof provider.model === 'string' ? provider.model : '',
+    apiKey: typeof provider.apiKey === 'string' ? provider.apiKey : '',
+  };
+}
+
+function withPreservedKey(item: unknown, existing: ProviderIdentity | null): unknown {
+  if (!isRecord(item) || !existing || !existing.apiKey) return item;
+  const incoming = settingsProvider(item);
+  if (!incoming || incoming.apiKey.length > 0) return item;
+  if (incoming.mode !== existing.mode || incoming.baseUrl !== existing.baseUrl || incoming.model !== existing.model) {
+    return item;
+  }
+  const coach = isRecord(item.coach) ? item.coach : null;
+  const provider = coach && isRecord(coach.provider) ? coach.provider : null;
+  if (!provider) return item;
+  return { ...item, coach: { ...coach, provider: { ...provider, apiKey: existing.apiKey } } };
+}
+
 export async function exportAllData(store: LocalStore, now: Date = new Date()): Promise<DataExport> {
   const collections = {} as Record<CollectionName, unknown[]>;
   for (const name of collectionNames) {
     const items = await store[name].list();
-    collections[name] = [...items].sort((a, b) => a.id.localeCompare(b.id));
+    const sorted = [...items].sort((a, b) => a.id.localeCompare(b.id));
+    collections[name] = name === 'appSettings' ? sorted.map(redactSettings) : sorted;
   }
   return {
     format: DATA_EXPORT_FORMAT,
@@ -65,6 +107,8 @@ export function parseDataExport(json: string): { collections: Partial<Record<Col
 
 export async function importAllData(store: LocalStore, json: string): Promise<ImportDataResult> {
   const { collections } = parseDataExport(json);
+  const existingSettings = await store.appSettings.list();
+  const existingProvider = existingSettings.map(settingsProvider).find((provider) => provider && provider.apiKey.length > 0) ?? null;
   const validated: Partial<Record<CollectionName, { id: string }[]>> = {};
   for (const name of collectionNames) {
     const items = collections[name];
@@ -72,7 +116,8 @@ export async function importAllData(store: LocalStore, json: string): Promise<Im
     const schema = collectionSchemas[name];
     const parsedItems: { id: string }[] = [];
     for (let index = 0; index < items.length; index += 1) {
-      const result = schema.safeParse(items[index]);
+      const candidate = name === 'appSettings' ? withPreservedKey(items[index], existingProvider) : items[index];
+      const result = schema.safeParse(candidate);
       if (!result.success) {
         throw new Error(`Collection “${name}” has an invalid item at position ${index + 1}.`);
       }
@@ -80,15 +125,17 @@ export async function importAllData(store: LocalStore, json: string): Promise<Im
     }
     validated[name] = parsedItems;
   }
-  for (const name of collectionNames) {
-    await store[name].clear();
-  }
   const counts = {} as Record<CollectionName, number>;
   let total = 0;
   for (const name of collectionNames) {
     const items = validated[name] ?? [];
+    const incomingIds = new Set(items.map((item) => item.id));
+    const existing = await store[name].list();
     for (const item of items) {
       await store[name].save(item as never);
+    }
+    for (const old of existing) {
+      if (!incomingIds.has(old.id)) await store[name].delete(old.id as never);
     }
     counts[name] = items.length;
     total += items.length;

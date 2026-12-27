@@ -222,6 +222,8 @@ export interface ImportedJournalEntry {
   format: JournalEntryFormat;
   source: JournalEntrySource;
   createdAt: string;
+  tags: string[];
+  showOnCalendar: boolean;
 }
 
 export interface JournalImportResult {
@@ -274,8 +276,16 @@ export function parseDateText(text: string): DateKey | null {
   const trimmed = text.trim();
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
   if (iso) return validDateKey(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  const ymdSlash = /^(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(trimmed);
+  if (ymdSlash) return validDateKey(Number(ymdSlash[1]), Number(ymdSlash[2]), Number(ymdSlash[3]));
   const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(trimmed);
-  if (slash) return validDateKey(Number(slash[3]), Number(slash[1]), Number(slash[2]));
+  if (slash) {
+    const first = Number(slash[1]);
+    const second = Number(slash[2]);
+    const year = Number(slash[3]);
+    if (first > 12 && second <= 12) return validDateKey(year, second, first);
+    return validDateKey(year, first, second);
+  }
   const monthDayYear = /^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})/.exec(trimmed);
   if (monthDayYear) {
     const month = MONTHS[(monthDayYear[1] ?? '').toLowerCase()];
@@ -346,7 +356,7 @@ function sourceFromFileName(fileName: string, fallback: JournalEntrySource): Jou
   if (lower.includes('keep')) return 'google_keep';
   if (lower.includes('daylio')) return 'daylio';
   if (lower.includes('bear')) return 'bear';
-  if (lower.includes('apple notes') || lower.includes('notes')) return 'apple_notes';
+  if (lower.includes('apple notes')) return 'apple_notes';
   return fallback;
 }
 
@@ -391,8 +401,30 @@ function parseJsonImport(parsed: unknown, fileName: string): JournalImportResult
             ? 'day_one'
             : 'json'
         : source;
-    const rawSource = raw.source as JournalEntrySource | undefined;
+    const JOURNAL_SOURCES = new Set<JournalEntrySource>([
+      'local',
+      'day_one',
+      'apple_journal',
+      'notion',
+      'obsidian',
+      'evernote',
+      'google_keep',
+      'daylio',
+      'bear',
+      'apple_notes',
+      'markdown',
+      'json',
+      'html',
+      'csv',
+    ]);
+    const rawSource =
+      typeof raw.source === 'string' && JOURNAL_SOURCES.has(raw.source as JournalEntrySource)
+        ? (raw.source as JournalEntrySource)
+        : undefined;
     const entrySource: JournalEntrySource = rawSource && rawSource !== 'local' ? rawSource : detectedSource;
+    const tags = Array.isArray(raw.tags)
+      ? raw.tags.filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0).map((tag) => tag.trim())
+      : [];
     entries.push({
       externalId,
       date,
@@ -402,6 +434,8 @@ function parseJsonImport(parsed: unknown, fileName: string): JournalImportResult
       format,
       source: entrySource,
       createdAt: isoForDate(date, raw.createdAt ?? raw.creationDate),
+      tags,
+      showOnCalendar: raw.showOnCalendar === true,
     });
   };
 
@@ -428,6 +462,16 @@ function parseJsonImport(parsed: unknown, fileName: string): JournalImportResult
       else skipped += 1;
     }
     return { format: source, entries, skipped, undated };
+  }
+  if (record.collections && typeof record.collections === 'object' && !Array.isArray(record.collections)) {
+    const journalEntries = (record.collections as Record<string, unknown>).journalEntries;
+    if (Array.isArray(journalEntries)) {
+      for (const item of journalEntries) {
+        if (item && typeof item === 'object') push(item as Record<string, unknown>, 'json');
+        else skipped += 1;
+      }
+      return { format: 'superfocus-journal', entries, skipped, undated };
+    }
   }
   return null;
 }
@@ -460,15 +504,21 @@ function parseCsvLine(line: string): string[] {
   return cells;
 }
 
-function parseCsvImport(contents: string): JournalImportResult {
+function parseCsvImport(contents: string, fileName: string): JournalImportResult {
   const lines = contents.replace(/\r\n/g, '\n').split('\n').filter((line) => line.trim().length > 0);
   const entries: ImportedJournalEntry[] = [];
   let undated = 0;
   let skipped = 0;
-  if (lines.length === 0) return { format: 'daylio', entries, skipped, undated };
+  if (lines.length === 0) return { format: 'csv', entries, skipped, undated };
   const header = parseCsvLine(lines[0] ?? '').map((cell) => cell.trim().toLowerCase());
+  const isDaylio =
+    fileName.toLowerCase().includes('daylio') ||
+    header.includes('full_date') ||
+    (header.includes('mood') && header.includes('activities'));
+  const source: JournalEntrySource = isDaylio ? 'daylio' : 'csv';
+  const format = isDaylio ? 'daylio' : 'csv';
   const dateIndex = header.findIndex((name) => name === 'full_date' || name === 'date');
-  const noteIndex = header.findIndex((name) => name === 'note' || name === 'notes');
+  const noteIndex = header.findIndex((name) => name === 'note' || name === 'notes' || name === 'body' || name === 'text');
   const titleIndex = header.findIndex((name) => name === 'note_title' || name === 'title');
   for (const line of lines.slice(1)) {
     const cells = parseCsvLine(line);
@@ -490,11 +540,13 @@ function parseCsvImport(contents: string): JournalImportResult {
       title: title.length > 0 ? title : null,
       kind: 'imported',
       format: 'plain',
-      source: 'daylio',
+      source,
       createdAt: isoForDate(date),
+      tags: [],
+      showOnCalendar: false,
     });
   }
-  return { format: 'daylio', entries, skipped, undated };
+  return { format, entries, skipped, undated };
 }
 
 function parseMarkdownImport(contents: string, fileName: string): JournalImportResult {
@@ -519,6 +571,8 @@ function parseMarkdownImport(contents: string, fileName: string): JournalImportR
         format: 'markdown',
         source,
         createdAt: isoForDate(currentDate),
+        tags: [],
+        showOnCalendar: false,
       });
     } else {
       undated += 1;
@@ -533,6 +587,9 @@ function parseMarkdownImport(contents: string, fileName: string): JournalImportR
       flush();
       currentDate = headingDate;
       currentTitle = null;
+      continue;
+    }
+    if (heading && !currentDate) {
       continue;
     }
     if (heading && currentDate && buffer.length === 0 && currentTitle === null) {
@@ -555,6 +612,8 @@ function parseMarkdownImport(contents: string, fileName: string): JournalImportR
       format: 'markdown',
       source,
       createdAt: isoForDate(fileDate),
+      tags: [],
+      showOnCalendar: false,
     });
     return { format: source, entries, skipped: 0, undated: 0 };
   }
@@ -581,6 +640,8 @@ function parseHtmlImport(contents: string, fileName: string): JournalImportResul
         format: 'plain',
         source,
         createdAt: isoForDate(date),
+        tags: [],
+        showOnCalendar: false,
       },
     ],
     skipped: 0,
@@ -588,19 +649,82 @@ function parseHtmlImport(contents: string, fileName: string): JournalImportResul
   };
 }
 
+function parseEnexDate(value: string): DateKey | null {
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z?$/.exec(value.trim());
+  if (!match) return null;
+  return validDateKey(Number(match[1]), Number(match[2]), Number(match[3]));
+}
+
+function decodeXmlEntities(value: string): string {
+  return value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function parseEnexImport(contents: string, fileName: string): JournalImportResult {
+  const entries: ImportedJournalEntry[] = [];
+  let undated = 0;
+  let skipped = 0;
+  const notes = contents.match(/<note>[\s\S]*?<\/note>/gi) ?? [];
+  const fileDate = parseDateFromFileName(fileName);
+  for (const note of notes) {
+    const titleMatch = /<title>([\s\S]*?)<\/title>/i.exec(note);
+    const title = titleMatch?.[1] ? decodeXmlEntities(stripHtml(titleMatch[1])).trim() : '';
+    const contentMatch = /<content>([\s\S]*?)<\/content>/i.exec(note);
+    let rawContent = contentMatch?.[1] ?? '';
+    const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(rawContent);
+    if (cdata) rawContent = cdata[1] ?? '';
+    else rawContent = decodeXmlEntities(rawContent);
+    const body = stripHtml(rawContent).trim();
+    if (!body) {
+      skipped += 1;
+      continue;
+    }
+    const createdMatch = /<created>([\s\S]*?)<\/created>/i.exec(note);
+    const date = (createdMatch?.[1] ? parseEnexDate(createdMatch[1]) : null) ?? fileDate;
+    if (!date) {
+      undated += 1;
+      continue;
+    }
+    entries.push({
+      externalId: null,
+      date,
+      body,
+      title: title.length > 0 ? title : null,
+      kind: 'imported',
+      format: 'plain',
+      source: 'evernote',
+      createdAt: isoForDate(date),
+      tags: [],
+      showOnCalendar: false,
+    });
+  }
+  return { format: 'evernote', entries, skipped, undated };
+}
+
 export function parseJournalImport(fileName: string, contents: string): JournalImportResult {
   const lower = fileName.toLowerCase();
   const trimmed = contents.trim();
+  if (lower.endsWith('.enex')) return parseEnexImport(contents, fileName);
   if (lower.endsWith('.json') || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    let parsed: unknown;
+    let parsedOk = false;
     try {
-      const parsed: unknown = JSON.parse(contents);
+      parsed = JSON.parse(contents);
+      parsedOk = true;
+    } catch {
+      if (lower.endsWith('.json')) throw new Error('That file is not valid JSON.');
+    }
+    if (parsedOk) {
       const result = parseJsonImport(parsed, fileName);
       if (result) return result;
-    } catch {
-      // Fall through to text parsing.
+      throw new Error('That JSON file has no journal entries.');
     }
   }
-  if (lower.endsWith('.csv')) return parseCsvImport(contents);
+  if (lower.endsWith('.csv')) return parseCsvImport(contents, fileName);
   if (lower.endsWith('.html') || lower.endsWith('.htm')) return parseHtmlImport(contents, fileName);
   if (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt')) {
     return parseMarkdownImport(contents, fileName);
@@ -640,8 +764,8 @@ export async function importJournalEntries(
       updatedAt: null,
       title: item.title,
       format: item.format,
-      showOnCalendar: false,
-      tags: [],
+      showOnCalendar: item.showOnCalendar,
+      tags: item.tags,
       source: item.source,
       externalId: item.externalId,
     });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   LOOP_TEMPLATES,
   buildLoopSummary,
@@ -108,5 +108,47 @@ describe('loops', () => {
     await deleteLoop(store, due.id);
     expect((await listLoops(store)).map((loop) => loop.id)).toEqual([later.id]);
     expect(await listLoopRuns(store, due.id)).toEqual([]);
+  });
+
+  it('runs once loops at their scheduled time and only once', async () => {
+    const loop = createCustomLoop({ name: 'One-off', schedule: 'once', time: '09:00' }, NOW);
+    expect(loop.weekdays).toEqual([]);
+    expect(isLoopDue(loop, new Date(2026, 11, 26, 8, 59))).toBe(false);
+    expect(isLoopDue(loop, new Date(2026, 11, 26, 9, 0))).toBe(true);
+    const store = await seeded();
+    await store.loops.save(loop);
+    const results = await runDueLoops(store, new Date(2026, 11, 26, 9, 30));
+    expect(results.map((result) => result.loop.id)).toEqual([loop.id]);
+    expect(isLoopDue(results[0]!.loop, new Date(2026, 11, 26, 10, 0))).toBe(false);
+  });
+
+  it('keeps custom loop instructions out of template branches', async () => {
+    const store = await seeded();
+    const ctx = await loadCoachContext(store, NOW);
+    const custom = buildLoopSummary(createCustomLoop({ name: 'Custom', instructions: 'Plan tomorrow' }, NOW), ctx);
+    expect(custom.summary).toContain('Custom loop: Plan tomorrow');
+  });
+
+  it('records lastRunAt when a loop fails so it is not retried every minute', async () => {
+    const store = await seeded();
+    const loop = createLoopFromTemplate('morning-brief', NOW);
+    await store.loops.save(loop);
+    const spy = vi.spyOn(store.coachThreads, 'save').mockRejectedValueOnce(new Error('boom'));
+    const result = await runLoopInStore(store, loop.id, { now: NOW });
+    expect(result.run.status).toBe('failed');
+    expect(result.loop.lastRunAt).toBe(NOW.toISOString());
+    expect(isLoopDue(result.loop, new Date(NOW.getTime() + 60_000))).toBe(false);
+    spy.mockRestore();
+  });
+
+  it('deletes loop coach threads and messages with the loop', async () => {
+    const store = await seeded();
+    const loop = createLoopFromTemplate('morning-brief', NOW);
+    await store.loops.save(loop);
+    const result = await runLoopInStore(store, loop.id, { now: NOW });
+    expect(result.thread).not.toBeNull();
+    await deleteLoop(store, loop.id);
+    expect(await store.coachThreads.list()).toEqual([]);
+    expect(await store.coachMessages.list()).toEqual([]);
   });
 });

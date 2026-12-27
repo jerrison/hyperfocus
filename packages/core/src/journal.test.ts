@@ -176,4 +176,104 @@ describe('journal entries', () => {
     await deleteJournalEntry(local, entry.id);
     expect(await local.journalEntries.list()).toEqual([]);
   });
+
+  it('imports Evernote ENEX notes', () => {
+    const enex = `<?xml version="1.0" encoding="UTF-8"?>
+<en-export>
+<note><title>Morning pages</title><content><![CDATA[<en-note><div>Wrote three pages.</div><div>Felt clear.</div></en-note>]]></content><created>20261201T080000Z</created></note>
+<note><title>No content</title><content><![CDATA[<en-note></en-note>]]></content><created>20261202T080000Z</created></note>
+<note><title>Undated</title><content>&lt;en-note&gt;&lt;div&gt;No date here&lt;/div&gt;&lt;/en-note&gt;</content></note>
+</en-export>`;
+    const result = parseJournalImport('evernote.enex', enex);
+    expect(result.format).toBe('evernote');
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]).toMatchObject({ title: 'Morning pages', date: '2026-12-01', source: 'evernote' });
+    expect(result.entries[0]?.body).toContain('Wrote three pages.');
+    expect(result.entries[0]?.body).toContain('Felt clear.');
+    expect(result.skipped).toBe(1);
+    expect(result.undated).toBe(1);
+  });
+
+  it('imports journal entries from a full data export and rejects unrelated JSON', () => {
+    const full = JSON.stringify({
+      format: 'superfocus-clone-export',
+      version: 1,
+      exportedAt: NOW.toISOString(),
+      collections: {
+        journalEntries: [
+          {
+            id: crypto.randomUUID(),
+            body: 'From full export',
+            date: '2026-12-10',
+            kind: 'note',
+            createdAt: NOW.toISOString(),
+            updatedAt: null,
+            title: null,
+            format: 'plain',
+            showOnCalendar: false,
+            tags: [],
+            source: 'local',
+            externalId: null,
+          },
+        ],
+      },
+    });
+    const result = parseJournalImport('superfocus-data-2026-12-26.json', full);
+    expect(result.format).toBe('superfocus-journal');
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]?.body).toBe('From full export');
+    expect(() => parseJournalImport('unrelated.json', '{"hello":"world"}')).toThrow('no journal entries');
+    expect(() => parseJournalImport('broken.json', '{not json')).toThrow('not valid JSON');
+  });
+
+  it('ignores unknown journal sources in JSON imports', () => {
+    const json = JSON.stringify([{ body: 'Note with odd source', date: '2026-12-03', source: 'mystery-app' }]);
+    const result = parseJournalImport('notes.json', json);
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]?.source).toBe('json');
+  });
+
+  it('imports generic CSV files and day-first slash dates', () => {
+    const csv = 'date,title,notes\n26/12/2026,Winter note,First line\n2026/12/25,Christmas,Quiet day\n';
+    const result = parseJournalImport('journal.csv', csv);
+    expect(result.format).toBe('csv');
+    expect(result.entries).toHaveLength(2);
+    expect(result.entries[0]).toMatchObject({ date: '2026-12-26', title: 'Winter note', source: 'csv' });
+    expect(result.entries[1]).toMatchObject({ date: '2026-12-25', title: 'Christmas' });
+    expect(parseDateText('26/12/2026')).toBe('2026-12-26');
+    expect(parseDateText('2026/12/25')).toBe('2026-12-25');
+  });
+
+  it('round-trips tags and showOnCalendar through journal export and import', async () => {
+    const source = store();
+    const entry = createJournalEntry({
+      body: 'Tagged entry',
+      date: '2026-12-20',
+      tags: ['focus', 'launch'],
+      showOnCalendar: true,
+      now: NOW,
+    });
+    await source.journalEntries.save(entry);
+    const json = exportJournalJson(await source.journalEntries.list(), NOW);
+    const target = store();
+    const imported = await importJournalEntries(target, parseJournalImport('journal.json', json), NOW);
+    expect(imported.imported).toBe(1);
+    expect((await target.journalEntries.list())[0]).toMatchObject({
+      tags: ['focus', 'launch'],
+      showOnCalendar: true,
+    });
+  });
+
+  it('keeps ENEX dates in UTC and ignores markdown preamble headings', () => {
+    const enex = '<en-export><note><title>Early</title><content><![CDATA[<en-note>Early note</en-note>]]></content><created>20261201T020000Z</created></note></en-export>';
+    const enexResult = parseJournalImport('evernote.enex', enex);
+    expect(enexResult.entries[0]?.date).toBe('2026-12-01');
+    const markdown = '# My Journal\n\n# 2026-12-05\n\nMorning pages.';
+    const markdownResult = parseJournalImport('journal.md', markdown);
+    expect(markdownResult.entries).toHaveLength(1);
+    expect(markdownResult.entries[0]?.body).toBe('Morning pages.');
+    expect(markdownResult.undated).toBe(0);
+    const genericCsv = 'date,mood,notes\n2026-12-03,good,Calm day\n';
+    expect(parseJournalImport('mood.csv', genericCsv).format).toBe('csv');
+  });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXTENSION_CARDS, INTEGRATION_CARDS, clearSystemCalendar, importSystemCalendar, parseIcs, systemCalendarBlocks, systemCalendarSummary } from './toolkit';
-import { getToolkitSettings, setExtensionEnabled } from './settings';
+import { getToolkitSettings, saveTimeSettings, setExtensionEnabled } from './settings';
 import { MemoryStorageAdapter } from './storage';
 import { createLocalStore } from './store';
 
@@ -85,5 +85,99 @@ describe('toolkit', () => {
     expect(removed).toBe(3);
     expect(await store.blocks.list()).toEqual([]);
     expect((await getToolkitSettings(store)).systemCalendar.eventCount).toBe(0);
+  });
+
+  it('parses TZID, DURATION and skips cancelled events', () => {
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:tz-1@example.test',
+      'DTSTART;TZID=America/New_York:20261228T090000',
+      'DURATION:PT1H30M',
+      'SUMMARY:New York standup',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:cancelled@example.test',
+      'DTSTART:20261228T170000Z',
+      'STATUS:CANCELLED',
+      'SUMMARY:Cancelled meeting',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const events = parseIcs(ics);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.startTime).toBe('2026-12-28T14:00:00.000Z');
+    expect(events[0]?.endTime).toBe('2026-12-28T15:30:00.000Z');
+  });
+
+  it('removes system events that disappear from a re-imported file', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    await importSystemCalendar(store, 'calendar.ics', ICS, NOW);
+    const onlyFirst = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:event-1@example.test',
+      'DTSTART:20261228T170000Z',
+      'DTEND:20261228T180000Z',
+      'SUMMARY:Team sync',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const second = await importSystemCalendar(store, 'calendar.ics', onlyFirst, NOW);
+    expect(second).toEqual({ events: 1, imported: 0, updated: 1 });
+    expect(systemCalendarBlocks(await store.blocks.list())).toHaveLength(1);
+  });
+
+  it('marks ended imports complete when calendar imports are treated as events', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    await saveTimeSettings(store, { treatAllImportsAsEvents: true });
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:past@example.test',
+      'DTSTART:20261226T100000Z',
+      'DTEND:20261226T110000Z',
+      'SUMMARY:Past meeting',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:future@example.test',
+      'DTSTART:20261228T170000Z',
+      'DTEND:20261228T180000Z',
+      'SUMMARY:Future meeting',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    await importSystemCalendar(store, 'calendar.ics', ics, NOW);
+    const blocks = await store.blocks.list();
+    expect(blocks.find((block) => block.title === 'Past meeting')?.isCompleted).toBe(true);
+    expect(blocks.find((block) => block.title === 'Future meeting')?.isCompleted).toBe(false);
+  });
+
+  it('deduplicates events that share a UID on import and re-import', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:dup@example.test',
+      'DTSTART:20261228T170000Z',
+      'DTEND:20261228T180000Z',
+      'SUMMARY:First copy',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:dup@example.test',
+      'DTSTART:20261229T170000Z',
+      'DTEND:20261229T180000Z',
+      'SUMMARY:Second copy',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const first = await importSystemCalendar(store, 'calendar.ics', ics, NOW);
+    expect(first).toEqual({ events: 1, imported: 1, updated: 0 });
+    expect(systemCalendarBlocks(await store.blocks.list())).toHaveLength(1);
+    const second = await importSystemCalendar(store, 'calendar.ics', ics.replace('Second copy', 'Second copy moved'), NOW);
+    expect(second).toEqual({ events: 1, imported: 0, updated: 1 });
+    const blocks = systemCalendarBlocks(await store.blocks.list());
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.title).toBe('Second copy moved');
   });
 });

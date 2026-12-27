@@ -129,6 +129,7 @@ describe('shortcuts', () => {
     expect(formatAccelerator('CommandOrControl+Control+C', true)).toBe('⌃⌘C');
     expect(formatAccelerator('CommandOrControl+Shift+A', false)).toBe('Ctrl+Shift+A');
     expect(formatAccelerator('Alt+Shift+C', false)).toBe('Alt+Shift+C');
+    expect(formatAccelerator('Super+K', false)).toBe('Win+K');
   });
 
   it('builds accelerators from key events and detects conflicts', () => {
@@ -192,5 +193,46 @@ describe('task imports', () => {
     expect(result.tasks[1]?.estimatedMinutes).toBe(15);
     const settings = await recordTaskImport(store, 'Pasted list', 2, NOW);
     expect(settings.lastTaskImport).toEqual({ source: 'Pasted list', count: 2, at: NOW.toISOString() });
+  });
+
+  it('parses decimal estimates as hours and ignores invalid deadlines', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const inbox = createGoal({ name: 'Inbox', kind: 'inbox', color: 'gray', icon: 'inbox', now: NOW });
+    await store.goals.save(inbox);
+    const csv = 'Title,Estimate,Deadline\nDeep work,1.5,2026-13-45\nQuick task,90,\n';
+    const result = await importTasksFromCsv(store, csv, { now: NOW });
+    expect(result.tasks).toHaveLength(2);
+    expect(result.tasks[0]?.estimatedMinutes).toBe(90);
+    expect(result.tasks[0]?.deadline).toBeNull();
+    expect(result.tasks[1]?.estimatedMinutes).toBe(90);
+  });
+
+  it('skips tasks that were already imported', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const inbox = createGoal({ name: 'Inbox', kind: 'inbox', color: 'gray', icon: 'inbox', now: NOW });
+    await store.goals.save(inbox);
+    const csv = 'Title,Deadline\nEmail Sam,\nCall the bank,2026-12-30\n';
+    const first = await importTasksFromCsv(store, csv, { now: NOW });
+    expect(first.tasks).toHaveLength(2);
+    const second = await importTasksFromCsv(store, csv, { now: NOW });
+    expect(second.tasks).toHaveLength(0);
+    expect(second.skipped).toBe(2);
+    const textFirst = await importTasksFromText(store, '- Buy milk\n- Water plants', { now: NOW });
+    expect(textFirst.tasks).toHaveLength(2);
+    const textSecond = await importTasksFromText(store, '- Buy milk\n- Water plants', { now: NOW });
+    expect(textSecond.tasks).toHaveLength(0);
+    expect(textSecond.skipped).toBe(2);
+  });
+
+  it('rejects zero estimates and loose deadline strings', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const inbox = createGoal({ name: 'Inbox', kind: 'inbox', color: 'gray', icon: 'inbox', now: NOW });
+    await store.goals.save(inbox);
+    const csv = 'Title,Estimate,Deadline\nZero,0,2026\nZero hours,0h,Feb 31\nSpreadsheet,90.0,2026-12-30\n';
+    const result = await importTasksFromCsv(store, csv, { now: NOW });
+    expect(result.tasks).toHaveLength(3);
+    expect(result.tasks[0]).toMatchObject({ title: 'Zero', estimatedMinutes: null, deadline: null });
+    expect(result.tasks[1]).toMatchObject({ title: 'Zero hours', estimatedMinutes: null, deadline: null });
+    expect(result.tasks[2]).toMatchObject({ title: 'Spreadsheet', estimatedMinutes: 90, deadline: '2026-12-30' });
   });
 });

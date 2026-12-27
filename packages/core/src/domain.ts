@@ -340,6 +340,7 @@ export const journalEntrySourceSchema = z.enum([
   'markdown',
   'json',
   'html',
+  'csv',
 ]);
 export type JournalEntrySource = z.infer<typeof journalEntrySourceSchema>;
 
@@ -437,6 +438,7 @@ export type SyncAnswer = z.infer<typeof syncAnswerSchema>;
 export const syncSessionSchema = z.object({
   id: syncSessionIdSchema,
   kind: coachSyncKindSchema,
+  syncId: z.string().nullable().default(null),
   date: dateKeySchema,
   threadId: coachThreadIdSchema.nullable().default(null),
   status: z.enum(['in_progress', 'completed']).default('in_progress'),

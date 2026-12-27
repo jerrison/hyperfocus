@@ -1,4 +1,4 @@
-import { addDays, dateKeyOfTimestamp, endOfWeek, fromDateKey, startOfWeek, timestampFor, toDateKey } from './date';
+import { addDays, dateKeyOfTimestamp, endOfWeekOn, fromDateKey, startOfWeekOn, timestampFor, toDateKey, type WeekStart } from './date';
 import {
   coachMemoryEntrySchema,
   coachMessageSchema,
@@ -268,6 +268,10 @@ export async function deleteCoachThread(store: LocalStore, threadId: CoachThread
   for (const message of messages) {
     if (message.threadId === threadId) await store.coachMessages.delete(message.id);
   }
+  const sessions = await store.syncSessions.list();
+  for (const session of sessions) {
+    if (session.threadId === threadId) await store.syncSessions.delete(session.id);
+  }
   await store.coachThreads.delete(threadId);
 }
 
@@ -321,6 +325,7 @@ export interface CoachContext {
   memory: CoachMemoryEntry[];
   syncs: CoachSync[];
   language: string;
+  weekStartsOn: WeekStart;
 }
 
 export async function loadCoachContext(store: LocalStore, now: Date = new Date()): Promise<CoachContext> {
@@ -349,6 +354,7 @@ export async function loadCoachContext(store: LocalStore, now: Date = new Date()
     memory,
     syncs,
     language: settings.coach.language,
+    weekStartsOn: settings.time.weekStartsOn,
   };
 }
 
@@ -372,12 +378,12 @@ export interface CoachRead {
   weekFocusMinutes: number;
 }
 
-function weekRange(todayKey: DateKey): { start: DateKey; end: DateKey } {
-  return { start: startOfWeek(todayKey), end: endOfWeek(todayKey) };
+function weekRange(todayKey: DateKey, weekStartsOn: WeekStart = 'monday'): { start: DateKey; end: DateKey } {
+  return { start: startOfWeekOn(todayKey, weekStartsOn), end: endOfWeekOn(todayKey, weekStartsOn) };
 }
 
 function weekFocusMinutes(ctx: CoachContext): number {
-  const { start, end } = weekRange(ctx.todayKey);
+  const { start, end } = weekRange(ctx.todayKey, ctx.weekStartsOn);
   let ms = 0;
   for (const session of ctx.focusSessions) {
     if (session.status !== 'ended' || !session.endedAt) continue;
@@ -442,7 +448,7 @@ export interface WeeklySummary {
 }
 
 export function computeWeeklySummary(ctx: CoachContext): WeeklySummary {
-  const { start, end } = weekRange(ctx.todayKey);
+  const { start, end } = weekRange(ctx.todayKey, ctx.weekStartsOn);
   const occurrences = expandBlocks(ctx.blocks, start, end).filter(
     (occurrence) => !occurrence.block.isAllDay && occurrence.block.type !== 'protected' && !occurrence.block.excludedFromFocusScore,
   );
@@ -846,12 +852,11 @@ export interface ApplyProposalResult {
   blockId?: string;
 }
 
-export async function applyCoachProposal(
+async function applyProposal(
   store: LocalStore,
   proposal: CoachProposal,
-  now: Date = new Date(),
+  now: Date,
 ): Promise<ApplyProposalResult> {
-  if (proposal.status !== 'pending') return { applied: false, message: 'This change was already settled.' };
   switch (proposal.kind) {
     case 'moveBlock': {
       const blockId = proposal.payload.blockId as BlockId | undefined;
@@ -943,11 +948,49 @@ export async function applyCoachProposal(
   }
 }
 
+const proposalQueues = new WeakMap<LocalStore, Promise<unknown>>();
+
+async function applyCoachProposalNow(
+  store: LocalStore,
+  proposal: CoachProposal,
+  now: Date,
+): Promise<ApplyProposalResult> {
+  const messages = await store.coachMessages.list();
+  const stored = messages.find((message) => message.proposal?.id === proposal.id)?.proposal;
+  const current = stored ?? proposal;
+  if (current.status !== 'pending') return { applied: false, message: 'This change was already settled.' };
+  const result = await applyProposal(store, current, now);
+  if (result.applied) {
+    for (const message of messages) {
+      if (message.proposal?.id === current.id) {
+        await store.coachMessages.save({ ...message, proposal: { ...message.proposal, status: 'kept' } });
+      }
+    }
+  }
+  return result;
+}
+
+export async function applyCoachProposal(
+  store: LocalStore,
+  proposal: CoachProposal,
+  now: Date = new Date(),
+): Promise<ApplyProposalResult> {
+  const previous = proposalQueues.get(store) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(() => applyCoachProposalNow(store, proposal, now));
+  proposalQueues.set(store, next);
+  try {
+    return await next;
+  } finally {
+    if (proposalQueues.get(store) === next) proposalQueues.delete(store);
+  }
+}
+
 export interface CoachProviderRequest {
   system: string;
   messages: { role: 'user' | 'assistant'; content: string }[];
   settings: CoachProviderSettings;
   fetchImpl?: typeof fetch;
+  timeoutMs?: number;
 }
 
 export interface CoachProvider {
@@ -963,25 +1006,32 @@ export const openAiCompatibleProvider: CoachProvider = {
     if (!/^https?:\/\//i.test(baseUrl)) throw new Error('Add an http(s) endpoint URL for your provider.');
     if (!settings.model.trim()) throw new Error('Add a model name for your provider.');
     const fetchImpl = request.fetchImpl ?? fetch;
-    const response = await fetchImpl(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(settings.apiKey.trim() ? { Authorization: `Bearer ${settings.apiKey.trim()}` } : {}),
-      },
-      body: JSON.stringify({
-        model: settings.model.trim(),
-        messages: [{ role: 'system', content: request.system }, ...request.messages],
-        temperature: 0.4,
-      }),
-    });
-    if (!response.ok) throw new Error(`Provider returned ${response.status}`);
-    const data = (await response.json()) as {
-      choices?: { message?: { content?: string | null } }[];
-    };
-    const content = data.choices?.[0]?.message?.content?.trim();
-    if (!content) throw new Error('Provider returned an empty answer.');
-    return content;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), request.timeoutMs ?? 15_000);
+    try {
+      const response = await fetchImpl(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(settings.apiKey.trim() ? { Authorization: `Bearer ${settings.apiKey.trim()}` } : {}),
+        },
+        body: JSON.stringify({
+          model: settings.model.trim(),
+          messages: [{ role: 'system', content: request.system }, ...request.messages],
+          temperature: 0.4,
+        }),
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`Provider returned ${response.status}`);
+      const data = (await response.json()) as {
+        choices?: { message?: { content?: string | null } }[];
+      };
+      const content = data.choices?.[0]?.message?.content?.trim();
+      if (!content) throw new Error('Provider returned an empty answer.');
+      return content;
+    } finally {
+      clearTimeout(timeout);
+    }
   },
 };
 
@@ -1021,8 +1071,8 @@ export interface AskCoachInput {
 }
 
 export interface AskCoachResult {
-  thread: CoachThread;
-  userMessage: CoachMessage;
+  thread: CoachThread | null;
+  userMessage: CoachMessage | null;
   coachMessage: CoachMessage | null;
   reply: CoachReply;
   usedProvider: boolean;
@@ -1033,17 +1083,18 @@ export async function askCoach(store: LocalStore, input: AskCoachInput): Promise
   const prompt = input.prompt.trim();
   if (!prompt) throw new Error('A prompt is required');
   const ctx = await loadCoachContext(store, now);
+  const reply = respondLocally(ctx, prompt);
+
+  if (reply.action === 'startDailySync' || reply.action === 'startWeeklySync') {
+    return { thread: null, userMessage: null, coachMessage: null, reply, usedProvider: false };
+  }
+
   const thread = input.threadId
     ? (await store.coachThreads.get(input.threadId)) ?? (await createCoachThread(store, { title: prompt.slice(0, 48), now }))
     : await createCoachThread(store, { title: prompt.slice(0, 48), now });
   const userMessage = await appendCoachMessage(store, { threadId: thread.id, role: 'user', body: prompt, now });
   const settings = await getAppSettings(store);
   const provider = settings.coach.provider;
-  const reply = respondLocally(ctx, prompt);
-
-  if (reply.action === 'startDailySync' || reply.action === 'startWeeklySync') {
-    return { thread, userMessage, coachMessage: null, reply, usedProvider: false };
-  }
 
   if (provider.mode === 'openai-compatible' && provider.baseUrl.trim() && provider.model.trim()) {
     try {
@@ -1057,15 +1108,17 @@ export async function askCoach(store: LocalStore, input: AskCoachInput): Promise
         settings: provider,
         fetchImpl: input.fetchImpl,
       });
+      if (reply.memory) await addCoachMemory(store, { text: reply.memory.text, kind: reply.memory.kind, source: 'chat', now });
       const coachMessage = await appendCoachMessage(store, {
         threadId: thread.id,
         role: 'coach',
         body: answer,
         suggestions: reply.suggestions,
+        proposal: reply.proposal,
         source: 'llm',
         now,
       });
-      return { thread, userMessage, coachMessage, reply: { ...reply, body: answer, proposal: null }, usedProvider: true };
+      return { thread, userMessage, coachMessage, reply: { ...reply, body: answer }, usedProvider: true };
     } catch {
       const body = `${reply.body}\n\nYour provider couldn't be reached, so I answered locally.`;
       const coachMessage = await appendCoachMessage(store, {
@@ -1103,11 +1156,50 @@ export function syncQuestions(kind: CoachSyncKind): string[] {
     : ['How did this week go — what worked and what slipped?', 'What will you change next week?'];
 }
 
-export async function findActiveSync(store: LocalStore, kind: CoachSyncKind, todayKey: DateKey): Promise<SyncSession | null> {
+export async function findActiveSync(
+  store: LocalStore,
+  kind: CoachSyncKind,
+  todayKey: DateKey,
+  syncId?: string,
+): Promise<SyncSession | null> {
   const sessions = await store.syncSessions.list();
   return (
-    sessions.find((session) => session.kind === kind && session.date === todayKey && session.status === 'in_progress') ?? null
+    sessions.find(
+      (session) =>
+        session.kind === kind &&
+        session.date === todayKey &&
+        session.status === 'in_progress' &&
+        (syncId ? session.syncId === syncId : true),
+    ) ?? null
   );
+}
+
+export function isSyncScheduledNow(sync: Pick<CoachSync, 'enabled' | 'time' | 'weekdays'>, now: Date): boolean {
+  if (!sync.enabled) return false;
+  if (sync.weekdays.length > 0 && !sync.weekdays.includes(now.getDay())) return false;
+  const [hours, minutes] = sync.time.split(':').map(Number);
+  const scheduled = (hours ?? 0) * 60 + (minutes ?? 0);
+  return now.getHours() * 60 + now.getMinutes() >= scheduled;
+}
+
+export function syncPromptDue(
+  syncs: readonly CoachSync[],
+  sessions: readonly SyncSession[],
+  now: Date,
+): CoachSync | null {
+  const todayKey = toDateKey(now);
+  for (const sync of syncs) {
+    if (!isSyncScheduledNow(sync, now)) continue;
+    const done = sessions.some(
+      (session) =>
+        session.kind === sync.kind &&
+        session.date === todayKey &&
+        session.status === 'completed' &&
+        (session.syncId === sync.id || (session.syncId === null && sync.id === sync.kind)),
+    );
+    if (!done) return sync;
+  }
+  return null;
 }
 
 export async function syncDue(store: LocalStore, kind: CoachSyncKind, todayKey: DateKey): Promise<boolean> {
@@ -1124,20 +1216,37 @@ export interface StartSyncResult {
   messages: CoachMessage[];
 }
 
-export async function startSync(store: LocalStore, kind: CoachSyncKind, now: Date = new Date()): Promise<StartSyncResult> {
+const syncQueues = new WeakMap<LocalStore, Promise<unknown>>();
+
+async function startSyncNow(
+  store: LocalStore,
+  kind: CoachSyncKind,
+  now: Date,
+  syncId?: string,
+): Promise<StartSyncResult> {
   const todayKey = toDateKey(now);
-  const existing = await findActiveSync(store, kind, todayKey);
+  const syncs = await ensureCoachSyncs(store, now);
+  const requested = syncId ? syncs.find((item) => item.id === syncId) ?? null : null;
+  if (requested && !requested.enabled) throw new Error('That sync is paused.');
+  const sync =
+    requested ??
+    syncs.find((item) => item.id === kind && item.enabled) ??
+    syncs.find((item) => item.kind === kind && item.enabled) ??
+    syncs.find((item) => item.id === kind) ??
+    null;
+  const existing = await findActiveSync(store, kind, todayKey, sync?.id);
   if (existing) {
     const thread = existing.threadId ? await store.coachThreads.get(existing.threadId) : null;
     if (thread) {
       return { session: existing, thread, messages: await getCoachMessages(store, thread.id) };
     }
   }
-  const label = kind === 'daily' ? 'Daily sync' : 'Weekly sync';
+  const label = sync?.name ?? (kind === 'daily' ? 'Daily sync' : 'Weekly sync');
   const thread = await createCoachThread(store, { title: `${label} · ${todayKey}`, kind: kind === 'daily' ? 'dailySync' : 'weeklySync', now });
   const session = syncSessionSchema.parse({
     id: newSyncSessionId(),
     kind,
+    syncId: sync?.id ?? null,
     date: todayKey,
     threadId: thread.id,
     status: 'in_progress',
@@ -1148,13 +1257,31 @@ export async function startSync(store: LocalStore, kind: CoachSyncKind, now: Dat
   });
   await store.syncSessions.save(session);
   const question = syncQuestions(kind)[0] ?? '';
+  const greeting = sync && !sync.builtIn ? `Ready for ${sync.name}?` : kind === 'daily' ? 'Ready for our sync?' : 'Ready for our weekly sync?';
+  const instructions = sync?.instructions.trim();
   const message = await appendCoachMessage(store, {
     threadId: thread.id,
     role: 'coach',
-    body: kind === 'daily' ? `Ready for our sync? ${question}` : `Ready for our weekly sync? ${question}`,
+    body: `${greeting} ${question}${instructions ? `\n\n${instructions}` : ''}`,
     now,
   });
   return { session, thread, messages: [message] };
+}
+
+export async function startSync(
+  store: LocalStore,
+  kind: CoachSyncKind,
+  now: Date = new Date(),
+  syncId?: string,
+): Promise<StartSyncResult> {
+  const previous = syncQueues.get(store) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(() => startSyncNow(store, kind, now, syncId));
+  syncQueues.set(store, next);
+  try {
+    return await next;
+  } finally {
+    if (syncQueues.get(store) === next) syncQueues.delete(store);
+  }
 }
 
 export interface AnswerSyncResult {
@@ -1171,6 +1298,7 @@ export async function answerSync(
 ): Promise<AnswerSyncResult> {
   const session = await store.syncSessions.get(sessionId);
   if (!session) throw new Error('Sync session not found');
+  if (session.status === 'completed') throw new Error('This sync is already complete.');
   const threadId = session.threadId;
   if (!threadId) throw new Error('Sync session has no thread');
   const trimmed = answer.trim();
