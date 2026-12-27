@@ -54,11 +54,12 @@ function assertId(value: unknown): asserts value is string {
 let runtime: DesktopRuntime | null = null;
 let pendingDeepLinkRoute: string | null = null;
 
-function handleDeepLink(url: string): void {
+function handleDeepLink(url: string): boolean {
   const target = parseDeepLink(url);
-  if (!target) return;
+  if (!target) return false;
   if (runtime) runtime.sendNavigate({ route: target.route, type: 'open_link' });
   else pendingDeepLinkRoute = target.route;
+  return true;
 }
 
 function registerDeepLinkProtocol(): void {
@@ -242,8 +243,7 @@ if (!gotLock) {
 } else {
   app.on('second-instance', (_event, commandLine) => {
     const link = deepLinkFromArgv(commandLine);
-    if (link) handleDeepLink(link);
-    else showMainWindow();
+    if (!link || !handleDeepLink(link)) showMainWindow();
   });
 
   app.on('open-url', (event, url) => {

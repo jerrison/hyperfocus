@@ -4,7 +4,7 @@ Scope: the Windows desktop client built from the shared codebase — Electron sh
 
 ## What runs on Windows
 
-- **Helper (`sffocuswatch.exe`)**: Go module `apps/desktop/native/windows-helper`, built by `apps/desktop/scripts/build-helper.mjs` on `win32` (`go build`, `CGO_ENABLED=0`, `GOOS=windows`, host arch) into `apps/desktop/resources/sffocuswatch.exe`, bundled as an extra resource by `electron-builder.yml`. The build fails if Go cannot start or the compile fails.
+- **Helper (`sffocuswatch.exe`)**: Go module `apps/desktop/native/windows-helper`, built by `apps/desktop/scripts/build-helper.mjs` on `win32` or with `--windows` from any host (`go build`, `CGO_ENABLED=0`, `GOOS=windows`, host arch) into `apps/desktop/resources/sffocuswatch.exe`, bundled as an extra resource by `electron-builder.yml`. `package:win` passes `--windows`, so a clean macOS or Linux checkout with Go builds the helper too. The build fails if Go cannot start or the compile fails.
   - Subcommands: `installed-apps`, `list-apps`, `shield --apps <csv> [--allow <csv>] [--block-all] [--exempt <csv>] [--dry-run]`, `watch --apps <csv> [--dry-run]`, `--version`, `--help`.
   - App identity is the lower-case executable name (`slack.exe`, `chrome.exe`), matching `WINDOWS_SYSTEM.ownsApp` (`isWindowsApp` checks the `.exe` suffix) in `packages/core/src/blocking.ts`.
   - Exempt: `superfocus.exe`, `superfocus staging.exe`, `superfocus clone.exe` (the clone's own exe), `explorer.exe`, `sffocuswatch.exe`, `electron.exe`, the helper's own exe name and any `--exempt` list. The same names are filtered out of `installed-apps` and `list-apps`.

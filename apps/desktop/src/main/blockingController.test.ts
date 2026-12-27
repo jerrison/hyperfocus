@@ -42,6 +42,7 @@ class FakeHelper implements HelperRunner {
   readonly spawned: SpawnedProcess[] = [];
   readonly jsonCalls: string[][] = [];
   readonly jsonResults = new Map<string, unknown>();
+  readonly jsonGates = new Map<string, Promise<void>>();
   pathValue: string | null = '/fake/sffocuswatch';
 
   path(): string | null {
@@ -54,6 +55,8 @@ class FakeHelper implements HelperRunner {
 
   async runJson<T>(args: string[]): Promise<T | null> {
     this.jsonCalls.push(args);
+    const gate = this.jsonGates.get(args[0] ?? '');
+    if (gate) await gate;
     return (this.jsonResults.get(args[0] ?? '') as T) ?? null;
   }
 
@@ -537,6 +540,31 @@ describe('BlockingController', () => {
 
     await h.controller.showBlocked(SLACK, 'Slack');
     expect(h.shield.shown.at(-1)?.kind).toBe('lock');
+  });
+
+  it('shows the shield before the installed-app icon scan finishes', async () => {
+    const h = await setup();
+    await addFocusLock(h);
+    let release: () => void = () => undefined;
+    h.helper.jsonGates.set(
+      'installed-apps',
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    h.helper.jsonResults.set('installed-apps', [
+      { name: 'Slack', bundleId: SLACK, icon: 'data:image/png;base64,AA==' },
+    ]);
+    await h.controller.refresh();
+
+    await h.controller.showBlocked(SLACK, 'Slack');
+    expect(h.shield.shown.at(-1)?.kind).toBe('lock');
+    expect(h.shield.shown.at(-1)?.appIcon).toBeNull();
+
+    release();
+    await flush();
+    await flush();
+    expect(h.shield.pushed.at(-1)?.appIcon).toBe('data:image/png;base64,AA==');
   });
 
   it('unlocks a budget limit for today with a journal reason', async () => {

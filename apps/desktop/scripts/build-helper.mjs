@@ -82,6 +82,6 @@ export function buildHelper(options = {}) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const result = buildHelper();
+  const result = process.argv.includes('--windows') ? buildWindowsHelper({ platform: 'win32' }) : buildHelper();
   if (!result.built && (result.reason === 'compile-error' || result.reason === 'spawn-error')) process.exit(1);
 }

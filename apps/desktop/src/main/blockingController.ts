@@ -319,16 +319,18 @@ export class BlockingController {
     const system = desktopSystem(this.#deps.platform);
     const window = system ? findWindowForApp(state.activeWindows, bundleId, system) : null;
     if (window) {
-      const icon = await this.#findAppIcon(bundleId);
-      this.#show(this.#lockData(window, appName, icon));
+      const data = this.#lockData(window, appName, this.#cachedIcon(bundleId));
+      this.#show(data);
+      if (data.appIcon === null) void this.#updateShieldIcon(bundleId, data);
       return;
     }
     if ((await getToolkitSettings(store)).extensions.attentionBudget) {
       const snapshot = await this.#deps.budget.snapshot(toDateKey(now));
       const status = budgetLimitForApp(snapshot.statuses, bundleId);
       if (status) {
-        const icon = await this.#findAppIcon(bundleId);
-        this.#show(this.#budgetData(status, snapshot.dateKey, appName, icon));
+        const data = this.#budgetData(status, snapshot.dateKey, appName, this.#cachedIcon(bundleId));
+        this.#show(data);
+        if (data.appIcon === null) void this.#updateShieldIcon(bundleId, data);
         return;
       }
     }
@@ -487,6 +489,10 @@ export class BlockingController {
     return installed.find((app) => app.bundleId.toLowerCase() === key)?.name ?? null;
   }
 
+  #cachedIcon(bundleId: string): string | null {
+    return this.#iconCache.get(bundleId.toLowerCase()) ?? null;
+  }
+
   async #findAppIcon(bundleId: string): Promise<string | null> {
     const key = bundleId.toLowerCase();
     if (this.#iconCache.has(key)) return this.#iconCache.get(key) ?? null;
@@ -495,6 +501,16 @@ export class BlockingController {
     const icon = match?.icon ?? null;
     this.#iconCache.set(key, icon);
     return icon;
+  }
+
+  async #updateShieldIcon(bundleId: string, data: ShieldLockData | ShieldBudgetData): Promise<void> {
+    const icon = await this.#findAppIcon(bundleId);
+    if (!icon) return;
+    const shown = this.#shown;
+    if (!shown || shown.kind !== data.kind || this.#identity(shown) !== this.#identity(data)) return;
+    const next: ShieldWindowData = { ...shown, appIcon: icon };
+    this.#shown = next;
+    this.#deps.shield.push(next);
   }
 
   async listInstalledApps(): Promise<InstalledAppInfo[]> {

@@ -17,6 +17,7 @@ const windowsHelperShield = readFileSync(
   'utf8',
 );
 const buildHelperSource = readFileSync(fileURLToPath(new URL('../../scripts/build-helper.mjs', import.meta.url)), 'utf8');
+const packageJsonSource = readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8');
 const builderConfig = readFileSync(fileURLToPath(new URL('../../electron-builder.yml', import.meta.url)), 'utf8');
 const mainIndexSource = readFileSync(fileURLToPath(new URL('./index.ts', import.meta.url)), 'utf8');
 const windowsSource = readFileSync(fileURLToPath(new URL('./windows.ts', import.meta.url)), 'utf8');
@@ -110,6 +111,8 @@ describe('mechanics: Windows helper and shell', () => {
     expect(buildHelperSource).toContain('buildWindowsHelper');
     expect(buildHelperSource).toContain("GOOS: 'windows'");
     expect(buildHelperSource).toContain('sffocuswatch.exe');
+    expect(buildHelperSource).toContain("process.argv.includes('--windows')");
+    expect(packageJsonSource).toContain('node scripts/build-helper.mjs --windows && electron-vite build && electron-builder --win');
     expect(builderConfig).toContain('from: resources/sffocuswatch.exe');
     expect(builderConfig).toContain('to: sffocuswatch.exe');
     expect(builderConfig).toContain('icon: resources/icon.ico');
