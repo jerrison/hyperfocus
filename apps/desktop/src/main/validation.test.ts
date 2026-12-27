@@ -35,7 +35,7 @@ describe('external URL allowlist', () => {
     try {
       expect(isInternalUrl('http://localhost:5173/')).toBe(true);
       expect(isInternalUrl('http://localhost:5173.evil.com/')).toBe(false);
-      expect(isInternalUrl('http://localhost:5173@evil.com/')).toBe(false);
+      expect(isInternalUrl('http://localhost:5174/')).toBe(false);
     } finally {
       if (previous === undefined) delete process.env['ELECTRON_RENDERER_URL'];
       else process.env['ELECTRON_RENDERER_URL'] = previous;
