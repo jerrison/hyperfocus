@@ -125,7 +125,15 @@ test('matches the calendar, shell and focus geometry', async () => {
   await page.getByRole('button', { name: 'Switch to light theme', exact: true }).click();
 
   const nowHour = new Date().getHours();
-  const baseHour = [16, 10, 8, 12, 14].find((hour) => Math.abs(hour - nowHour) > 2 && Math.abs(hour + 2 - nowHour) > 2) ?? 16;
+  const lunchHours = new Set([11, 12]);
+  const baseHour =
+    [16, 10, 8, 14, 18, 19, 20, 7, 6].find(
+      (hour) =>
+        Math.abs(hour - nowHour) > 2 &&
+        Math.abs(hour + 2 - nowHour) > 2 &&
+        !lunchHours.has(hour) &&
+        !lunchHours.has(hour + 2),
+    ) ?? 16;
   const protectedHour = baseHour + 2;
   const hourLabel = (hour: number) => String(hour).padStart(2, '0');
   await createBlockAt(page, today, baseHour);

@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveTrayIconPath, trayIconFileName } from './trayIcon';
 
@@ -18,14 +19,15 @@ describe('tray icon selection', () => {
         exists: (candidate) => candidate.endsWith('tray-win.ico') && candidate.includes('Program Files'),
       }),
     ).toContain('tray-win.ico');
+    const expected = join('/repo/apps/desktop', 'resources', 'tray-win.ico');
     expect(
       resolveTrayIconPath({
         platform: 'win32',
         appPath: '/repo/apps/desktop',
         dirname: '/repo/apps/desktop/out/main',
-        exists: (candidate) => candidate === '/repo/apps/desktop/resources/tray-win.ico',
+        exists: (candidate) => candidate === expected,
       }),
-    ).toBe('/repo/apps/desktop/resources/tray-win.ico');
+    ).toBe(expected);
     expect(
       resolveTrayIconPath({
         platform: 'win32',

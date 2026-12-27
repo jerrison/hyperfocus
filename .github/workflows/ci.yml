@@ -28,6 +28,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Install Electron binary
+        run: pnpm --filter @superfocus/desktop run install:electron
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
@@ -72,6 +74,8 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Install Electron binary
+        run: pnpm --filter @superfocus/desktop run install:electron
       - name: Install Playwright Chromium (web build)
         run: pnpm --filter @superfocus/desktop exec playwright install chromium
       - run: pnpm test:e2e
@@ -99,6 +103,8 @@ jobs:
           go-version-file: apps/desktop/native/windows-helper/go.mod
           cache-dependency-path: apps/desktop/native/windows-helper/go.mod
       - run: pnpm install --frozen-lockfile
+      - name: Install Electron binary
+        run: pnpm --filter @superfocus/desktop run install:electron
       - name: Windows helper unit tests (Go)
         working-directory: apps/desktop/native/windows-helper
         run: go test ./...

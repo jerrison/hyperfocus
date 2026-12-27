@@ -87,14 +87,14 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 
 | MECHANICS.md row | Value | Status | Evidence |
 | --- | --- | --- | --- |
-| apps that are never closed | itself, Finder, System Settings, Screenshot, VoiceOver Utility | Match | `core/mechanics.test.ts` exempt ids; `apps/desktop/src/main/mechanics.test.ts` Swift source; `e2e/mechanics.spec.ts` helper dry-run |
+| apps that are never closed | itself, Finder, System Settings, Screenshot, VoiceOver Utility (macOS); `superfocus.exe`, `superfocus staging.exe`, `explorer.exe` (Windows) | Match | `core/mechanics.test.ts` exempt ids; `apps/desktop/src/main/mechanics.test.ts` Swift and Go helper sources; `e2e/mechanics.spec.ts` helper dry-run (macOS and Windows runners) |
 | what is closed | apps on the list, matched by bundle id, upper or lower case | Match | `core/mechanics.test.ts`; `apps/desktop/native/sffocuswatch.swift`; `e2e/mechanics.spec.ts` |
 | allow only these apps | closes every other normal app in the app folders; an empty list closes nothing | **Fixed in this PR** | `sffocuswatch.swift` returns `!allow.isEmpty && !allow.contains(id)` when `--allow` is specified, so `--allow ""` closes nothing (`e2e/mechanics.spec.ts` dry-run targets `[]`); when active allowlists do not overlap the controller passes `--block-all` so every non-exempt app is blocked (`blockingController.test.ts` "blocks every app when allowlists do not overlap"; `e2e/mechanics.spec.ts` `--block-all` dry-run targets every non-exempt running app); `apps/desktop/src/main/mechanics.test.ts` Swift source; `core/mechanics.test.ts` allow-only |
-| app folders | /Applications, /System/Applications, ~/Applications | Match | `apps/desktop/src/main/mechanics.test.ts` Swift source |
+| app folders | /Applications, /System/Applications, ~/Applications (macOS); Start Menu shortcuts and uninstall registry keys (Windows) | Match | `apps/desktop/src/main/mechanics.test.ts` Swift source; `apps/desktop/native/windows-helper/apps_windows.go`; `apps/desktop/native/windows-helper/apps_windows_test.go` on the Windows runner |
 | app list depth | the folder and one folder down | Match | `apps/desktop/src/main/mechanics.test.ts` Swift source |
-| an app that was already open | hidden, never quit; the lock window shows only if it was in front | Match (source + dry-run only) | `apps/desktop/src/main/mechanics.test.ts` Swift source; real OS hiding is not exercised (gap) |
-| an app that is just being opened | asked to quit, forced if it refuses; the lock window shows | **Fixed in this PR** | `sffocuswatch.swift` now calls `terminate()` then `forceTerminate()` after 1 s if still running; `apps/desktop/src/main/mechanics.test.ts` Swift source; real OS quit is not exercised (gap) |
-| look again after | 0.3 s | Match | `apps/desktop/src/main/mechanics.test.ts` Swift source |
+| an app that was already open | hidden, never quit; the lock window shows only if it was in front | Match (source + dry-run only) | `apps/desktop/src/main/mechanics.test.ts` Swift and Go helper sources (macOS `hide()`, Windows `SW_MINIMIZE`); real OS hiding is not exercised (gap) |
+| an app that is just being opened | asked to quit, forced if it refuses; the lock window shows | **Fixed in this PR** | `sffocuswatch.swift` now calls `terminate()` then `forceTerminate()` after 1 s if still running; the Windows helper posts `WM_CLOSE` then terminates after 1 s (`apps/desktop/native/windows-helper/apps_windows.go`); `apps/desktop/src/main/mechanics.test.ts` Swift and Go helper sources; real OS quit is not exercised (gap) |
+| look again after | 0.3 s | Match | `apps/desktop/src/main/mechanics.test.ts` Swift and Go helper sources (`300 * time.Millisecond`); `apps/desktop/native/windows-helper/shield.go` |
 | away, app time not recorded, from | 180 s | Not built | Reality Tracking capture pipeline is absent; the helper has no tracking mode (gap) |
 | away, budget not counted, from | 300 s | Match | `apps/desktop/src/main/mechanics.test.ts` budget tracker constants; `budgetTracker.test.ts` idle threshold |
 | longest gap counted at once | 60 s | Match | `apps/desktop/src/main/mechanics.test.ts`; `budgetTracker.test.ts` gap cap |
@@ -133,14 +133,16 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | narrowest | 800 px | Match | `apps/desktop/src/main/mechanics.test.ts` `windows.ts`; `e2e/mechanics.spec.ts` main min size |
 | shortest | 600 px | Match | same |
 | window buttons at | 19, 15 px | Match | `apps/desktop/src/main/mechanics.test.ts` `windows.ts` `trafficLightPosition` |
+| Windows window | framed window with the app icon, no application menu, single instance, `superfocus-desktop://open?to=` deep links | Match | `apps/desktop/src/main/mechanics.test.ts` `index.ts`/`windows.ts`; `main/deepLink.test.ts`; `e2e/desktop.spec.ts`; `scripts/verify-packaged-windows.mjs` on the Windows runner |
 
 ## Controls
 
 | MECHANICS.md row | Value | Status | Evidence |
 | --- | --- | --- | --- |
-| add a task | Cmd+Shift+A | Match | `core/mechanics.test.ts` default shortcuts; `e2e/shortcuts.spec.ts` Meta+Shift+A opens task spotlight |
+| add a task | Cmd+Shift+A (macOS) / Ctrl+Shift+A (Windows) | Match | `core/mechanics.test.ts` default shortcuts; `e2e/shortcuts.spec.ts` opens task spotlight with the platform modifier; `ui/SettingsModal.test.tsx` Windows labels |
 | add a journal note | Cmd+Shift+J | Match | `core/mechanics.test.ts`; `e2e/shortcuts.spec.ts` Meta+Shift+J journal spotlight |
-| floating timer | Cmd+Shift+F | Match | `core/mechanics.test.ts`; `e2e/shortcuts.spec.ts` toggles Focus Timer |
+| floating timer | Cmd+Shift+F (macOS) / Ctrl+Shift+F (Windows) | Match | `core/mechanics.test.ts`; `e2e/shortcuts.spec.ts` toggles Focus Timer |
+| ask coach | Ctrl+Cmd+C (macOS) / Alt+Shift+C (Windows) | Match | `core/desktop.test.ts` `defaultShortcuts(false).askCoach`; `ui/SettingsModal.test.tsx` Windows labels; `e2e/shortcuts.spec.ts` in-app coach spotlight |
 | day, week, month | D, W, M | Match | `e2e/shortcuts.spec.ts`; `e2e/shell.spec.ts` keyboard shortcuts |
 | today | T | Match | `e2e/shortcuts.spec.ts` navigates to Calendar from Journal; `e2e/shell.spec.ts` resets the date to today |
 | chat | / | Match | `e2e/shortcuts.spec.ts` opens Coach and focuses the input |

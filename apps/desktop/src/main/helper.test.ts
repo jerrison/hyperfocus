@@ -32,6 +32,7 @@ describe('helper paths and invocation', () => {
   });
 
   it('resolves the packaged Windows helper from resources', () => {
+    const expected = join('/app/resources', 'sffocuswatch.exe');
     const resolved = resolveHelperPath({
       platform: 'win32',
       isPackaged: true,
@@ -39,12 +40,13 @@ describe('helper paths and invocation', () => {
       appPath: '/app/app.asar',
       dirname: '/app/out/main',
       env: {},
-      exists: (candidate) => candidate === '/app/resources/sffocuswatch.exe',
+      exists: (candidate) => candidate === expected,
     });
-    expect(resolved).toBe('/app/resources/sffocuswatch.exe');
+    expect(resolved).toBe(expected);
   });
 
   it('resolves the macOS helper from the dev resources folder', () => {
+    const expected = join('/repo/apps/desktop', 'resources', 'sffocuswatch');
     const resolved = resolveHelperPath({
       platform: 'darwin',
       isPackaged: false,
@@ -52,9 +54,9 @@ describe('helper paths and invocation', () => {
       appPath: '/repo/apps/desktop',
       dirname: '/repo/apps/desktop/out/main',
       env: {},
-      exists: (candidate) => candidate === '/repo/apps/desktop/resources/sffocuswatch',
+      exists: (candidate) => candidate === expected,
     });
-    expect(resolved).toBe('/repo/apps/desktop/resources/sffocuswatch');
+    expect(resolved).toBe(expected);
   });
 
   it('returns null on platforms without a helper and when no candidate exists', () => {

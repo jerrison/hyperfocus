@@ -64,7 +64,13 @@ if (command === 'installed-apps') {
 `;
 
 export async function launchApp(
-  options: { userDataDir?: string; skipOnboarding?: boolean; env?: Record<string, string> } = {},
+  options: {
+    userDataDir?: string;
+    skipOnboarding?: boolean;
+    env?: Record<string, string>;
+    args?: string[];
+    readySelector?: string;
+  } = {},
 ): Promise<AppSession> {
   const userDataDir = options.userDataDir ?? (await mkdtemp(join(tmpdir(), 'superfocus-e2e-')));
   const helperPath = join(userDataDir, 'fake-sffocuswatch.mjs');
@@ -72,7 +78,7 @@ export async function launchApp(
   const hostsFilePath = join(userDataDir, 'hosts');
   await writeFile(hostsFilePath, '127.0.0.1 localhost\n', 'utf8');
   const app = await electron.launch({
-    args: ['.'],
+    args: options.args ?? ['.'],
     cwd: desktopDir,
     executablePath: electronPath,
     env: {
@@ -87,7 +93,7 @@ export async function launchApp(
     },
   });
   const page = await app.firstWindow();
-  await page.waitForSelector('[aria-label="Calendar"]');
+  await page.waitForSelector(options.readySelector ?? '[aria-label="Calendar"]');
   await page.waitForFunction(() => !document.body.innerText.includes('Loading…'));
   if (options.skipOnboarding !== false) {
     const welcome = page.getByRole('dialog', { name: 'Welcome to Superfocus' });

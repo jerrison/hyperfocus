@@ -1,7 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { app } from 'electron';
+import { basename, join } from 'node:path';
+
+function isPackagedExecutable(): boolean {
+  if (process.env['ELECTRON_FORCE_IS_PACKAGED']) return true;
+  const execFile = basename(process.execPath).toLowerCase();
+  return process.platform === 'win32' ? execFile !== 'electron.exe' : execFile !== 'electron';
+}
 
 export interface HelperEvent {
   [key: string]: unknown;
@@ -44,9 +49,12 @@ export function resolveHelperPath(options: HelperPathOptions = {}): string | nul
   if (!fileName) return null;
   const exists = options.exists ?? existsSync;
   const candidates: string[] = [];
-  const isPackaged = options.isPackaged ?? app.isPackaged;
-  if (isPackaged) candidates.push(join(options.resourcesPath ?? process.resourcesPath, fileName));
-  candidates.push(join(options.appPath ?? app.getAppPath(), 'resources', fileName));
+  const isPackaged = options.isPackaged ?? isPackagedExecutable();
+  if (isPackaged) {
+    const resourcesPath = options.resourcesPath ?? process.resourcesPath;
+    if (resourcesPath) candidates.push(join(resourcesPath, fileName));
+  }
+  if (options.appPath) candidates.push(join(options.appPath, 'resources', fileName));
   candidates.push(join(options.dirname ?? __dirname, '../../resources', fileName));
   return candidates.find((candidate) => exists(candidate)) ?? null;
 }

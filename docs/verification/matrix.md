@@ -1,6 +1,6 @@
 # Feature and interaction verification matrix (GTD-279)
 
-Scope: every feature and interaction in HYPE-2 §8 (P0/P1/P2) and HYPE-3 §2 (mobile companion scope), mapped to automated tests (unit, component, E2E) and a visual check. Verified on 2026-12-27 against `main` at `fe29ed0` plus the GTD-279 PR (mechanics fixes, E2E harness, docs).
+Scope: every feature and interaction in HYPE-2 §8 (P0/P1/P2) and HYPE-3 §2 (mobile companion scope), mapped to automated tests (unit, component, E2E) and a visual check. Verified on 2026-12-27 against `main` at `fe29ed0` plus the GTD-279 PR (mechanics fixes, E2E harness, docs); the Windows runtime is verified on the GitHub Actions `windows-latest` runner in GTD-277 (`docs/verification/windows.md`).
 
 Legend:
 
@@ -165,7 +165,7 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 | Lock priority: earliest started first, budget last | ✅ | `core/mechanics.test.ts`; `core/blocking.test.ts` | — |
 | Native helper: exempt apps, block/allow, app folders/depth, hide vs quit, 0.3 s poll, empty allow list closes nothing, disjoint allowlists block every app (`--block-all`), force-quit fallback | ✅ | `main/helper.test.ts`; `main/mechanics.test.ts` Swift source; `main/blockingController.test.ts` disjoint allowlists; `e2e/mechanics.spec.ts` dry-run; `core/mechanics.test.ts` | Real OS hiding/closing not exercised (verification gap) |
 | Website blocking: managed hosts block + generated MV3 extension + localhost config/shield | ✅ | `e2e/blocking.spec.ts`; `main/websiteBlocker.test.ts`; `core/websites.test.ts` | Real `/etc/hosts` admin prompt and loading the extension in a real browser not exercised (verification gap) |
-| Windows helper | ⬜ | — | GTD-277 |
+| Windows helper (`sffocuswatch.exe`): installed-apps, list-apps, shield/watch, exempt `superfocus.exe`/`superfocus staging.exe`/`superfocus clone.exe`/`explorer.exe`/`sffocuswatch.exe`/`electron.exe`, 0.3 s poll, allow list, `--block-all`, dry-run | ✅ | `apps/desktop/native/windows-helper/*_test.go`; `main/helper.test.ts`; `main/mechanics.test.ts`; `e2e/mechanics.spec.ts` and `e2e/blocking.spec.ts` on the Windows runner; `docs/verification/windows.md` | Real OS closing/minimizing not exercised on Windows (dry-run + fake helper in E2E); icons via PowerShell |
 
 ### P1-12 Attention Budget
 
@@ -390,7 +390,7 @@ Platform tickets (not built yet):
 
 - **GTD-275** — macOS app: packaged unsigned app verified side by side in this pass; Developer ID signing + notarization and a release feed remain (needs Jerrison's words).
 - **GTD-276** — iOS companion app (HYPE-3 §2 mobile rows; comment added with the gap list).
-- **GTD-277** — Windows app (Windows helper not implemented; UI and controller are platform-gated).
+- **GTD-277** — Windows app: shipped on the shared codebase with the Go `sffocuswatch.exe` helper, Windows tray icon, no app menu, single instance, deep links, `Alt+Shift+C` ask-coach shortcut, and a GitHub Actions Windows job that runs the Go helper tests, unit tests, the full Playwright Electron E2E suite, captures Windows screenshots, builds the unsigned NSIS installer and verifies the packaged app launches. Signing and auto-update remain in GTD-333; see `docs/verification/windows.md`.
 - **GTD-278** — Android companion app (HYPE-3 §2 mobile rows; comment added with the gap list).
 
 Accepted differences (documented in `docs/verification/mechanics.md`):
@@ -409,4 +409,4 @@ Verification gaps (not automated; listed in README):
 - Real `/etc/hosts` administrator prompt and loading the generated extension in a real browser.
 - Audible audio output, OS notification banners, tray icon pixels, global shortcuts when another app owns the chord.
 - Live LLM provider call, real third-party integrations, OS login-item registration, actual screen recording/accessibility capture.
-- Windows/Android/iOS runtime (CI builds them; only macOS runs the E2E suite).
+- Windows runtime is exercised on the GitHub Actions `windows-latest` runner (Go helper tests, unit tests, Playwright Electron E2E, packaged app launch; see `docs/verification/windows.md`); Android/iOS runtime is not exercised (CI builds them only). Real OS app closing/minimizing by the helper is not exercised on either platform.
