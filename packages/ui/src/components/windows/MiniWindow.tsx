@@ -257,8 +257,9 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   };
 
   const endDrag = () => {
+    if (!dragRef.current) return;
     dragRef.current = null;
-    if (!resizeRef.current) void bridge?.widget?.refreshHover?.(!bubble);
+    if (!resizeRef.current && !bubble) void bridge?.widget?.refreshHover?.();
   };
 
   const startResize = async (event: ReactPointerEvent<HTMLElement>) => {
@@ -292,8 +293,9 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   };
 
   const endResize = () => {
+    if (!resizeRef.current) return;
     resizeRef.current = null;
-    if (!dragRef.current) void bridge?.widget?.refreshHover?.(!bubble);
+    if (!dragRef.current && !bubble) void bridge?.widget?.refreshHover?.();
   };
 
   if (bubble) {

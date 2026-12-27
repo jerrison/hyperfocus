@@ -49,7 +49,7 @@ function createWidgetBridge() {
     hide: vi.fn(async () => undefined),
     show: vi.fn(async () => undefined),
     focus: vi.fn(async () => undefined),
-    refreshHover: vi.fn(async (_expanded: boolean) => undefined),
+    refreshHover: vi.fn(async () => undefined),
     onHover: vi.fn((callback: (inside: boolean) => void) => {
       hoverCallback = callback;
       return () => undefined;
@@ -290,7 +290,7 @@ describe('MiniWindow', () => {
     act(() => harness.hover(false));
     expect(mini).toHaveAttribute('data-mini', 'false');
     fireEvent.pointerUp(dragHandle, { pointerId: 1 });
-    expect(harness.widget.refreshHover).toHaveBeenCalledWith(true);
+    expect(harness.widget.refreshHover).toHaveBeenCalledTimes(1);
     act(() => harness.hover(false));
     await waitFor(() => expect(mini).toHaveAttribute('data-mini', 'true'));
 
@@ -302,7 +302,7 @@ describe('MiniWindow', () => {
     act(() => harness.hover(false));
     expect(mini).toHaveAttribute('data-mini', 'false');
     fireEvent.pointerUp(resizeHandle, { pointerId: 2 });
-    expect(harness.widget.refreshHover).toHaveBeenLastCalledWith(true);
+    expect(harness.widget.refreshHover).toHaveBeenCalledTimes(2);
     act(() => harness.hover(true));
     expect(mini).toHaveAttribute('data-mini', 'false');
     act(() => harness.hover(false));

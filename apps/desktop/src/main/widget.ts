@@ -172,12 +172,12 @@ export class WidgetController {
     }, HOVER_POLL_MS);
   }
 
-  refreshHover(expanded: boolean): void {
+  refreshHover(): void {
     const window = this.getWindow();
     if (!window || !this.#hoverPoll) return;
     const point = screen.getCursorScreenPoint();
     const bounds = window.getBounds();
-    this.#applyHoverState(isPointInHoverZone(point, bounds, expanded), true);
+    this.#applyHoverState(isPointInHoverZone(point, bounds, true), true);
   }
 
   stopHoverPoll(): void {
