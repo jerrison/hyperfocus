@@ -30,10 +30,10 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | title gets two lines from | 72 px | Match | `ui/mechanics.test.tsx` block card thresholds |
 | time shown from block height | 55 px | Match | `ui/mechanics.test.tsx` |
 | compact block below | 28 px | Match | `ui/mechanics.test.tsx` |
-| unfinished deadlines and milestones shown all-day | yes | Match | `core/mechanics.test.ts`; `e2e/calendar.spec.ts` all-day row; `e2e/tasks.spec.ts` milestones |
-| finished deadlines shown all-day | no | Match | `e2e/calendar.spec.ts` all-day row; `core/calendar.test.ts` |
+| unfinished deadlines and milestones shown all-day | yes | Match | `e2e/calendar.spec.ts` all-day row (deadline + all-day block); `e2e/tasks.spec.ts` milestones; `core/calendar.test.ts` calendar data |
+| finished deadlines shown all-day | no | Match | `e2e/calendar.spec.ts` all-day row (clicking the deadline removes it) |
 | double-click makes a block of | 1 h | Match | `e2e/calendar.spec.ts` 16:00–17:00; `e2e/mechanics.spec.ts` |
-| sleep shading strength | 25 % | Match (corrected: light 3 %, dark 25 %) | `ui/mechanics.test.tsx` tokens; `e2e/mechanics.spec.ts` computed `--calendar-sleep-overlay` in both themes |
+| sleep shading strength | 25 % | Match (corrected: light 3 %, dark 25 %) | `ui/mechanics.test.tsx` sleep overlay tokens; `e2e/mechanics.spec.ts` computed `--calendar-sleep-overlay` in both themes |
 | coloured hatching on protected time | yes | Match (exact CSS) | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts` `repeating-linear-gradient(135deg … 22%)` |
 
 ## Defaults
@@ -43,9 +43,9 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | view | week | Match | `core/mechanics.test.ts` defaults; `ui/mechanics.test.tsx` starts on week |
 | clock | 24-hour | Match | `core/mechanics.test.ts` |
 | week starts | Monday | Match | `core/mechanics.test.ts` |
-| show scheduled tasks | yes | Match (default behaviour; no toggle) | `e2e/calendar.spec.ts` scheduled task blocks; accepted difference: the three display toggles are not exposed in Settings |
-| show tasks finished today | yes | Match (default behaviour; no toggle) | `e2e/tasks.spec.ts` Show completed; accepted difference |
-| show all finished tasks | no | Match (default behaviour; no toggle) | `e2e/tasks.spec.ts`; accepted difference |
+| show scheduled tasks | yes | Accepted difference | Default behaviour matches (`e2e/calendar.spec.ts` scheduled task blocks); the three calendar display toggles are not exposed — GTD-335 |
+| show tasks finished today | yes | Accepted difference | Default behaviour matches (`e2e/tasks.spec.ts` Show completed is the Tasks-page toggle); calendar display toggle not exposed — GTD-335 |
+| show all finished tasks | no | Accepted difference | Default behaviour matches; calendar display toggle not exposed — GTD-335 |
 | show archived goals | no | Match | `ui/mechanics.test.tsx` archived goals hidden; `e2e/tasks.spec.ts` archive |
 | protected time visible | yes | Match | `core/mechanics.test.ts`; `e2e/calendar.spec.ts` popover toggle |
 | protected time moves its blocks | yes | Match | `core/mechanics.test.ts`; `e2e/calendar.spec.ts` protected-time drag |
@@ -65,7 +65,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 
 | MECHANICS.md row | Value | Status | Evidence |
 | --- | --- | --- | --- |
-| bar height | 44 px | Match | `ui/mechanics.test.tsx` tokens; `e2e/mechanics.spec.ts` focus bar height |
+| bar height | 44 px | Match | `e2e/mechanics.spec.ts` focus bar height |
 | elapsed time | now − start − all pauses | Match | `core/mechanics.test.ts`; `core/focus.test.ts` |
 | clock format | mm:ss, h:mm:ss from one hour | Match | `core/mechanics.test.ts` |
 | break rhythm 1 | 25 / 5 min | Match | `core/mechanics.test.ts`; `e2e/focus.spec.ts` pomodoro |
@@ -81,7 +81,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | MECHANICS.md row | Value | Status | Evidence |
 | --- | --- | --- | --- |
 | on by default | yes | Match | `core/mechanics.test.ts` defaults; `e2e/focus.spec.ts` priming notice |
-| lead time | 120 s | Match | `core/mechanics.test.ts`; `e2e/settings.spec.ts` "2 minutes before"; `e2e/focus.spec.ts` reminders |
+| lead time | 120 s | Match | `core/mechanics.test.ts`; `e2e/settings.spec.ts` "2 min before"; `e2e/focus.spec.ts` reminders |
 
 ## Distractions
 
@@ -98,15 +98,15 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | away, app time not recorded, from | 180 s | Not built | Reality Tracking capture pipeline is absent; the helper has no tracking mode (gap) |
 | away, budget not counted, from | 300 s | Match | `apps/desktop/src/main/mechanics.test.ts` budget tracker constants; `budgetTracker.test.ts` idle threshold |
 | longest gap counted at once | 60 s | Match | `apps/desktop/src/main/mechanics.test.ts`; `budgetTracker.test.ts` gap cap |
-| daily budget at start | 30 min | Match | `core/mechanics.test.ts`; `ui/BlockingSettings.test.tsx` 30-minute default; `e2e/blocking.spec.ts` |
+| daily budget at start | 30 min | Match | `core/mechanics.test.ts`; `ui/BlockingSettings.test.tsx` 30-minute default |
 | budget heads-up, once a day, with | 5 min left | Match | `core/mechanics.test.ts`; `budgetTracker.test.ts`; `e2e/focus.spec.ts` budget heads-up notice |
 | budget used up | closed when used time reaches the limit; starts over each day | Match | `core/mechanics.test.ts`; `e2e/blocking.spec.ts` budget close/extend/unlock |
 | more time on the budget | 5 min | Match | `core/mechanics.test.ts`; `e2e/blocking.spec.ts` 300 s extension |
-| short unlock | 5 min, never past the end of the protected time | **Fixed in this PR** | `blockingController.ts` clamps the timed unlock `until` to `window.endMs`; `blockingController.test.ts` timed-clamp test; `core/mechanics.test.ts`; `e2e/blocking.spec.ts` timed unlock |
+| short unlock | 5 min, never past the end of the protected time | **Fixed in this PR** | `blockingController.ts` clamps the timed unlock `until` to `window.endMs`; `blockingController.test.ts` timed-clamp test; `core/mechanics.test.ts`; `e2e/blocking.spec.ts` covers the 5-minute timed unlock flow (its 30-minute block is not clamped) |
 | long unlock | until the protected time ends or the day is over; needs a reason | Match | `core/mechanics.test.ts`; `e2e/blocking.spec.ts` reason unlock; `ui/ShieldWindow.test.tsx` |
 | longest reason | 500 characters | Match | `core/mechanics.test.ts`; `blockingController.test.ts` reason cap |
 | focus session | can't be unlocked, only paused or finished | Match | `core/mechanics.test.ts`; `e2e/blocking.spec.ts` focus lock pause |
-| which lock is shown first | the one that started first; the budget last | Match | `core/mechanics.test.ts` |
+| which lock is shown first | the one that started first; the budget last | Match | `core/mechanics.test.ts` earliest-started ordering; `blockingController.test.ts` shows an active lock before a reached budget for the same app |
 | closing apps during sleep hours at start | no | Match | `core/mechanics.test.ts` sleep locks off by default |
 | hold to unlock at start | no | **Fixed in this PR** | `holdSeconds` is nullable and defaults to `null`; Settings → Distraction Blocking → Unlocking has an off-by-default "Hold to unlock" switch; the shield shows the reason form directly when off; `core/mechanics.test.ts`; `ui/BlockingSettings.test.tsx`; `ui/ShieldWindow.test.tsx`; `e2e/blocking.spec.ts` hold-off default and hold-on test |
 | hold to unlock choices | 10 (first), 20, 30, 60 s | Match | `core/mechanics.test.ts`; `ui/BlockingSettings.test.tsx`; `e2e/blocking.spec.ts` hold test |
@@ -117,7 +117,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 
 | MECHANICS.md row | Value | Status | Evidence |
 | --- | --- | --- | --- |
-| volume at start | 30 % | Match | `core/mechanics.test.ts`; `e2e/focus.spec.ts` Focus page shows 30 |
+| volume at start | 30 % | Match | `core/mechanics.test.ts`; `ui/Focus.test.tsx` default music settings volume 30 |
 | brown noise leak | 30 Hz | Match | `ui/mechanics.test.tsx` worklet parameters; `ui/audio/musicEngine.test.ts` |
 | brown noise drive | 0.023 | Match | same |
 | brown noise knee | 0.7 | Match | same |
@@ -132,7 +132,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | --- | --- | --- | --- |
 | narrowest | 800 px | Match | `apps/desktop/src/main/mechanics.test.ts` `windows.ts`; `e2e/mechanics.spec.ts` main min size |
 | shortest | 600 px | Match | same |
-| window buttons at | 19, 15 px | Match | `apps/desktop/src/main/mechanics.test.ts` `windows.ts` `trafficLightPosition`; `e2e/mechanics.spec.ts` |
+| window buttons at | 19, 15 px | Match | `apps/desktop/src/main/mechanics.test.ts` `windows.ts` `trafficLightPosition` |
 
 ## Controls
 
@@ -142,7 +142,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | add a journal note | Cmd+Shift+J | Match | `core/mechanics.test.ts`; `e2e/shortcuts.spec.ts` Meta+Shift+J journal spotlight |
 | floating timer | Cmd+Shift+F | Match | `core/mechanics.test.ts`; `e2e/shortcuts.spec.ts` toggles Focus Timer |
 | day, week, month | D, W, M | Match | `e2e/shortcuts.spec.ts`; `e2e/shell.spec.ts` keyboard shortcuts |
-| today | T | Match | `e2e/shortcuts.spec.ts` |
+| today | T | Match | `e2e/shortcuts.spec.ts` navigates to Calendar from Journal; `e2e/shell.spec.ts` resets the date to today |
 | chat | / | Match | `e2e/shortcuts.spec.ts` opens Coach and focuses the input |
 | side panel | Cmd+B | Match | `e2e/shell.spec.ts` keyboard shortcuts |
 | shortcuts work while another app is in front | no | Match (corrected: yes for the 5 global shortcuts) | `core/mechanics.test.ts` registers all five; `e2e/shortcuts.spec.ts` `getAppInfo().shortcutsRegistered`; packaged app reports all five registered. Registration is best-effort if another app owns the chord |

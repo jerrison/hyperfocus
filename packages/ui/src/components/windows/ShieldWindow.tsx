@@ -287,12 +287,12 @@ export function ShieldWindow({ bridge, data: initialData = null, onCommand }: Sh
               {SHIELD_COPY.timedUnlock}
             </button>
           ) : null}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-end gap-2">
             {holdSeconds !== null ? (
               <button
                 type="button"
                 onClick={() => setStage('locked')}
-                className="rounded-lg px-3 py-1.5 text-caption font-medium text-muted-foreground hover:bg-hover hover:text-foreground"
+                className="mr-auto rounded-lg px-3 py-1.5 text-caption font-medium text-muted-foreground hover:bg-hover hover:text-foreground"
               >
                 {SHIELD_COPY.back}
               </button>

@@ -456,6 +456,28 @@ describe('BlockingController', () => {
     expect(h.shield.hidden).toBe(1);
   });
 
+  it('shows an active lock before a reached budget for the same app', async () => {
+    const h = await setup();
+    await addFocusLock(h);
+    const limit = await createBudgetLimit(
+      h.store,
+      { name: 'Social', limitMinutes: 1, items: [{ kind: 'desktop_app', bundleId: SLACK, name: 'Slack', icon: null }] },
+      NOW,
+    );
+    await h.controller.refresh();
+    h.helper.last('watch')?.emit({ front: SLACK });
+    await flush();
+    await h.budget.tick();
+    h.advance(60_000);
+    await h.budget.tick();
+    const snapshot = await h.budget.snapshot(toDateKey(NOW));
+    const status = snapshot.statuses.find((item) => item.limit.id === limit.id);
+    if (!status) throw new Error('expected budget status');
+
+    await h.controller.showBlocked(SLACK, 'Slack');
+    expect(h.shield.shown.at(-1)?.kind).toBe('lock');
+  });
+
   it('unlocks a budget limit for today with a journal reason', async () => {
     const h = await setup();
     const limit = await createBudgetLimit(

@@ -21,7 +21,7 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 | 0–24 h grid, 72 px/h, 64 px time column, 28 px all-day row, 0.25 h snap, 5 px drag threshold | ✅ | `core/mechanics.test.ts`; `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts`; `e2e/calendar.spec.ts` | — |
 | Drag / resize with live snap, saved on release | ✅ | `e2e/calendar.spec.ts` move/resize; `e2e/mechanics.spec.ts` 20 px → 16:15 | — |
 | Double-click creates a 1 h block | ✅ | `e2e/calendar.spec.ts` 16:00–17:00; `e2e/mechanics.spec.ts` | — |
-| All-day row: unfinished deadlines/milestones, collapse, finished hidden | ✅ | `e2e/calendar.spec.ts` all-day row; `e2e/tasks.spec.ts` milestones; `core/mechanics.test.ts` | — |
+| All-day row: unfinished deadlines/milestones, collapse, finished hidden | ✅ | `e2e/calendar.spec.ts` all-day row; `e2e/tasks.spec.ts` milestones; `core/calendar.test.ts` | — |
 | Stack row: planned tasks, reorder, remove, start focus | ✅ | `e2e/tasks.spec.ts` Stack; `e2e/focus.spec.ts`; `core/mechanics.test.ts` plan-my-day | — |
 | Protected time: full width behind blocks, hatching, visible/moves blocks, sleep shading 3 % light / 25 % dark | ✅ | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts`; `e2e/calendar.spec.ts` protected drag and popover | Scope selector (full week) not exposed — accepted difference |
 | Block types: task, event, protected; habit tasks | ✅ | `e2e/calendar.spec.ts` type group; `e2e/tasks.spec.ts` habit; `core/domain.ts` | Ritual blocks (`dailySync`/`weeklySync`) exist in the schema but no UI creates them — GTD-335 |
@@ -93,7 +93,7 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 
 | Feature / interaction | Status | Evidence | Gap |
 | --- | --- | --- | --- |
-| Cmd+Shift+A task, Cmd+Shift+J journal, Cmd+Shift+C coach | ✅ | `e2e/shortcuts.spec.ts`; `core/mechanics.test.ts` | — |
+| Cmd+Shift+A task, Cmd+Shift+J journal, Cmd+Shift+C in-app coach spotlight (global ask-coach is Ctrl+Cmd+C) | ✅ | `e2e/shortcuts.spec.ts`; `core/mechanics.test.ts` | — |
 | Natural-language task parsing (time, duration, goal hashtag) | ✅ | `core/spotlight.test.ts`; `e2e/focus.spec.ts`; render `clone/15` | Unmatched `#hashtag` stays in the title — accepted difference |
 | Goal search and suggestions | ✅ | `core/spotlight.test.ts`; `e2e/focus.spec.ts` | — |
 | Journal note mode | ✅ | `e2e/focus.spec.ts`; render `clone/16` | — |
@@ -157,7 +157,7 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 | Lock during focus sessions, protected time, sleep, Top Thing | ✅ | `e2e/blocking.spec.ts` focus/protected/Top Thing; `core/blocking.test.ts` sleep; `ui/BlockingSettings.test.tsx` | — |
 | Shield window 420 px, centred one third down, lock/budget/focus/top-thing cards | ✅ | `e2e/mechanics.spec.ts`; `e2e/blocking.spec.ts`; `main/shieldWindow.test.ts`; `core/mechanics.test.ts`; render `clone/22` | — |
 | Hold-to-unlock opt-in (10/20/30/60 s, default off) | ✅ | `e2e/blocking.spec.ts` hold-off default and hold-on; `ui/BlockingSettings.test.tsx`; `ui/ShieldWindow.test.tsx`; `core/mechanics.test.ts` | — |
-| Timed 5-minute unlock clamped to protected end | ✅ | `e2e/blocking.spec.ts`; `main/blockingController.test.ts`; `core/mechanics.test.ts` | — |
+| Timed 5-minute unlock clamped to protected end | ✅ | `main/blockingController.test.ts` timed-clamp test; `core/mechanics.test.ts`; `e2e/blocking.spec.ts` covers the timed unlock flow | — |
 | Reason unlock saved to Journal (500-char cap) | ✅ | `e2e/blocking.spec.ts`; `core/mechanics.test.ts`; `main/blockingController.test.ts` | — |
 | Offline local unlock | ✅ | `ui/ShieldWindow.test.tsx`; `main/blockingController.test.ts` | Not exercised in E2E (unit/component only) |
 | Force unlock from Settings | ✅ | `e2e/blocking.spec.ts`; `core/blocking.test.ts` | — |
@@ -227,7 +227,7 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 
 | Feature / interaction | Status | Evidence | Gap |
 | --- | --- | --- | --- |
-| 7 stations, volume 30 %, mute/play, station picker | ✅ | `e2e/focus.spec.ts`; `core/mechanics.test.ts`; `ui/audio/musicEngine.test.ts` | — |
+| 7 stations, volume 30 %, mute/play, station picker | ✅ | `e2e/focus.spec.ts` controls; `core/mechanics.test.ts` and `ui/Focus.test.tsx` default volume 30; `ui/audio/musicEngine.test.ts` | — |
 | Chimes: 6 styles + off | ✅ | `core/music.test.ts`; `e2e/focus.spec.ts` | — |
 | Brown-noise worklet parameters | ✅ | `ui/mechanics.test.tsx`; `ui/audio/musicEngine.test.ts` | — |
 | Original mp3 drums and office loop | ➖ | — | Accepted difference: 7 generative WebAudio stations (office synthesized) |
@@ -295,50 +295,50 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 
 ## Mobile companion — HYPE-3 §2
 
-Legend for the original columns: ✅ present, ➖ not available on that platform, ❓ not confirmed. Clone status is for this repo: desktop = Electron app; web = shared web build (`packages/ui/dist/web`); iOS/Android = GTD-276 / GTD-278 (not built yet).
+Legend for the original columns: ✅ present, ➖ not available on that platform, ❓ not confirmed. Clone status is for this repo: desktop = Electron app; web = shared web build (`packages/ui/dist/web`); iOS/Android = GTD-276 / GTD-278 (not built yet). For the web build: **web ✅** = exercised by `e2e/web.spec.ts`; **web ◐** = the shared shell renders it but no web E2E covers it; **web ➖** = desktop-main only (the web build has no Electron bridge, so blocking enforcement, budget tracking, Top Thing lock, website blocking, tray, floating timer, global shortcuts and the reminder window do not run in a browser).
 
 | Feature | iOS | Android | Web | Desktop | Clone status | Evidence / gap |
 | --- | --- | --- | --- | --- | --- | --- |
-| Seasons & season planning | ➖ | ➖ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/season.spec.ts`; `e2e/web.spec.ts`; GTD-276/278 |
-| Goals, milestones, support areas, tasks, subtasks, estimates | ✅ | ✅ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/tasks.spec.ts`; `e2e/web.spec.ts`; subtask nesting GTD-332 |
-| Calendar views (Day / 3 Days / Week / Month) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ Day/Week/Month, web ✅; mobile ⬜ (3 Days missing) | `e2e/shell.spec.ts`; `e2e/web.spec.ts`; GTD-276/278 |
-| Time blocking / edit blocks / protected time | ✅ | ✅ | ✅ | ✅ | Desktop ✅, web ✅ (shared shell); mobile ⬜ | `e2e/calendar.spec.ts`; GTD-276/278 |
-| Stack (ordered task row + projected times) | ✅ | ✅ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/tasks.spec.ts`; GTD-276/278 |
-| Habits (consistency, widgets) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ habit tasks; mobile widgets ⬜ | `e2e/tasks.spec.ts`; GTD-276/278 |
-| Energy ratings & insights | ✅ | ✅ | ✅ | ✅ | Desktop ✅ energy rating in summary; insights ⬜ | `e2e/focus.spec.ts`; GTD-334 |
-| Journal (notes, photos, voice; import/export) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text/import/export; photos/voice ⬜ | `e2e/journal.spec.ts`; GTD-330 |
+| Seasons & season planning | ➖ | ➖ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/season.spec.ts`; GTD-276/278 |
+| Goals, milestones, support areas, tasks, subtasks, estimates | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ✅ tasks inline add (web.spec), ◐ goals/milestones/subtasks; mobile ⬜ | `e2e/tasks.spec.ts`; `e2e/web.spec.ts`; subtask nesting GTD-332 |
+| Calendar views (Day / 3 Days / Week / Month) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ Day/Week/Month; web ✅ Day/Week/Month (web.spec); mobile ⬜ (3 Days missing) | `e2e/shell.spec.ts`; `e2e/web.spec.ts`; GTD-276/278 |
+| Time blocking / edit blocks / protected time | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐ (shared shell, not E2E-tested); mobile ⬜ | `e2e/calendar.spec.ts`; GTD-276/278 |
+| Stack (ordered task row + projected times) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/tasks.spec.ts`; GTD-276/278 |
+| Habits (consistency, widgets) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ habit tasks; web ◐; mobile widgets ⬜ | `e2e/tasks.spec.ts`; GTD-276/278 |
+| Energy ratings & insights | ✅ | ✅ | ✅ | ✅ | Desktop ✅ energy rating in summary; insights ⬜; web ◐; mobile ⬜ | `e2e/focus.spec.ts`; GTD-334 |
+| Journal (notes, photos, voice; import/export) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text/import/export; photos/voice ⬜; web ✅ quick note + brain dump (web.spec); mobile ⬜ | `e2e/journal.spec.ts`; `e2e/web.spec.ts`; GTD-330 |
 | Stats (coach read, focused time, focus score, focus quality, where time went) | ✅ | ✅ | ✅ | ✅ | ⬜ | GTD-331 |
-| Coach chat (text, voice, images) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text; voice/images ⬜ | `e2e/coach.spec.ts`; GTD-334 |
-| Coach syncs (Daily 15 min, Weekly 30 min) | ✅ | ✅ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/coach.spec.ts`; `e2e/web.spec.ts` |
-| Coach read (On track / Adjust / Off track) | ✅ | ✅ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/coach.spec.ts`; `e2e/web.spec.ts` |
-| Coaching kickoff | ➖ | ➖ | ✅ | ✅ | Desktop 🟡 season kickoff CTA; coaching kickoff conversation ⬜ | `e2e/season.spec.ts`; GTD-334 |
-| Brain dump (voice / type / photo / screenshot → tasks) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text; voice/photo/screenshot ⬜ | `e2e/journal.spec.ts`; GTD-330 |
-| Focus sessions (timer, pause/resume, subtasks, complete, energy check, block time update) | ✅ | ✅ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/focus.spec.ts`; `e2e/web.spec.ts` |
+| Coach chat (text, voice, images) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text; voice/images ⬜; web ✅ suggestion conversation (web.spec); mobile ⬜ | `e2e/coach.spec.ts`; `e2e/web.spec.ts`; GTD-334 |
+| Coach syncs (Daily 15 min, Weekly 30 min) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/coach.spec.ts` |
+| Coach read (On track / Adjust / Off track) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/coach.spec.ts` |
+| Coaching kickoff | ➖ | ➖ | ✅ | ✅ | Desktop 🟡 season kickoff CTA; coaching kickoff conversation ⬜; web ◐; mobile ➖ | `e2e/season.spec.ts`; GTD-334 |
+| Brain dump (voice / type / photo / screenshot → tasks) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text; voice/photo/screenshot ⬜; web ✅ text → tasks (web.spec); mobile ⬜ | `e2e/journal.spec.ts`; `e2e/web.spec.ts`; GTD-330 |
+| Focus sessions (timer, pause/resume, subtasks, complete, energy check, block time update) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ✅ start/pause/resume/finish (web.spec); mobile ⬜ | `e2e/focus.spec.ts`; `e2e/web.spec.ts` |
 | Live Activity / lock-screen timer | ✅ | ➖ | ➖ | ➖ | ⬜ | GTD-276 |
 | Home-screen widgets (Schedule, Progress today, Habit, Habit grid, Quick actions) | ✅ | ✅ | ➖ | ➖ | ⬜ | GTD-276 / GTD-278 |
-| Mobile notifications (pre-block reminders, tap to open) | ✅ | ✅ | ➖ | ✅ | Desktop ✅ reminders; mobile ⬜ | `e2e/focus.spec.ts`; GTD-276/278 |
-| Focus music | ❓ | ❓ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/focus.spec.ts`; GTD-276/278 |
-| Pomodoro (25/5, 50/10, 90/15, custom) | ❓ | ❓ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/focus.spec.ts`; `e2e/web.spec.ts` |
+| Mobile notifications (pre-block reminders, tap to open) | ✅ | ✅ | ➖ | ✅ | Desktop ✅ reminders; web ➖; mobile ⬜ | `e2e/focus.spec.ts`; GTD-276/278 |
+| Focus music | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/focus.spec.ts`; GTD-276/278 |
+| Pomodoro (25/5, 50/10, 90/15, custom) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/focus.spec.ts`; GTD-276/278 |
 | Slack status during focus | ✅ | ✅ | ✅ | ✅ | ⬜ | GTD-329 |
 | Distraction Blocking — phone app blocking | ✅ | ✅ | ➖ | ➖ | ⬜ | GTD-276 / GTD-278 |
-| Distraction Blocking — website blocking | ❓ | ❓ | ✅ | ✅ | Desktop ✅ hosts + MV3 extension; web ✅ (shared shell) | `e2e/blocking.spec.ts`; loading the extension in a real browser not exercised |
-| Distraction Blocking — desktop app blocking | ➖ | ➖ | ➖ | ✅ | Desktop ✅; mobile ➖ | `e2e/blocking.spec.ts` |
-| Distraction Blocking presets (block/allow, locks, unlock rules) | ✅ | ✅ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/blocking.spec.ts`; `ui/BlockingSettings.test.tsx` |
-| Top Thing (one task/block per day; optional preset lock) | ❓ | ❓ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/blocking.spec.ts`; `ui/TopThing.test.tsx` |
-| Attention Budget (daily allowances; +5 min) | ❓ | ❓ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/blocking.spec.ts`; `core/budget.test.ts` |
-| Reality Tracking / Focus Quality Score | ➖ | ➖ | ➖ | ✅ | Desktop 🟡 toggle only; capture ⬜ | GTD-328 |
+| Distraction Blocking — website blocking | ❓ | ❓ | ✅ | ✅ | Desktop ✅ hosts + MV3 extension; web ➖ (desktop main only); mobile ⬜ | `e2e/blocking.spec.ts`; loading the extension in a real browser not exercised |
+| Distraction Blocking — desktop app blocking | ➖ | ➖ | ➖ | ✅ | Desktop ✅; web ➖; mobile ➖ | `e2e/blocking.spec.ts` |
+| Distraction Blocking presets (block/allow, locks, unlock rules) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐ settings UI only (no enforcement); mobile ⬜ | `e2e/blocking.spec.ts`; `ui/BlockingSettings.test.tsx` |
+| Top Thing (one task/block per day; optional preset lock) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐ UI only (no lock enforcement); mobile ⬜ | `e2e/blocking.spec.ts`; `ui/TopThing.test.tsx` |
+| Attention Budget (daily allowances; +5 min) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐ settings UI only (no tracking); mobile ⬜ | `e2e/blocking.spec.ts`; `core/budget.test.ts` |
+| Reality Tracking / Focus Quality Score | ➖ | ➖ | ➖ | ✅ | Desktop 🟡 toggle only; capture ⬜; web ➖; mobile ➖ | GTD-328 |
 | Meetings Coach (Fathom / Granola / Grain transcripts → reports) | ✅ | ✅ | ✅ | ✅ | ⬜ | GTD-329 / GTD-334 |
 | Writing Coach (Gmail / Slack sources → reports) | ✅ | ✅ | ✅ | ✅ | ⬜ | GTD-329 / GTD-334 |
-| Loops (scheduled / on-demand coach routines) | ❓ | ❓ | ✅ | ✅ | Desktop ✅, web ✅; mobile ⬜ | `e2e/toolkit.spec.ts` |
+| Loops (scheduled / on-demand coach routines) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/toolkit.spec.ts` |
 | Connectors (Gmail, Slack, Notion, Linear, Asana, Google Drive) | ❓ | ❓ | ✅ | ✅ | ⬜ | GTD-329 |
 | MCP connector | ➖ | ➖ | ✅ | ✅ | ⬜ | GTD-329 |
-| Calendar sync (Google, Outlook, Apple/iCloud, ICS; import/export) | ✅ | ✅ | ✅ | ✅ | Desktop 🟡 read-only `.ics`; sync ⬜ | `e2e/toolkit.spec.ts`; GTD-329 |
-| Integrations setup (Slack, Zoom, Fathom, Granola, Grain, Todoist/Google Tasks, ICS) | ➖ | ➖ | ✅ | ✅ | Desktop 🟡 local-first dialogs; real ⬜ | `e2e/toolkit.spec.ts`; GTD-329 |
-| Chrome extension website blocking | ➖ | ➖ | ✅ | ✅ | Desktop ✅ generated MV3 extension; real browser load not exercised | `e2e/blocking.spec.ts`; `main/websiteBlocker.test.ts` |
-| Global shortcuts / floating timer / tray / block reminders / auto-update / open at login | ➖ | ➖ | ➖ | ✅ | Desktop 🟡 all but auto-update | `e2e/shortcuts.spec.ts`; `e2e/focus.spec.ts`; GTD-333 |
+| Calendar sync (Google, Outlook, Apple/iCloud, ICS; import/export) | ✅ | ✅ | ✅ | ✅ | Desktop 🟡 read-only `.ics`; sync ⬜; web ◐; mobile ⬜ | `e2e/toolkit.spec.ts`; GTD-329 |
+| Integrations setup (Slack, Zoom, Fathom, Granola, Grain, Todoist/Google Tasks, ICS) | ➖ | ➖ | ✅ | ✅ | Desktop 🟡 local-first dialogs; real ⬜; web ◐; mobile ➖ | `e2e/toolkit.spec.ts`; GTD-329 |
+| Chrome extension website blocking | ➖ | ➖ | ✅ | ✅ | Desktop ✅ generated MV3 extension; web ➖; real browser load not exercised | `e2e/blocking.spec.ts`; `main/websiteBlocker.test.ts` |
+| Global shortcuts / floating timer / tray / block reminders / auto-update / open at login | ➖ | ➖ | ➖ | ✅ | Desktop 🟡 all but auto-update; web ➖; mobile ➖ | `e2e/shortcuts.spec.ts`; `e2e/focus.spec.ts`; GTD-333 |
 | Account deletion (30-day restore window) | ✅ | ✅ | ✅ | ✅ | ⬜ | GTD-337 |
 | Billing / plan purchase / plan change | ➖ | ➖ | ✅ | ✅ | ⬜ | GTD-337 |
-| Referral ("Give a month, get a month") | ❓ | ❓ | ✅ | ✅ | Desktop 🟡 placeholder tab; real ⬜ | `e2e/settings.spec.ts`; GTD-337 |
+| Referral ("Give a month, get a month") | ❓ | ❓ | ✅ | ✅ | Desktop 🟡 placeholder tab; real ⬜; web ◐; mobile ⬜ | `e2e/settings.spec.ts`; GTD-337 |
 | Spark 2027 bundle | ➖ | ➖ | ✅ | ✅ | ⬜ | GTD-337 |
 | Waitlist | ➖ | ➖ | ✅ | ✅ | ⬜ | GTD-337 |
 | Sandbox / demo routes | ➖ | ➖ | ✅ | ✅ | ⬜ | GTD-333 |
@@ -347,7 +347,7 @@ Mobile-only rows (Live Activity, widgets, phone app blocking, mobile notificatio
 
 ## Screens and interactions covered by E2E
 
-Every screen, route, modal, popover and overlay window has at least one Playwright `_electron` test (or the web-build Chromium test):
+Every product screen, route, modal, popover and overlay window has at least one Playwright `_electron` test (or the web-build Chromium test). The internal `/design` route (design-system reference page, not linked from the app) has no E2E test:
 
 | Screen / surface | E2E coverage |
 | --- | --- |

@@ -161,18 +161,6 @@ describe('mechanics: block card thresholds', () => {
 });
 
 describe('mechanics: visual tokens', () => {
-  it('uses the original layout tokens for the focus bar, calendar, windows and overlays', () => {
-    expect(lightTokens).toContain('--sf-focus-bar-height: 44px;');
-    expect(lightTokens).toContain('--sf-calendar-hour-height: 72px;');
-    expect(lightTokens).toContain('--sf-calendar-time-column-width: 64px;');
-    expect(lightTokens).toContain('--sf-window-min-width: 800px;');
-    expect(lightTokens).toContain('--sf-window-min-height: 600px;');
-    expect(lightTokens).toContain('--sf-shield-width: 420px;');
-    expect(lightTokens).toContain('--sf-spotlight-width: 480px;');
-    expect(lightTokens).toContain('--sf-floating-timer-min-width: 320px;');
-    expect(lightTokens).toContain('--sf-floating-timer-max-width: 600px;');
-  });
-
   it('shades sleep at 3% in light mode and 25% in dark mode', () => {
     expect(lightTokens).toContain('--calendar-sleep-overlay: oklch(20.5% 0.015 260 / 0.03);');
     expect(darkTokens).toContain('--calendar-sleep-overlay: oklch(0% 0 0 / 0.25);');

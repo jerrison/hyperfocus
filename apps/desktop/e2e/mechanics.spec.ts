@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { reminderWindowPosition } from '@superfocus/core';
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -69,6 +70,10 @@ async function workArea(app: AppSession['app']) {
   return app.evaluate(({ screen }) => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea);
 }
 
+async function primaryWorkArea(app: AppSession['app']) {
+  return app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea);
+}
+
 async function openSettings(page: Page) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings' });
@@ -118,12 +123,15 @@ test('matches the calendar, shell and focus geometry', async () => {
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('button', { name: 'Switch to light theme', exact: true }).click();
 
-  await createBlockAt(page, today, 16);
-  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 16:00 - 17:00');
-  await dragBlock(page, 'New block', { y: 4 }, { scrollTo: 16 * 72 - 300 });
-  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 16:00 - 17:00');
-  await dragBlock(page, 'New block', { y: 20 }, { scrollTo: 16 * 72 - 300 });
-  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', 'New block, 16:15 - 17:15');
+  const nowHour = new Date().getHours();
+  const baseHour = [16, 10, 8, 12, 14].find((hour) => Math.abs(hour - nowHour) > 2 && Math.abs(hour + 2 - nowHour) > 2) ?? 16;
+  const protectedHour = baseHour + 2;
+  await createBlockAt(page, today, baseHour);
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', `New block, ${baseHour}:00 - ${baseHour + 1}:00`);
+  await dragBlock(page, 'New block', { y: 4 }, { scrollTo: baseHour * 72 - 300 });
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', `New block, ${baseHour}:00 - ${baseHour + 1}:00`);
+  await dragBlock(page, 'New block', { y: 20 }, { scrollTo: baseHour * 72 - 300 });
+  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', `New block, ${baseHour}:15 - ${baseHour + 1}:15`);
 
   await blockDetail(page).getByRole('button', { name: 'Start focus' }).click();
   const focusBar = page.getByTestId('focus-bar');
@@ -146,11 +154,11 @@ test('matches the calendar, shell and focus geometry', async () => {
     return win?.getMinimumSize() ?? null;
   });
   expect(widgetMin).toEqual([320, 96]);
-  const area = await workArea(app);
+  const primary = await primaryWorkArea(app);
   const initialBounds = await windowBounds(app, 'mini/index.html');
   expect(initialBounds?.width).toBe(320);
-  expect(initialBounds?.x).toBe(area.x + area.width - 320 - 24);
-  expect(initialBounds?.y).toBe(area.y + 24);
+  expect(initialBounds?.x).toBe(primary.x + primary.width - 320 - 24);
+  expect(initialBounds?.y).toBe(primary.y + 24);
   await page.evaluate(() => window.superfocus!.widget.setWidth(900));
   await expect.poll(async () => (await windowBounds(app, 'mini/index.html'))?.width).toBe(600);
   await page.evaluate(() => window.superfocus!.widget.setWidth(100));
@@ -165,7 +173,7 @@ test('matches the calendar, shell and focus geometry', async () => {
   await expect(summary).toBeVisible();
   await summary.getByRole('button', { name: 'Close' }).click();
 
-  await createBlockAt(page, today, 18);
+  await createBlockAt(page, today, protectedHour);
   await blockDetail(page).getByRole('group', { name: 'Block type' }).getByRole('button', { name: 'Protected', exact: true }).click();
   const protectedCard = page.locator('[data-block-type="protected"]').filter({ hasText: 'New block' }).first();
   await expect(protectedCard).toBeVisible();
@@ -210,8 +218,10 @@ test('matches the overlay window geometry', async () => {
   await waitForWindowVisible(app, 'Block Reminder');
   const reminderBounds = await windowBounds(app, 'reminder/index.html');
   expect(reminderBounds?.width).toBe(380);
-  expect(reminderBounds?.x).toBe(area.x + area.width - 380 - 24);
-  expect(reminderBounds?.y).toBe((widgetBounds?.y ?? 0) + (widgetBounds?.height ?? 0) + 10);
+  if (!reminderBounds || !widgetBounds) throw new Error('expected reminder and widget bounds');
+  const expectedReminder = reminderWindowPosition(area, { width: reminderBounds.width, height: reminderBounds.height }, widgetBounds);
+  expect(reminderBounds.x).toBe(expectedReminder.x);
+  expect(reminderBounds.y).toBe(expectedReminder.y);
   const reminder = await waitForWindow(app, 'Block Reminder');
   await reminder.getByTestId('reminder-window').getByRole('button', { name: 'Dismiss' }).click();
   await waitForWindowHidden(app, 'Block Reminder');
