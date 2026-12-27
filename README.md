@@ -2,28 +2,34 @@
 
 A private, local-first clone of [Superfocus](https://www.superfocus.me/) for macOS, Windows, Android, and iOS. Every screen, flow, and mechanic is reproduced; all data stays on the device. There are no Superfocus servers and no login.
 
-This repository is the shared foundation (GTD-274): design docs from the round-1 grill, a pnpm monorepo, the shared React UI shell and design tokens, the local data layer, the Electron desktop shell, the Capacitor mobile shell, and CI. Feature screens and platform builds land in GTD-275–279.
+This repository is the shared foundation (GTD-274) plus the first feature slice (GTD-284): the local store with sample data, the main app shell (top bar, resizable navigation rail, right panel, coach bar, toasts), and the Day / Week / Month calendar. Feature screens and platform builds land in GTD-275–279 and GTD-282–286.
 
 ## Stack
 
-- **Shared UI** (`packages/ui`): React 19 + TypeScript + Vite, TanStack Router, TanStack Query, Radix UI, framer-motion, Recharts, Tailwind v4 with oklch CSS custom-property tokens, Zustand, zod, date-fns.
-- **Desktop** (`apps/desktop`): Electron + electron-vite + electron-builder for macOS and Windows.
+- **Shared UI** (`packages/ui`): React 19 + TypeScript + Vite, TanStack Router, TanStack Query, Radix UI, Hugeicons, sonner toasts, Tailwind v4 with oklch CSS custom-property tokens, Zustand (persisted UI state), zod, date-fns.
+- **Desktop** (`apps/desktop`): Electron + electron-vite + electron-builder for macOS and Windows; JSON file store in the main process; Playwright `_electron` E2E suite.
 - **Mobile** (`apps/mobile`): Capacitor wrapper around the shared web build for Android and iOS (companion app scope).
-- **Core** (`packages/core`): zod domain model, branded IDs, storage adapter interface, in-memory adapter, and typed collections.
-- **Tooling**: pnpm workspaces, TypeScript 6, ESLint 10 + typescript-eslint, Vitest 5 + Testing Library, GitHub Actions.
+- **Core** (`packages/core`): zod domain model, branded IDs, storage adapter interface, in-memory / localStorage / JSON-file adapters, recurrence expansion, focus score, sample data, and typed collections.
+- **Tooling**: pnpm workspaces, TypeScript 6, ESLint 10 + typescript-eslint, Vitest 5 + Testing Library, Playwright, GitHub Actions.
 
 ## Repository layout
 
 ```
 .
 ├── GLOSSARY.md                 # domain language (no implementation details)
-├── docs/adr/                   # 0001–0005 round-1 decisions
+├── docs/adr/                   # 0001–0008 decisions
 ├── packages/
 │   ├── core/                   # domain model + local data layer
 │   │   └── src/
 │   │       ├── ids.ts          # branded UUID schemas + factories
-│   │       ├── domain.ts       # Season, Goal, Task, Subtask, Block, FocusSession, JournalEntry
+│   │       ├── domain.ts       # Season, Goal, Task, Subtask, Block, FocusSession, JournalEntry, CalendarSettings
+│   │       ├── date.ts         # date keys, week/month math, minute helpers
+│   │       ├── recurrence.ts   # RRULE subset (daily/weekly/weekdays/weekends) + exceptions
+│   │       ├── focusScore.ts   # focus score formula from the original
+│   │       ├── seed.ts         # sample data (Winter 2026 season) + ensureSampleData
 │   │       ├── storage.ts      # StorageAdapter interface + MemoryStorageAdapter
+│   │       ├── localStorage.ts # localStorage adapter (web/mobile)
+│   │       ├── jsonFileStorage.ts # atomic JSON file adapter (desktop main)
 │   │       ├── collection.ts   # schema-validated collection repository
 │   │       └── store.ts        # createLocalStore(adapter)
 │   └── ui/                     # shared React UI shell + design tokens
@@ -31,17 +37,24 @@ This repository is the shared foundation (GTD-274): design docs from the round-1
 │       └── src/
 │           ├── styles/         # tokens.css (light + dark), fonts.css, base.css, index.css
 │           ├── assets/fonts/   # fonts extracted from Superfocus 1.11.2
-│           ├── components/     # AppShell, PlaceholderPage, window placeholders
-│           ├── pages/          # Today, Tasks, Focus, Journal, Coach, Toolkit, Design
+│           ├── components/
+│           │   ├── shell/      # TopBar, NavRail, RightPanel, CoachBar, Toaster, popovers
+│           │   ├── calendar/   # CalendarPanel, TimeGrid, MonthGrid, BlockCard, BlockDetail, FocusScoreCard
+│           │   └── ui/         # IconButton, Popover, ProgressBar, ToggleRow
+│           ├── data/           # TanStack Query hooks over the local store
+│           ├── lib/            # calendar layout math, goal colors, icons, bridge storage, block actions
+│           ├── state/          # persisted UI store (view, date, rail, theme, filters)
+│           ├── pages/          # Calendar, Season, Tasks, Focus, Journal, Coach, Toolkit, Design
 │           ├── router.tsx      # TanStack Router route tree
-│           └── App.tsx         # QueryClient + LocalStore + environment providers
+│           └── App.tsx         # QueryClient + LocalStore + sample-data bootstrap
 ├── apps/
 │   ├── desktop/                # Electron shell (5 renderer windows)
 │   │   ├── electron.vite.config.ts
 │   │   ├── electron-builder.yml
+│   │   ├── e2e/                # Playwright _electron suite (shell, calendar, persistence)
 │   │   └── src/
-│   │       ├── main/           # app lifecycle, window specs, IPC
-│   │       ├── preload/        # contextBridge: window.superfocus
+│   │       ├── main/           # app lifecycle, window specs, storage IPC, JSON store
+│   │       ├── preload/        # contextBridge: window.superfocus (incl. storage)
 │   │       ├── shared/         # bridge + window-kind contracts
 │   │       └── renderer/       # index.html + mini/, reminder/, shield/, spotlight/
 │   └── mobile/                 # Capacitor wrapper (Android + iOS)
@@ -64,7 +77,8 @@ Run from the repository root. Requires Node >= 24 and pnpm 12.31.0.
 | `pnpm dev:web` | Run the shared UI in a browser with Vite. |
 | `pnpm typecheck` | Typecheck the root config and every workspace package. |
 | `pnpm lint` | ESLint across the repo. |
-| `pnpm test` | Vitest across `packages/core` and `packages/ui`. |
+| `pnpm test` | Vitest across `packages/core` and `packages/ui` (unit + component tests). |
+| `pnpm test:e2e` | Build the app and run the Playwright `_electron` E2E suite against the built desktop app. |
 | `pnpm build` | Build the shared web bundle (`packages/ui/dist/web`) and the Electron app (`apps/desktop/out`). |
 | `pnpm build:web` | Build only the shared web bundle. |
 | `pnpm --filter @superfocus/desktop package:mac` | Build a macOS DMG/ZIP with electron-builder (unsigned unless signing env is set). |
@@ -87,7 +101,7 @@ The original desktop app has five renderer windows. The scaffold keeps one share
 | Shield | `src/renderer/shield/index.html` | 420×340; centered horizontally, one third down the display. |
 | Spotlight | `src/renderer/spotlight/index.html` | 480×140, min height 88, max width 900; top 24% of the display. |
 
-`src/main/windows.ts` holds the window specs and `createAppWindow(kind)`; `src/main/index.ts` opens the main window and registers the `desktop:open-window` IPC channel. The preload exposes `window.superfocus` (`platform`, `versions`, `openWindow`). The Today page has buttons to open each window when running in Electron.
+`src/main/windows.ts` holds the window specs and `createAppWindow(kind)`; `src/main/index.ts` opens the main window and registers the `desktop:open-window` and `storage:*` IPC channels. The preload exposes `window.superfocus` (`platform`, `versions`, `openWindow`, `storage`). The main window now renders the calendar shell; the mini/reminder/shield/spotlight entries stay as placeholders for the focus-timer work (GTD-286).
 
 The main process sets `userData` to `<appData>/superfocus-clone`, so the clone never reads or writes the original app's `~/Library/Application Support/Superfocus` data. The scaffold uses appId `me.superfocus.clone` and productName `Superfocus Clone` so it can coexist with the installed original; final branding is a GTD-275 decision.
 
@@ -104,18 +118,34 @@ The mobile app is a companion to the desktop client, not the full client: Calend
 
 ## Local data layer
 
-`packages/core` defines the domain model with zod schemas and branded IDs: `Season`, `Goal` (season, support, inbox), `Task`, `Subtask`, `Block`, `FocusSession`, and `JournalEntry`. `StorageAdapter` is the persistence boundary (`get`, `put`, `delete`, `list`, `clear` over named collections); `MemoryStorageAdapter` is the in-memory implementation used by the UI shell and tests. `createLocalStore(adapter)` returns schema-validated collections. SQLite (desktop) and IndexedDB (web/mobile) adapters land in follow-up work.
+`packages/core` defines the domain model with zod schemas and branded IDs: `Season`, `Goal` (season, support, inbox), `Task`, `Subtask`, `Block`, `FocusSession`, `JournalEntry`, and `CalendarSettings`. `StorageAdapter` is the persistence boundary (`get`, `put`, `delete`, `list`, `clear` over named collections: `seasons`, `goals`, `tasks`, `subtasks`, `blocks`, `focusSessions`, `journalEntries`, `settings`). `createLocalStore(adapter)` returns schema-validated collections.
+
+Three adapters ship today:
+
+- `JsonFileStorageAdapter` (desktop main process): writes `<userData>/store.json` atomically (temp file + rename) through a serialized write chain. On macOS `userData` is `~/Library/Application Support/superfocus-clone/store.json`; the clone never touches the original app's `~/Library/Application Support/Superfocus`.
+- `LocalStorageAdapter` (web/mobile): one JSON document under `superfocus-clone:store:v1`.
+- `MemoryStorageAdapter`: used by unit and component tests.
+
+On first launch `ensureSampleData(store, today)` seeds the Winter 2026 sample season (7 goals, 9 tasks, 4 subtasks, 11 blocks, 1 focus session, 1 journal entry) relative to today's week. It is idempotent: a store that already has a season is left alone, so restarts never duplicate data.
+
+## What works today (GTD-284)
+
+- **Main shell**: 44 px top bar (collapse-rail button, Day/Week/Month switch, "Kick off your Season", Help, Download mobile app, Focus score popover), resizable and collapsible navigation rail (224 px default, 180–360 px drag, 56 px collapsed; season goals, support areas, inline add, goal filter, user menu with theme toggle, Help, Settings), right panel (focus score card + block detail in Day view), 38 px coach bar, sonner toasts.
+- **Calendar**: Day / Week / Month views matching the original's layout — 64 px time column, 72 px hour height, 24-hour grid, sleep shading, today tint, now line with time pill, all-day row (collapsible), reality lane in Day view (planned task chips above the now line, placeholder below), overlapping blocks in 25% lanes, protected time drawn full-width behind blocks with dashed border and hatching, month grid with block counts.
+- **Blocks**: double-click an empty column to create a 1-hour block; drag to move (0.25 h snap, 5 px threshold, cross-day in Week view); drag the top/bottom handle to resize (15-minute minimum); complete/reopen from the card or Block detail; edit title, type (Task/Event/Protected), goal, start/end, notes, all-day, and delete in Block detail; recurring blocks split into a single-day exception when moved, resized, completed, or deleted ("this occurrence"), or delete the whole series.
+- **Protected time**: show/hide, "Move blocks with protected time" (dragging a protected block carries the blocks inside it), and the reality-lane toggle in Day view.
+- **Focus score**: the original's formula (completed minutes ÷ planned minutes over counted blocks and planned tasks, excluding protected, all-day, and excluded blocks) shown in the right panel, the top-bar popover, and updated live as blocks and planned tasks are completed.
+- **Persistence**: blocks, tasks, goals, calendar settings, and the UI state (view, date, theme, rail width, right panel) survive a restart; sample data is not reseeded.
+- **Keyboard shortcuts**: `D` / `W` / `M` switch views, `T` jumps to today, `←` / `→` move by day/week/month, `Esc` clears the selection, `Cmd/Ctrl+B` toggles the right panel.
+- **Placeholders**: Season, Toolkit, Tasks, Journal routes render placeholder cards; the top-bar pills, coach bar, settings gear, and sync button show toasts for their follow-up tickets.
+
+Not in this slice: Tasks page, season planning, focus timer/floating timer/tray/spotlight, shield/blocking, journal, coach, toolkit, settings, onboarding, mobile screens, and packaging (GTD-275–279, GTD-282–286).
 
 ## Verification on this Mac (2026-12-26)
 
-Environment: macOS arm64, Node v26.15.1, pnpm 12.31.0.
+Environment: macOS arm64, Node v26.15.1, pnpm 12.31.0, Electron 45.8.2.
 
 ```text
-$ pnpm install --frozen-lockfile
-✓ Lockfile passes supply-chain policies
-· Lockfile is up to date, resolution step is skipped
-Done in 56ms using pnpm v12.31.0
-
 $ pnpm typecheck
 $ tsc --noEmit -p tsconfig.json && pnpm -r --if-present typecheck
 packages/core typecheck: Done
@@ -125,30 +155,36 @@ apps/desktop typecheck: Done
 
 $ pnpm lint
 $ eslint .
-(47 files linted, 0 errors, 0 warnings)
+(0 errors, 0 warnings)
 
 $ pnpm test
 ✓ |core| src/ids.test.ts (2 tests)
 ✓ |core| src/store.test.ts (5 tests)
-✓ |ui| src/App.test.tsx (5 tests)
-Test Files  3 passed (3)
-Tests       12 passed (12)
+✓ |core| src/adapters.test.ts (5 tests)
+✓ |core| src/calendar.test.ts (14 tests)
+✓ |ui| src/App.test.tsx (9 tests)
+Test Files  5 passed (5)
+Tests       35 passed (35)
 
-$ pnpm build
-$ pnpm --filter @superfocus/ui build && pnpm --filter @superfocus/desktop build
-dist/web/index.html  0.76 kB │ gzip: 0.42 kB
-✓ built in 179ms
-out/main/index.js    4.15 kB
-out/preload/index.js 0.41 kB
+$ pnpm test:e2e
+$ pnpm build && pnpm --filter @superfocus/desktop test:e2e
+dist/web/index.html + assets (705.87 kB JS, 44.58 kB CSS)
+out/main/index.js  182.72 kB
+out/preload/index.js 0.93 kB
 out/renderer/index.html + mini/ + reminder/ + shield/ + spotlight/
-✓ built in 173ms
+Running 24 tests using 1 worker
+  24 passed (1.0m)
 ```
 
-Additional checks:
+What the E2E suite (`apps/desktop/e2e`, Playwright `_electron` against the built app, isolated `SUPERFOCUS_USER_DATA_DIR` per test) covers:
 
-- **Electron smoke test**: loaded the built `index.html`, `mini/index.html`, `reminder/index.html`, `shield/index.html`, and `spotlight/index.html` in Electron 45.8.2 with the built preload (hidden windows). All five rendered their expected content, `window.superfocus` was exposed (`platform: darwin`), Public Sans and the light oklch background applied, and there were no console errors.
-- **Capacitor check**: `cap add android`, `cap sync android`, and `cap add ios` succeeded with Capacitor 9.2.1 and copied `packages/ui/dist/web` into the generated native projects. The generated `android/` and `ios/` folders are gitignored and were removed after the check.
-- **Not run here**: native Android Gradle build (no Android SDK/JDK toolchain configured for this project), iOS `xcodebuild` (no full Xcode), electron-builder packaging (unsigned packaging runs in CI; signing needs certificates).
+- **Shell** (`shell.spec.ts`): launch + sample-data seed to disk, Day/Week/Month switch, prev/next + Today in all three views, keyboard shortcuts (`D`/`W`/`M`/`T`/arrows/`Esc`/`Cmd-Ctrl+B`), rail collapse/expand/resize/reset, goal filter, new season goal and support area, theme toggle, top-bar/coach/settings toasts and popovers, placeholder routes.
+- **Calendar** (`calendar.spec.ts`): create by double-click, Block detail edits (title, type, goal, start/end, notes, completed, all-day, delete), drag move with 0.25 h snapping and 5 px threshold, resize with 15-minute minimum, complete/reopen blocks and planned tasks with focus-score updates, recurring occurrence complete/delete and series delete, cross-day drag in Week view, overlap lanes, protected-time drag moving contained blocks (and the setting off), protected-time and reality-lane toggles, display density and 12/24-hour clock, all-day row deadlines/blocks/collapse, Month cell → Day, goal filter.
+- **Persistence** (`persistence.spec.ts`): block, goal, theme, density, clock, and view survive a restart with the same user data dir and the sample data is not reseeded; the store is written inside the configured user data directory.
+
+What is not covered by automated tests: real OS-level window tiling/positioning, the original app's live data (never touched), Windows/Android/iOS builds and runtime (CI builds them; only macOS runs the E2E suite), and the placeholder surfaces' future behavior.
+
+Screenshots of the running app (Day, Week, Month, dark Day, Day after restart) are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-284/`.
 
 ## CI
 
@@ -158,6 +194,7 @@ Additional checks:
 | --- | --- | --- | --- |
 | `quality` | ubuntu-latest | `pnpm install --frozen-lockfile`, typecheck, lint, test, web build. | — |
 | `desktop-macos` | macos-latest | Desktop build + unsigned `electron-builder --mac --dir`. | Apple Developer ID certificate + notarization secrets (GTD-275). |
+| `e2e` | macos-latest | `pnpm test:e2e`: build the desktop app and run the Playwright `_electron` suite (24 tests). | — |
 | `desktop-windows` | windows-latest | Desktop build + unsigned `electron-builder --win --dir`. | Windows code-signing certificate (GTD-277). |
 | `android` | ubuntu-latest | Web build, `cap add android`, `cap sync android`, `./gradlew assembleDebug`. | Android SDK + JDK 21 on the runner; upload keystore secrets for release (GTD-278). |
 | `ios` | macos-latest | Web build, `cap add ios`, `cap sync ios`, unsigned simulator `xcodebuild`. | Xcode on the runner; Apple team, certificates, provisioning profiles for device/TestFlight (GTD-276). |
@@ -170,11 +207,14 @@ Additional checks:
 - [docs/adr/0003-shared-typescript-stack.md](docs/adr/0003-shared-typescript-stack.md)
 - [docs/adr/0004-project-home.md](docs/adr/0004-project-home.md)
 - [docs/adr/0005-craft-anything-role.md](docs/adr/0005-craft-anything-role.md)
+- [docs/adr/0006-ai-coach-pluggable-llm.md](docs/adr/0006-ai-coach-pluggable-llm.md)
+- [docs/adr/0007-integrations-local-first.md](docs/adr/0007-integrations-local-first.md)
+- [docs/adr/0008-build-deliverables.md](docs/adr/0008-build-deliverables.md)
 
 ## Follow-ups
 
 - GTD-275 macOS build, GTD-276 iOS build, GTD-277 Windows build, GTD-278 Android build, GTD-279 verification.
+- GTD-282–286: focus timer and desktop windows, coach, settings, tasks/season planning, and the remaining screens.
 - Install full Xcode and Android SDK/JDK on the build machine (not installed on Jerrison's Mac yet).
-- Extract the remaining assets and final icon set from the original app bundle.
-- Add SQLite and IndexedDB `StorageAdapter` implementations.
-- Replace placeholder pages with feature screens and wire the remaining desktop windows to real state.
+- SQLite / IndexedDB adapters if the JSON file and localStorage adapters stop being enough.
+- Recurring-block edits currently change the whole series except complete/move/resize/delete-this-occurrence; a per-field scope prompt is follow-up work.
