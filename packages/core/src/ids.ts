@@ -27,6 +27,9 @@ export type FocusSessionId = z.infer<typeof focusSessionIdSchema>;
 export const journalEntryIdSchema = z.uuid().brand<'JournalEntryId'>();
 export type JournalEntryId = z.infer<typeof journalEntryIdSchema>;
 
+export const noticeIdSchema = z.uuid().brand<'NoticeId'>();
+export type NoticeId = z.infer<typeof noticeIdSchema>;
+
 export function newSeasonId(): SeasonId {
   return seasonIdSchema.parse(crypto.randomUUID());
 }
@@ -61,4 +64,8 @@ export function newFocusSessionId(): FocusSessionId {
 
 export function newJournalEntryId(): JournalEntryId {
   return journalEntryIdSchema.parse(crypto.randomUUID());
+}
+
+export function newNoticeId(): NoticeId {
+  return noticeIdSchema.parse(crypto.randomUUID());
 }

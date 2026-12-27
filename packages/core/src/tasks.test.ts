@@ -69,6 +69,8 @@ function block(overrides: Partial<Block> = {}): Block {
     recurrence: null,
     recurrenceExceptions: [],
     excludedFromFocusScore: false,
+    energyRating: null,
+    reflection: null,
     ...overrides,
   };
 }
