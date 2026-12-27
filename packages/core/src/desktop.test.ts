@@ -130,7 +130,7 @@ function session(overrides: Partial<FocusSession> = {}): FocusSession {
 
 const baseInput = {
   theme: 'light' as const,
-  music: { isPlaying: false, station: null },
+  music: { isPlaying: false, station: null, track: null, volume: 30 },
   nowMs: NOW.getTime(),
 };
 
@@ -355,7 +355,7 @@ describe('tray title, clock and tooltip', () => {
     },
     remainingBlocks: [],
     plannedTasks: [],
-    music: { isPlaying: false, station: null },
+    music: { isPlaying: false, station: null, track: null, volume: 30 },
     sessionId: null,
     blockEnded: false,
     summary: null,
@@ -449,7 +449,7 @@ describe('buildTrayMenuTemplate', () => {
       { blockId: newBlockId(), taskId: null, taskTitle: 'Deep work', goalColor: null, startMs: 0, endMs: 1, kind: 'task' },
     ],
     plannedTasks: [{ taskId: newTaskId(), taskTitle: 'Plan the week', goalColor: null }],
-    music: { isPlaying: false, station: null },
+    music: { isPlaying: false, station: null, track: null, volume: 30 },
     sessionId: null,
     blockEnded: false,
     summary: null,

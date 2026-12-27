@@ -18,6 +18,7 @@ import {
   setChimeStyleInStore,
   setFocusPomodoroInStore,
   setMusicStationInStore,
+  setMusicTrackInStore,
   setMusicVolumeInStore,
   setReminderLeadInStore,
   setTaskFinishedInStore,
@@ -151,6 +152,10 @@ export async function executeFocusCommand(
     }
     case 'selectStation': {
       await setMusicStationInStore(store, command.station, command.track);
+      return { changed: true, events: [] };
+    }
+    case 'selectTrack': {
+      await setMusicTrackInStore(store, command.track);
       return { changed: true, events: [] };
     }
     case 'toggleMusic': {

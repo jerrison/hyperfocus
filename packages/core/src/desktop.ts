@@ -7,6 +7,7 @@ import type {
   FocusSettings,
   Goal,
   MusicStationId,
+  NoticeType,
   PomodoroPreference,
   Subtask,
   Task,
@@ -25,6 +26,8 @@ import {
   type DesktopPomodoroState,
 } from './focus';
 import { expandBlocks } from './recurrence';
+import type { ReminderBlockKind } from './reminders';
+import type { SpotlightMode } from './spotlight';
 import type { BlockId, FocusSessionId, TaskId } from './ids';
 
 export const WIDGET_MIN_WIDTH = 320;
@@ -92,6 +95,8 @@ export interface DesktopPlannedTask {
 export interface DesktopMusicState {
   isPlaying: boolean;
   station: MusicStationId | null;
+  track: string | null;
+  volume: number;
 }
 
 export interface DesktopSummary {
@@ -358,6 +363,80 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
   };
 }
 
+export function emptyDesktopSnapshot(theme: DesktopTheme = 'light'): DesktopSnapshot {
+  return {
+    status: 'idle',
+    theme,
+    elapsedMs: 0,
+    pomodoro: null,
+    plannedMs: null,
+    scheduleStartMs: null,
+    scheduleEndMs: null,
+    startedOverTime: false,
+    currentTask: null,
+    remainingBlocks: [],
+    plannedTasks: [],
+    music: { isPlaying: false, station: null, track: null, volume: 30 },
+    sessionId: null,
+    blockEnded: false,
+    summary: null,
+    widgetVisible: false,
+  };
+}
+
+export interface BlockReminderData {
+  kind: 'block';
+  blockId: string;
+  title: string;
+  color: string | null;
+  goalName: string | null;
+  goalIcon: string | null;
+  blockKind: ReminderBlockKind;
+  startMs: number;
+  leadSeconds: number;
+  theme: DesktopTheme;
+  sessionRunning: boolean;
+}
+
+export interface NoticeReminderData {
+  kind: 'notice';
+  id: string;
+  type: NoticeType;
+  title: string;
+  body: string;
+  ctaLabel: string | null;
+  route: string | null;
+  theme: DesktopTheme;
+}
+
+export type ReminderWindowData = BlockReminderData | NoticeReminderData;
+
+export interface SpotlightGoalData {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface SpotlightDayBlock {
+  id: string;
+  title: string;
+  startTime: string;
+  endTime: string;
+  goalColor: string | null;
+}
+
+export interface SpotlightOpenedRequest {
+  mode: SpotlightMode;
+  openId: number;
+  maxHeight: number;
+}
+
+export interface NavigatePayload {
+  route: string;
+  handoff?: { prompt: string } | null;
+  type?: string;
+}
+
 export function displayedElapsedMs(snapshot: DesktopSnapshot, nowMs: number, receivedAt: number): number {
   if (snapshot.status === 'idle') return 0;
   if (snapshot.status === 'paused') return snapshot.elapsedMs;
@@ -505,6 +584,7 @@ export type DesktopCommand =
   | { type: 'deleteSubtask'; subtaskId: Subtask['id'] }
   | { type: 'reorderSubtasks'; taskId: TaskId; ids: Subtask['id'][] }
   | { type: 'selectStation'; station: MusicStationId | null; track?: string | null }
+  | { type: 'selectTrack'; track: string | null }
   | { type: 'toggleMusic' }
   | { type: 'setMusicVolume'; volume: number }
   | { type: 'dismissBlockEnd'; sessionId: FocusSessionId }
