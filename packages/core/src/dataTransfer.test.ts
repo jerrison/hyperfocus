@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { dataExportSummary, exportAllData, importAllData, parseDataExport, serializeDataExport } from './dataTransfer';
+import { createJournalEntry } from './journal';
+import { seedSampleData } from './seed';
+import { completeOnboarding } from './settings';
+import { MemoryStorageAdapter } from './storage';
+import { createLocalStore } from './store';
+
+const NOW = new Date('2026-12-26T15:00:00.000Z');
+
+describe('data export and import', () => {
+  it('exports every collection and restores it into a fresh store', async () => {
+    const source = createLocalStore(new MemoryStorageAdapter());
+    await seedSampleData(source, '2026-12-26', NOW);
+    await source.journalEntries.save(createJournalEntry({ body: 'Exported note', date: '2026-12-20', now: NOW }));
+    await completeOnboarding(source, 'sample', NOW);
+    const data = await exportAllData(source, NOW);
+    expect(data.format).toBe('superfocus-clone-export');
+    expect(data.collections.tasks).toHaveLength(9);
+    expect(data.collections.journalEntries).toHaveLength(2);
+    expect(data.collections.appSettings).toHaveLength(1);
+    const json = serializeDataExport(data);
+    expect(dataExportSummary(data).some((row) => row.label === 'Tasks' && row.count === 9)).toBe(true);
+
+    const target = createLocalStore(new MemoryStorageAdapter());
+    const result = await importAllData(target, json);
+    expect(result.counts.tasks).toBe(9);
+    expect(result.counts.journalEntries).toBe(2);
+    expect(result.total).toBeGreaterThan(20);
+    expect(await target.tasks.list()).toHaveLength(9);
+    expect((await target.journalEntries.list()).some((entry) => entry.body === 'Exported note')).toBe(true);
+    expect((await target.appSettings.get('app'))?.onboarding.sampleDataChoice).toBe('sample');
+  });
+
+  it('accepts a persisted store.json shape and rejects invalid files', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const persisted = JSON.stringify({
+      version: 1,
+      collections: {
+        goals: {
+          a: {
+            id: '11111111-1111-4111-8111-111111111111',
+            name: 'Inbox',
+            kind: 'inbox',
+            color: 'gray',
+            icon: 'inbox',
+            archived: false,
+            completedAt: null,
+            order: 0,
+            createdAt: NOW.toISOString(),
+          },
+        },
+      },
+    });
+    const parsed = parseDataExport(persisted);
+    expect(parsed.collections.goals).toHaveLength(1);
+    const result = await importAllData(store, persisted);
+    expect(result.counts.goals).toBe(1);
+    expect(await store.goals.list()).toHaveLength(1);
+
+    await expect(importAllData(store, 'not json')).rejects.toThrow('not valid JSON');
+    await expect(importAllData(store, '{"collections":{"tasks":[{"id":"bad"}]}}')).rejects.toThrow('invalid item');
+    expect(await store.goals.list()).toHaveLength(1);
+    await expect(importAllData(store, '{"collections":{}}')).resolves.toMatchObject({ total: 0 });
+    expect(await store.goals.list()).toEqual([]);
+  });
+});

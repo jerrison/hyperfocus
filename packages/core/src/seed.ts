@@ -42,8 +42,11 @@ export interface SampleData {
   journalEntries: JournalEntry[];
 }
 
-type BlockInput = Omit<Block, 'recurrenceExceptions' | 'excludedFromFocusScore' | 'energyRating' | 'reflection'> &
-  Partial<Pick<Block, 'recurrenceExceptions' | 'excludedFromFocusScore' | 'energyRating' | 'reflection'>>;
+type BlockInput = Omit<
+  Block,
+  'recurrenceExceptions' | 'excludedFromFocusScore' | 'energyRating' | 'reflection' | 'source' | 'externalId'
+> &
+  Partial<Pick<Block, 'recurrenceExceptions' | 'excludedFromFocusScore' | 'energyRating' | 'reflection' | 'source' | 'externalId'>>;
 
 function makeBlock(input: BlockInput): Block {
   return blockSchema.parse(input);

@@ -14,6 +14,15 @@ export const collectionNames = [
   'musicSettings',
   'desktopSettings',
   'notices',
+  'coachThreads',
+  'coachMessages',
+  'coachMemory',
+  'coachSyncs',
+  'syncSessions',
+  'loops',
+  'loopRuns',
+  'toolkitSettings',
+  'appSettings',
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];

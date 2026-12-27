@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import {
+  LOOP_TEMPLATES,
+  buildLoopSummary,
+  createCustomLoop,
+  createLoopFromTemplate,
+  deleteLoop,
+  isLoopDue,
+  listLoopRuns,
+  listLoops,
+  loopScheduleLabel,
+  runDueLoops,
+  runLoopInStore,
+  saveLoop,
+} from './loops';
+import { loadCoachContext } from './coach';
+import { seedSampleData } from './seed';
+import { MemoryStorageAdapter } from './storage';
+import { createLocalStore } from './store';
+
+const NOW = new Date(2026, 11, 26, 9, 30, 0);
+
+async function seeded() {
+  const store = createLocalStore(new MemoryStorageAdapter());
+  await seedSampleData(store, '2026-12-26', NOW);
+  return store;
+}
+
+describe('loops', () => {
+  it('exposes templates and creates loops from them', () => {
+    expect(LOOP_TEMPLATES.map((template) => template.name)).toEqual(
+      expect.arrayContaining(['Morning brief', 'Never miss a task', 'Focus trend']),
+    );
+    const loop = createLoopFromTemplate('morning-brief', NOW);
+    expect(loop.name).toBe('Morning brief');
+    expect(loop.templateId).toBe('morning-brief');
+    expect(loop.time).toBe('07:45');
+    expect(loopScheduleLabel(loop)).toBe('Every weekday at 07:45');
+    expect(() => createLoopFromTemplate('missing', NOW)).toThrow();
+  });
+
+  it('creates custom loops and labels schedules', () => {
+    const loop = createCustomLoop({ name: 'Evening wrap', schedule: 'weekly', time: '18:00', weekdays: [1, 3, 5] }, NOW);
+    expect(loop.templateId).toBeNull();
+    expect(loopScheduleLabel(loop)).toBe('Every Monday, Wednesday, Friday at 18:00');
+    expect(loopScheduleLabel({ schedule: 'once', time: '10:00', weekdays: [] })).toBe('Once at 10:00');
+    expect(() => createCustomLoop({ name: '  ' }, NOW)).toThrow();
+  });
+
+  it('computes when a loop is due', () => {
+    const loop = createLoopFromTemplate('morning-brief', NOW);
+    expect(isLoopDue(loop, new Date(2026, 11, 28, 7, 44))).toBe(false);
+    expect(isLoopDue(loop, new Date(2026, 11, 28, 7, 45))).toBe(true);
+    expect(isLoopDue(loop, new Date(2026, 11, 27, 8, 0))).toBe(false);
+    expect(isLoopDue({ ...loop, enabled: false }, new Date(2026, 11, 28, 8, 0))).toBe(false);
+    expect(isLoopDue({ ...loop, lastRunAt: new Date(2026, 11, 28, 7, 50).toISOString() }, new Date(2026, 11, 28, 9, 0))).toBe(false);
+    expect(isLoopDue({ ...loop, lastRunAt: new Date(2026, 11, 25, 7, 50).toISOString() }, new Date(2026, 11, 28, 9, 0))).toBe(true);
+  });
+
+  it('runs a loop, writes a run and a coach thread, and updates lastRunAt', async () => {
+    const store = await seeded();
+    const loop = createLoopFromTemplate('morning-brief', NOW);
+    await store.loops.save(loop);
+    const result = await runLoopInStore(store, loop.id, { now: NOW });
+    expect(result.run.status).toBe('ok');
+    expect(result.run.summary).toContain('Today:');
+    expect(result.thread?.kind).toBe('loop');
+    expect(result.message?.body).toBe(result.run.summary);
+    expect(result.loop.lastRunAt).toBe(NOW.toISOString());
+    const runs = await listLoopRuns(store, loop.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.status).toBe('ok');
+  });
+
+  it('marks loops skipped when there is nothing to report', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const loop = createLoopFromTemplate('never-miss-a-task', NOW);
+    await store.loops.save(loop);
+    const result = await runLoopInStore(store, loop.id, { now: NOW });
+    expect(result.run.status).toBe('skipped_empty');
+    expect(result.run.summary).toContain('No open tasks');
+  });
+
+  it('builds summaries for each template', async () => {
+    const store = await seeded();
+    const ctx = await loadCoachContext(store, NOW);
+    const trend = buildLoopSummary(createLoopFromTemplate('focus-trend', NOW), ctx);
+    expect(trend.status).toBe('ok');
+    expect(trend.summary).toContain('Focus trend');
+    const review = buildLoopSummary(createLoopFromTemplate('weekly-review', NOW), ctx);
+    expect(review.summary).toContain('blocks this week');
+    const wrap = buildLoopSummary(createLoopFromTemplate('daily-wrap', NOW), ctx);
+    expect(wrap.status).toBe('ok');
+    const custom = buildLoopSummary(createCustomLoop({ name: 'Custom', instructions: 'Check in' }, NOW), ctx);
+    expect(custom.summary).toContain('Check in');
+  });
+
+  it('runs only due loops and deletes loops with their runs', async () => {
+    const store = await seeded();
+    const due = { ...createLoopFromTemplate('morning-brief', NOW), time: '09:00', weekdays: [6] };
+    const later = createCustomLoop({ name: 'Later', time: '23:00', weekdays: [6] }, NOW);
+    await store.loops.save(due);
+    await store.loops.save(later);
+    const results = await runDueLoops(store, NOW);
+    expect(results.map((result) => result.loop.id)).toEqual([due.id]);
+    expect(await listLoops(store)).toHaveLength(2);
+    await saveLoop(store, { ...later, enabled: false }, NOW);
+    await deleteLoop(store, due.id);
+    expect((await listLoops(store)).map((loop) => loop.id)).toEqual([later.id]);
+    expect(await listLoopRuns(store, due.id)).toEqual([]);
+  });
+});

@@ -1,14 +1,20 @@
 import { z } from 'zod';
 import {
   blockIdSchema,
+  coachMemoryIdSchema,
+  coachMessageIdSchema,
+  coachThreadIdSchema,
   focusSessionIdSchema,
   goalIdSchema,
   journalEntryIdSchema,
+  loopIdSchema,
+  loopRunIdSchema,
   milestoneIdSchema,
   noticeIdSchema,
   seasonIdSchema,
   seasonPlanIdSchema,
   subtaskIdSchema,
+  syncSessionIdSchema,
   taskIdSchema,
 } from './ids';
 
@@ -145,6 +151,9 @@ export type Ritual = z.infer<typeof ritualSchema>;
 export const energyRatingSchema = z.enum(['energizing', 'draining']);
 export type EnergyRating = z.infer<typeof energyRatingSchema>;
 
+export const blockSourceSchema = z.enum(['local', 'systemCalendar']);
+export type BlockSource = z.infer<typeof blockSourceSchema>;
+
 export const blockSchema = z.object({
   id: blockIdSchema,
   title: z.string().min(1),
@@ -162,6 +171,8 @@ export const blockSchema = z.object({
   excludedFromFocusScore: z.boolean().default(false),
   energyRating: energyRatingSchema.nullable().default(null),
   reflection: z.string().nullable().default(null),
+  source: blockSourceSchema.default('local'),
+  externalId: z.string().nullable().default(null),
 });
 export type Block = z.infer<typeof blockSchema>;
 
@@ -315,11 +326,286 @@ export type Notice = z.infer<typeof noticeSchema>;
 export const journalEntryKindSchema = z.enum(['note', 'reflection', 'unlockReason', 'imported']);
 export type JournalEntryKind = z.infer<typeof journalEntryKindSchema>;
 
+export const journalEntrySourceSchema = z.enum([
+  'local',
+  'day_one',
+  'apple_journal',
+  'notion',
+  'obsidian',
+  'evernote',
+  'google_keep',
+  'daylio',
+  'bear',
+  'apple_notes',
+  'markdown',
+  'json',
+  'html',
+]);
+export type JournalEntrySource = z.infer<typeof journalEntrySourceSchema>;
+
+export const journalEntryFormatSchema = z.enum(['plain', 'markdown']);
+export type JournalEntryFormat = z.infer<typeof journalEntryFormatSchema>;
+
 export const journalEntrySchema = z.object({
   id: journalEntryIdSchema,
   body: z.string(),
   date: dateKeySchema,
   kind: journalEntryKindSchema,
   createdAt: timestampSchema,
+  updatedAt: timestampSchema.nullable().default(null),
+  title: z.string().nullable().default(null),
+  format: journalEntryFormatSchema.default('plain'),
+  showOnCalendar: z.boolean().default(false),
+  tags: z.array(z.string()).default([]),
+  source: journalEntrySourceSchema.default('local'),
+  externalId: z.string().nullable().default(null),
 });
 export type JournalEntry = z.infer<typeof journalEntrySchema>;
+
+export const coachThreadKindSchema = z.enum(['chat', 'dailySync', 'weeklySync', 'loop']);
+export type CoachThreadKind = z.infer<typeof coachThreadKindSchema>;
+
+export const coachThreadSchema = z.object({
+  id: coachThreadIdSchema,
+  title: z.string().min(1),
+  kind: coachThreadKindSchema.default('chat'),
+  loopId: loopIdSchema.nullable().default(null),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type CoachThread = z.infer<typeof coachThreadSchema>;
+
+export const coachProposalKindSchema = z.enum(['createBlock', 'moveBlock', 'completeTask', 'createTask']);
+export type CoachProposalKind = z.infer<typeof coachProposalKindSchema>;
+
+export const coachProposalSchema = z.object({
+  id: z.string().min(1),
+  kind: coachProposalKindSchema,
+  title: z.string().min(1),
+  detail: z.string().default(''),
+  status: z.enum(['pending', 'kept', 'skipped']).default('pending'),
+  payload: z.record(z.string(), z.unknown()).default({}),
+});
+export type CoachProposal = z.infer<typeof coachProposalSchema>;
+
+export const coachMessageSchema = z.object({
+  id: coachMessageIdSchema,
+  threadId: coachThreadIdSchema,
+  role: z.enum(['user', 'coach']),
+  body: z.string(),
+  createdAt: timestampSchema,
+  suggestions: z.array(z.string()).default([]),
+  proposal: coachProposalSchema.nullable().default(null),
+  source: z.enum(['local', 'llm']).default('local'),
+});
+export type CoachMessage = z.infer<typeof coachMessageSchema>;
+
+export const coachMemoryEntrySchema = z.object({
+  id: coachMemoryIdSchema,
+  questionKey: z.string().nullable().default(null),
+  text: z.string().min(1),
+  kind: z.enum(['fact', 'preference', 'correction']).default('fact'),
+  source: z.enum(['answer', 'chat', 'manual']).default('manual'),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema.nullable().default(null),
+});
+export type CoachMemoryEntry = z.infer<typeof coachMemoryEntrySchema>;
+
+export const coachSyncKindSchema = z.enum(['daily', 'weekly']);
+export type CoachSyncKind = z.infer<typeof coachSyncKindSchema>;
+
+export const coachSyncSchema = z.object({
+  id: z.string().min(1),
+  kind: coachSyncKindSchema,
+  name: z.string().min(1),
+  enabled: z.boolean().default(true),
+  time: z.string().regex(/^\d{2}:\d{2}$/).default('08:00'),
+  weekdays: z.array(z.number().int().min(0).max(6)).default([1, 2, 3, 4, 5]),
+  instructions: z.string().default(''),
+  builtIn: z.boolean().default(false),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type CoachSync = z.infer<typeof coachSyncSchema>;
+
+export const syncAnswerSchema = z.object({
+  question: z.string(),
+  answer: z.string(),
+});
+export type SyncAnswer = z.infer<typeof syncAnswerSchema>;
+
+export const syncSessionSchema = z.object({
+  id: syncSessionIdSchema,
+  kind: coachSyncKindSchema,
+  date: dateKeySchema,
+  threadId: coachThreadIdSchema.nullable().default(null),
+  status: z.enum(['in_progress', 'completed']).default('in_progress'),
+  answers: z.array(syncAnswerSchema).default([]),
+  summary: z.string().nullable().default(null),
+  startedAt: timestampSchema,
+  completedAt: timestampSchema.nullable().default(null),
+});
+export type SyncSession = z.infer<typeof syncSessionSchema>;
+
+export const loopScheduleSchema = z.enum(['once', 'daily', 'weekly']);
+export type LoopSchedule = z.infer<typeof loopScheduleSchema>;
+
+export const loopSchema = z.object({
+  id: loopIdSchema,
+  name: z.string().min(1),
+  description: z.string().default(''),
+  templateId: z.string().nullable().default(null),
+  schedule: loopScheduleSchema.default('daily'),
+  time: z.string().regex(/^\d{2}:\d{2}$/).default('09:00'),
+  weekdays: z.array(z.number().int().min(0).max(6)).default([1, 2, 3, 4, 5]),
+  enabled: z.boolean().default(true),
+  instructions: z.string().default(''),
+  lastRunAt: timestampSchema.nullable().default(null),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type Loop = z.infer<typeof loopSchema>;
+
+export const loopRunStatusSchema = z.enum(['running', 'ok', 'skipped_empty', 'skipped_app', 'failed', 'capped']);
+export type LoopRunStatus = z.infer<typeof loopRunStatusSchema>;
+
+export const loopRunSchema = z.object({
+  id: loopRunIdSchema,
+  loopId: loopIdSchema,
+  status: loopRunStatusSchema,
+  startedAt: timestampSchema,
+  endedAt: timestampSchema.nullable().default(null),
+  summary: z.string().default(''),
+  threadId: coachThreadIdSchema.nullable().default(null),
+});
+export type LoopRun = z.infer<typeof loopRunSchema>;
+
+export const extensionIdSchema = z.enum([
+  'distractionBlocking',
+  'attentionBudget',
+  'topThing',
+  'pomodoro',
+  'realityTracking',
+  'meetingsCoach',
+  'writingCoach',
+  'stack',
+]);
+export type ExtensionId = z.infer<typeof extensionIdSchema>;
+
+export const extensionTogglesSchema = z.object({
+  distractionBlocking: z.boolean().default(false),
+  attentionBudget: z.boolean().default(false),
+  topThing: z.boolean().default(false),
+  pomodoro: z.boolean().default(false),
+  realityTracking: z.boolean().default(false),
+  meetingsCoach: z.boolean().default(false),
+  writingCoach: z.boolean().default(false),
+  stack: z.boolean().default(true),
+});
+export type ExtensionToggles = z.infer<typeof extensionTogglesSchema>;
+
+export const defaultExtensionToggles: ExtensionToggles = extensionTogglesSchema.parse({});
+
+export const systemCalendarStateSchema = z.object({
+  lastImportedAt: timestampSchema.nullable().default(null),
+  lastFileName: z.string().nullable().default(null),
+  eventCount: z.number().int().nonnegative().default(0),
+});
+export type SystemCalendarState = z.infer<typeof systemCalendarStateSchema>;
+
+export const toolkitSettingsSchema = z.object({
+  id: z.literal('toolkit'),
+  extensions: extensionTogglesSchema.default(defaultExtensionToggles),
+  systemCalendar: systemCalendarStateSchema.default({ lastImportedAt: null, lastFileName: null, eventCount: 0 }),
+});
+export type ToolkitSettings = z.infer<typeof toolkitSettingsSchema>;
+
+export const defaultToolkitSettings: ToolkitSettings = toolkitSettingsSchema.parse({ id: 'toolkit' });
+
+export const coachProviderModeSchema = z.enum(['local', 'openai-compatible']);
+export type CoachProviderMode = z.infer<typeof coachProviderModeSchema>;
+
+export const coachProviderSettingsSchema = z.object({
+  mode: coachProviderModeSchema.default('local'),
+  baseUrl: z.string().default(''),
+  model: z.string().default(''),
+  apiKey: z.string().default(''),
+});
+export type CoachProviderSettings = z.infer<typeof coachProviderSettingsSchema>;
+
+export const defaultCoachProviderSettings: CoachProviderSettings = coachProviderSettingsSchema.parse({});
+
+export const coachSettingsSchema = z.object({
+  language: z.string().default('auto'),
+  provider: coachProviderSettingsSchema.default(defaultCoachProviderSettings),
+});
+export type CoachSettings = z.infer<typeof coachSettingsSchema>;
+
+export const defaultCoachSettings: CoachSettings = coachSettingsSchema.parse({});
+
+export const profileSettingsSchema = z.object({
+  displayName: z.string().default('Friend'),
+  email: z.string().default(''),
+});
+export type ProfileSettings = z.infer<typeof profileSettingsSchema>;
+
+export const defaultProfileSettings: ProfileSettings = profileSettingsSchema.parse({});
+
+export const timeSettingsSchema = z.object({
+  timezone: z.string().default('local'),
+  weekStartsOn: z.enum(['monday', 'sunday']).default('monday'),
+  treatAllImportsAsEvents: z.boolean().default(false),
+  autoAssignGoals: z.boolean().default(true),
+});
+export type TimeSettings = z.infer<typeof timeSettingsSchema>;
+
+export const defaultTimeSettings: TimeSettings = timeSettingsSchema.parse({});
+
+export const desktopAppSettingsSchema = z.object({
+  openAtLogin: z.boolean().default(false),
+  shortcuts: z.record(z.string(), z.string()).default({}),
+});
+export type DesktopAppSettings = z.infer<typeof desktopAppSettingsSchema>;
+
+export const defaultDesktopAppSettings: DesktopAppSettings = desktopAppSettingsSchema.parse({});
+
+export const privacySettingsSchema = z.object({
+  productAnalytics: z.boolean().default(false),
+  usageDataAndAds: z.boolean().default(false),
+});
+export type PrivacySettings = z.infer<typeof privacySettingsSchema>;
+
+export const defaultPrivacySettings: PrivacySettings = privacySettingsSchema.parse({});
+
+export const onboardingStateSchema = z.object({
+  completedAt: timestampSchema.nullable().default(null),
+  sampleDataChoice: z.enum(['pending', 'sample', 'fresh']).default('pending'),
+  walkthroughCompletedAt: timestampSchema.nullable().default(null),
+  walkthroughStep: z.number().int().nonnegative().default(0),
+  welcomeSeenAt: timestampSchema.nullable().default(null),
+});
+export type OnboardingState = z.infer<typeof onboardingStateSchema>;
+
+export const defaultOnboardingState: OnboardingState = onboardingStateSchema.parse({});
+
+export const lastTaskImportSchema = z.object({
+  source: z.string(),
+  count: z.number().int().nonnegative(),
+  at: timestampSchema,
+});
+export type LastTaskImport = z.infer<typeof lastTaskImportSchema>;
+
+export const appSettingsSchema = z.object({
+  id: z.literal('app'),
+  profile: profileSettingsSchema.default(defaultProfileSettings),
+  time: timeSettingsSchema.default(defaultTimeSettings),
+  sidebarTasksShortcut: z.boolean().default(true),
+  coach: coachSettingsSchema.default(defaultCoachSettings),
+  desktop: desktopAppSettingsSchema.default(defaultDesktopAppSettings),
+  privacy: privacySettingsSchema.default(defaultPrivacySettings),
+  onboarding: onboardingStateSchema.default(defaultOnboardingState),
+  lastTaskImport: lastTaskImportSchema.nullable().default(null),
+});
+export type AppSettings = z.infer<typeof appSettingsSchema>;
+
+export const defaultAppSettings: AppSettings = appSettingsSchema.parse({ id: 'app' });
