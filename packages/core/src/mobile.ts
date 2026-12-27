@@ -198,6 +198,7 @@ export interface WidgetHabitGrid {
 export interface WidgetSnapshot {
   generatedAt: string;
   todayKey: DateKey;
+  enabled: boolean;
   schedule: WidgetSchedule;
   progress: WidgetProgress;
   habits: WidgetHabit[];
@@ -212,6 +213,7 @@ export interface WidgetSnapshotInput {
   goals: readonly Goal[];
   focusSessions: readonly FocusSession[];
   clock24?: boolean;
+  enabled?: boolean;
 }
 
 function lastDays(todayKey: DateKey, count: number): DateKey[] {
@@ -296,6 +298,7 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot 
   return {
     generatedAt: now.toISOString(),
     todayKey,
+    enabled: input.enabled ?? true,
     schedule: { next, items: items.slice(0, 8) },
     progress: {
       focusScore: score.score,

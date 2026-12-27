@@ -245,6 +245,7 @@ describe('mobile widget snapshot', () => {
         session({ blockId: doneBlock.id, actualFocusDurationMs: 1_200_000, focusQuality: 60 }),
       ],
     });
+    expect(snapshot.enabled).toBe(true);
     expect(snapshot.schedule.items.map((item) => item.title)).toEqual(['Inbox zero', 'Deep work']);
     expect(snapshot.schedule.next?.title).toBe('Deep work');
     expect(snapshot.schedule.next?.timeLabel).toBe('11:00');
@@ -252,6 +253,16 @@ describe('mobile widget snapshot', () => {
     expect(snapshot.progress.focusedMinutes).toBe(50);
     expect(snapshot.progress.habitsDone).toBe(1);
     expect(snapshot.progress.habitsTotal).toBe(2);
+    const disabled = buildWidgetSnapshot({
+      todayKey: '2026-12-27',
+      now: new Date(timestampFor('2026-12-27', 10 * 60 + 30)),
+      blocks: [deepWork],
+      tasks: [run],
+      goals: [studio],
+      focusSessions: [],
+      enabled: false,
+    });
+    expect(disabled.enabled).toBe(false);
     expect(snapshot.habits[0]?.title).toBe('Morning run');
     expect(snapshot.habits[0]?.completedToday).toBe(true);
     expect(snapshot.habits[0]?.streak).toBe(3);
