@@ -3,11 +3,17 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MemoryStorageAdapter,
+  blockingPresetSchema,
   createBudgetLimit,
   createLocalStore,
   getAttentionBudgetDay,
+  newBlockingPresetId,
+  newTaskId,
   saveAttentionBudgetDay,
+  taskSchema,
   toDateKey,
+  topThingDaySchema,
+  topThingSettingsSchema,
   type BlockingPreset,
   type BlockingSettings,
   type ToolkitSettings,
@@ -236,6 +242,112 @@ describe('Top Thing settings', () => {
 
     expect(within(dialog).getByRole('button', { name: "Clear today's top thing" })).toBeDisabled();
     expect(within(dialog).getByText('Nothing is locked right now.')).toBeInTheDocument();
+  });
+
+  it('reports a planned Top Thing as not locking when no preset locks during Top Thing', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    const now = new Date();
+    const today = toDateKey(now);
+    const task = taskSchema.parse({
+      id: newTaskId(),
+      title: 'Write the report',
+      notes: '',
+      goalId: null,
+      estimatedMinutes: null,
+      deadline: null,
+      plannedFor: null,
+      plannedOrder: null,
+      isHabit: false,
+      recurrence: null,
+      completedAt: null,
+      createdAt: now.toISOString(),
+    });
+    await store.tasks.save(task);
+    await store.topThingDays.save(
+      topThingDaySchema.parse({
+        id: today,
+        date: today,
+        state: 'planned',
+        taskId: task.id,
+        presetId: null,
+        lockOff: false,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      }),
+    );
+    await store.topThingSettings.save(topThingSettingsSchema.parse({ id: 'topThing', keepClosed: true }));
+    await store.blockingPresets.save(
+      blockingPresetSchema.parse({
+        id: newBlockingPresetId(),
+        name: 'Focus only',
+        mode: 'block',
+        websites: [],
+        desktopApps: [],
+        locksDuring: { focus: true, sleep: false, protectedTime: false, topThing: false },
+        order: 0,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      }),
+    );
+    renderSettings('darwin', { storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const dialog = await openTab('top-thing');
+    expect(await within(dialog).findByText('Write the report')).toBeInTheDocument();
+    expect(within(dialog).getByText('Planned · not locking')).toBeInTheDocument();
+  });
+
+  it('reports a planned Top Thing as locking when a preset locks during Top Thing', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    const now = new Date();
+    const today = toDateKey(now);
+    const task = taskSchema.parse({
+      id: newTaskId(),
+      title: 'Write the report',
+      notes: '',
+      goalId: null,
+      estimatedMinutes: null,
+      deadline: null,
+      plannedFor: null,
+      plannedOrder: null,
+      isHabit: false,
+      recurrence: null,
+      completedAt: null,
+      createdAt: now.toISOString(),
+    });
+    await store.tasks.save(task);
+    await store.topThingDays.save(
+      topThingDaySchema.parse({
+        id: today,
+        date: today,
+        state: 'planned',
+        taskId: task.id,
+        presetId: null,
+        lockOff: false,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      }),
+    );
+    await store.topThingSettings.save(topThingSettingsSchema.parse({ id: 'topThing', keepClosed: true }));
+    await store.blockingPresets.save(
+      blockingPresetSchema.parse({
+        id: newBlockingPresetId(),
+        name: 'Top Thing lock',
+        mode: 'block',
+        websites: [],
+        desktopApps: [],
+        locksDuring: { focus: false, sleep: false, protectedTime: false, topThing: true },
+        order: 0,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      }),
+    );
+    renderSettings('darwin', { storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const dialog = await openTab('top-thing');
+    expect(await within(dialog).findByText('Write the report')).toBeInTheDocument();
+    expect(within(dialog).getByText('Planned · locking')).toBeInTheDocument();
   });
 
   it('lists the new tabs in the settings navigation', async () => {

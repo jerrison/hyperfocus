@@ -8,6 +8,7 @@ import {
   toDateKey,
   topThingHistory,
   topThingHistorySummary,
+  topThingLockPreset,
   type BlockingPresetId,
   type TopThingDay,
 } from '@superfocus/core';
@@ -90,7 +91,7 @@ export function TopThingSettingsTab() {
 
   const stateLabel = (day: TopThingDay): string => {
     if (day.state === 'done') return 'Done';
-    if (day.lockOff || !settings.keepClosed) return 'Planned · not locking';
+    if (!topThingLockPreset(day, settings, presets)) return 'Planned · not locking';
     return 'Planned · locking';
   };
 

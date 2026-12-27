@@ -221,7 +221,7 @@ $ pnpm test
 ✓ |ui| src/BlockingSettings.test.tsx (new: presets, hold duration, budget limits, Top Thing settings, tabs)
 ✓ |ui| src/TopThing.test.tsx (new: set/done/keep open/remove, blocking card, budget card)
 Test Files  50 passed (50)
-Tests       641 passed (641)
+Tests       643 passed (643)
 
 $ pnpm test:e2e
 $ pnpm build && pnpm --filter @superfocus/desktop test:e2e
@@ -229,8 +229,8 @@ dist/web/index.html + assets
 out/main/index.js
 out/preload/index.js
 out/renderer/index.html + mini/ + reminder/ + shield/ + spotlight/
-Running 70 tests using 1 worker
-  70 passed (3.9m)
+Running 71 tests using 1 worker
+  71 passed (4.0m)
 ```
 
 What the E2E suite (`apps/desktop/e2e`, Playwright `_electron` against the built app, isolated `SUPERFOCUS_USER_DATA_DIR` per test) covers:
@@ -239,7 +239,7 @@ What the E2E suite (`apps/desktop/e2e`, Playwright `_electron` against the built
 - **Journal** (`journal.spec.ts`): quick note, markdown composer with the formatting toolbar, show on calendar chip → highlighted journal entry, edit and delete (with confirmation), brain dump → tasks, journal JSON import and export to `<userData>/exports/`, Evernote `.enex` and generic CSV import.
 - **Coach** (`coach.spec.ts`): local suggestion replies, proposal keep/skip, remember a fact, daily and weekly syncs end to end with the coach bar prompt hidden once done, coach settings (language, memory, provider mode), new/select/delete conversation.
 - **Toolkit** (`toolkit.spec.ts`): integration cards and local-first dialogs, extension toggles (Pomodoro → focus settings, Reality Tracking, Stack), extension details and the "Open Distraction Blocking settings" link, `.ics` system calendar import and clear, loop template add/run/open in Coach/edit/toggle/delete and custom loop creation.
-- **Blocking, shield, budget and Top Thing** (`blocking.spec.ts`): focus lock → shield with Pause session (pauses the session and hides the shield); focus lock paused from the Focus page stops enforcing and resumes with the shield again; protected-time lock → hold 10 s → reason unlock saved to the Journal, Keep locked, second lock force-unlocked from Settings; timed 5-minute unlock; Attention Budget limit → watch helper reports the frontmost app → limit reached → budget shield → "5 more minutes" (300 s extension) → seeded reached state → "Unlock distractions early" → hold → "Open for the rest of today" with a Journal reason; Top Thing set → lock shield copy → Keep locked → "What did you get done?" dialog → Mark done → task completed, Journal entry and lock cleared; browser extension generated, `/blocked-sites.json` and `/shield` served on localhost, hosts block applied to the test hosts file and removed. E2E always launches with a fake `sffocuswatch` script (`SUPERFOCUS_HELPER_PATH`), a temp hosts file (`SUPERFOCUS_HOSTS_FILE`), 200 ms budget and blocking ticks and a huge idle threshold, so it never touches real apps or `/etc/hosts`.
+- **Blocking, shield, budget and Top Thing** (`blocking.spec.ts`): focus lock → shield with Pause session (pauses the session and hides the shield); focus lock paused from the Focus page stops enforcing and resumes with the shield again; protected-time lock → hold 10 s → reason unlock saved to the Journal, Keep locked, second lock force-unlocked from Settings; timed 5-minute unlock; Attention Budget limit → watch helper reports the frontmost app → limit reached → budget shield → "5 more minutes" (300 s extension) → seeded reached state → "Unlock distractions early" → hold → "Open for the rest of today" with a Journal reason; Settings "Reopen apps and sites today" force unlock through the main-process tracker; Top Thing set → lock shield copy → Keep locked → "What did you get done?" dialog → Mark done → task completed, Journal entry and lock cleared; browser extension generated, `/blocked-sites.json` and `/shield` served on localhost, hosts block applied to the test hosts file and removed. E2E always launches with a fake `sffocuswatch` script (`SUPERFOCUS_HELPER_PATH`), a temp hosts file (`SUPERFOCUS_HOSTS_FILE`), 200 ms budget and blocking ticks and a huge idle threshold, so it never touches real apps or `/etc/hosts`.
 - **Settings** (`settings.spec.ts`): General (profile, sleep, timezone, week start, clock, imports, auto-assign, focus, sidebar Tasks shortcut, completed/archived goals, manifesto, restart season, local profile clear, JSON export/import), Import tasks (paste + CSV), Coach (language, sync edit/create/delete, memory, answers), Desktop app (reminders, floating timer, Reality Tracking, shortcut recorder/conflict/reset, open at login), Download apps, Refer a friend, Legal & privacy, Help links, and Start fresh → onboarding.
 - **Onboarding** (`onboarding.spec.ts`): welcome → profile → plan → tour with sample data, Start fresh → season planner, and the full six-step walkthrough replay from Help and the `?` shortcuts dialog.
 - **Calendar** (`calendar.spec.ts`): create by double-click, Block detail edits (title, type, goal, start/end, notes, completed, all-day, delete), drag move with 0.25 h snapping and 5 px threshold, resize with 15-minute minimum (including resizing a 15-minute block back up), complete/reopen blocks and planned tasks with focus-score updates, completing a scheduled task block together with its task (and keeping scheduled tasks out of the reality lane), recurring occurrence complete/delete and series delete, cross-day drag in Week view, overlap lanes, protected-time drag moving contained blocks (and the setting off), protected-time and reality-lane toggles, display density and 12/24-hour clock, all-day row deadlines/blocks/collapse, Month cell → Day, goal filter.
@@ -260,7 +260,7 @@ Screenshots of the running app (Day, Week, Month, dark Day, Day after restart) a
 | --- | --- | --- | --- |
 | `quality` | ubuntu-latest | `pnpm install --frozen-lockfile`, typecheck, lint, test, web build. | — |
 | `desktop-macos` | macos-latest | Desktop build + unsigned `electron-builder --mac --dir`. | Apple Developer ID certificate + notarization secrets (GTD-275). |
-| `e2e` | macos-latest | `pnpm test:e2e`: build the desktop app and run the Playwright `_electron` suite (70 tests). | — |
+| `e2e` | macos-latest | `pnpm test:e2e`: build the desktop app and run the Playwright `_electron` suite (71 tests). | — |
 | `desktop-windows` | windows-latest | Desktop build + unsigned `electron-builder --win --dir`. | Windows code-signing certificate (GTD-277). |
 | `android` | ubuntu-latest | Web build, `cap add android`, `cap sync android`, `./gradlew assembleDebug`. | Android SDK + JDK 21 on the runner; upload keystore secrets for release (GTD-278). |
 | `ios` | macos-latest | Web build, `cap add ios`, `cap sync ios`, unsigned simulator `xcodebuild`. | Xcode on the runner; Apple team, certificates, provisioning profiles for device/TestFlight (GTD-276). |

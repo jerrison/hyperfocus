@@ -790,7 +790,9 @@ export class DesktopRuntime {
     return this.#websiteBlocker.status();
   }
 
-  forceUnlockBudget(): Promise<AttentionBudgetDay> {
-    return this.#budget.forceUnlock(toDateKey(new Date()));
+  async forceUnlockBudget(): Promise<AttentionBudgetDay> {
+    const day = await this.#budget.forceUnlock(toDateKey(new Date()));
+    await this.#blocking.refresh();
+    return day;
   }
 }

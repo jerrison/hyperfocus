@@ -335,6 +335,74 @@ test('closes a budgeted app when the limit is reached, extends it and unlocks fo
   await waitForShieldHidden(app);
 });
 
+test('force unlocks today’s budget from Settings', async () => {
+  session = await launchApp();
+  const { page, app } = session;
+  const dialog = await openSettings(page);
+  await dialog.getByRole('button', { name: 'Attention Budget' }).click();
+  await dialog.getByRole('switch', { name: 'Turn on Attention Budget' }).click();
+  await dialog.getByRole('button', { name: 'Add limit' }).click();
+  const editor = dialog.getByRole('region', { name: 'Limit editor' });
+  await editor.getByLabel('Limit name').fill('Social');
+  await editor.getByLabel('Minutes per day').fill('1');
+  await editor.getByLabel('Installed app').selectOption('com.tinyspeck.slackmacgap');
+  await editor.getByRole('button', { name: 'Add desktop app' }).click();
+  await expect(editor.getByText(/Slack/)).toBeVisible();
+  await closeSettings(page);
+
+  const store = await waitForStore(session, (value) => {
+    const settings = Object.values(value.collections.attentionBudgetSettings ?? {})[0] as
+      | { limits?: Array<{ id?: string }> }
+      | undefined;
+    return Boolean(settings?.limits?.[0]?.id);
+  });
+  const limitId = (Object.values(store.collections.attentionBudgetSettings ?? {})[0] as {
+    limits: Array<{ id: string }>;
+  }).limits[0]!.id;
+  const dateKey = await todayKey(page);
+  await page.evaluate(
+    async ({ key, id }) => {
+      const bridge = (
+        window as unknown as {
+          superfocus: { storage: { put(collection: string, id: string, value: unknown): Promise<void> } };
+        }
+      ).superfocus;
+      await bridge.storage.put('attentionBudgetDays', key, {
+        id: key,
+        localDate: key,
+        usedMs: { [id]: 60_000 },
+        warned: [id],
+        reached: [],
+        extendedSeconds: {},
+        unlockedToday: {},
+      });
+    },
+    { key: dateKey, id: limitId },
+  );
+  const shield = await waitForShieldWindow(app, 15_000);
+  await expect.poll(() => shieldWindowVisible(app)).toBe(true);
+  await shield.getByRole('button', { name: 'Got it' }).click();
+  await waitForShieldHidden(app);
+
+  const settingsDialog = await openSettings(page);
+  await settingsDialog.getByRole('button', { name: 'Attention Budget' }).click();
+  const forceButton = settingsDialog.getByRole('button', { name: 'Reopen apps and sites today' });
+  await expect(forceButton).toBeEnabled();
+  await forceButton.click();
+  await expectToast(page, 'Your closed apps and sites open again for the rest of today.');
+  await waitForStore(
+    session,
+    (value) =>
+      (value.collections.attentionBudgetDays?.[dateKey] as
+        | { unlockedToday?: Record<string, { reason?: string | null }> }
+        | undefined)?.unlockedToday?.[limitId]?.reason === 'Force unlock from Troubleshooting',
+  );
+  await closeSettings(page);
+  await navRail(page).getByRole('button', { name: 'Focus', exact: true }).click();
+  const card = page.getByRole('region', { name: 'Blocking and budget' });
+  await expect(card.getByText(/Open for the rest of today/)).toBeVisible();
+});
+
 test('sets a Top Thing, locks distractions until it is done and marks it done with a note', async () => {
   session = await launchApp();
   const { page, app } = session;
