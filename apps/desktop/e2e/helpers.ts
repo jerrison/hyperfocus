@@ -87,6 +87,7 @@ export async function launchApp(
       SUPERFOCUS_HOSTS_FILE: hostsFilePath,
       SUPERFOCUS_BUDGET_TICK_MS: '200',
       SUPERFOCUS_BUDGET_IDLE_SECONDS: '999999',
+      SUPERFOCUS_BLOCKING_TICK_MS: '200',
       ...options.env,
     },
   });

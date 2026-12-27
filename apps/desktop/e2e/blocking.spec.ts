@@ -131,6 +131,39 @@ test('locks during focus and pauses the session from the shield', async () => {
   await waitForShieldHidden(app);
 });
 
+test('pauses blocking when the focus session pauses from the Focus page and re-locks on resume', async () => {
+  session = await launchApp();
+  const { page, app } = session;
+  await createDeepWorkPreset(page, { focus: true });
+  await startFocus(page);
+  const shield = await waitForShieldWindow(app);
+  await expect.poll(() => shieldWindowVisible(app)).toBe(true);
+  await shield.getByRole('button', { name: 'Keep locked' }).click();
+  await waitForShieldHidden(app);
+
+  const enforcing = () =>
+    page.evaluate(async () => {
+      const bridge = (
+        window as unknown as {
+          superfocus: { blocking: { getStatus(): Promise<{ enforcing: boolean }> } };
+        }
+      ).superfocus;
+      return (await bridge.blocking.getStatus()).enforcing;
+    });
+  await expect.poll(enforcing).toBe(true);
+
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect.poll(enforcing).toBe(false);
+
+  await page.getByRole('button', { name: 'Resume', exact: true }).last().click();
+  await expect.poll(enforcing).toBe(true);
+  const secondShield = await waitForShieldWindow(app);
+  await expect.poll(() => shieldWindowVisible(app)).toBe(true);
+  await expect(secondShield.getByTestId('shield-window')).toHaveAttribute('data-window-kind', 'focus');
+  await secondShield.getByRole('button', { name: 'Pause session' }).click();
+  await waitForShieldHidden(app);
+});
+
 test('holds to unlock a protected-time lock with a reason and force unlocks from settings', async () => {
   session = await launchApp();
   const { page, app } = session;
@@ -263,7 +296,7 @@ test('closes a budgeted app when the limit is reached, extends it and unlocks fo
   const shield = await waitForShieldWindow(app, 15_000);
   await expect.poll(() => shieldWindowVisible(app)).toBe(true);
   await expect(shield.getByTestId('shield-window')).toHaveAttribute('data-kind', 'budget');
-  await expect(shield.getByText('You’ve used your 1 minutes on Slack today')).toBeVisible();
+  await expect(shield.getByText('You’ve used your 1 minute on Slack today')).toBeVisible();
   await expect(shield.getByText('It opens again tomorrow.')).toBeVisible();
 
   await shield.getByRole('button', { name: '5 more minutes' }).click();
