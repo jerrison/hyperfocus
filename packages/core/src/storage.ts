@@ -30,6 +30,7 @@ export const collectionNames = [
   'attentionBudgetDays',
   'topThingSettings',
   'topThingDays',
+  'mobileSettings',
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];

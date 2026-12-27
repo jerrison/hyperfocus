@@ -4,7 +4,7 @@ import { persist } from 'zustand/middleware';
 import { toDateKey, type BlockId, type CoachThreadId, type DateKey, type GoalId, type JournalEntryId, type TaskId } from '@superfocus/core';
 
 export type Theme = 'light' | 'dark';
-export type CalendarView = 'day' | 'week' | 'month';
+export type CalendarView = 'day' | 'threeDays' | 'week' | 'month';
 export type SeasonFlow = 'plan' | 'wrap' | 'restart';
 export type SettingsTab =
   | 'general'

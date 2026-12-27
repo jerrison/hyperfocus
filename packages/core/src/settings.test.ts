@@ -106,6 +106,7 @@ describe('app settings', () => {
       format: 'plain',
       showOnCalendar: false,
       tags: [],
+      attachments: [],
       source: 'local',
       externalId: null,
     });

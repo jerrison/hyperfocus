@@ -1,0 +1,435 @@
+import { addDays, dateKeyOfTimestamp, toDateKey, timestampFor } from './date';
+import {
+  defaultMobileSettings,
+  mobileSettingsSchema,
+  type Block,
+  type DateKey,
+  type FocusSession,
+  type Goal,
+  type MobileBlockingSettings,
+  type MobileNotificationSettings,
+  type MobileSettings,
+  type MobileWidgetSettings,
+  type Task,
+} from './domain';
+import { focusedMsFromSession } from './focus';
+import { computeFocusScore } from './focusScore';
+import { expandBlocks } from './recurrence';
+import type { LocalStore } from './store';
+import { isTaskCompletedOn } from './tasks';
+
+export const MOBILE_OWN_PACKAGE = 'me.superfocus.clone';
+
+export const MOBILE_EXEMPT_PACKAGES: readonly string[] = [
+  MOBILE_OWN_PACKAGE,
+  'com.android.systemui',
+  'com.android.launcher',
+  'com.android.launcher2',
+  'com.android.launcher3',
+  'com.google.android.apps.nexuslauncher',
+  'com.android.inputmethod.latin',
+  'com.google.android.inputmethod.latin',
+  'com.android.dialer',
+  'com.google.android.dialer',
+  'com.android.server.telecom',
+  'com.android.phone',
+  'com.android.settings',
+];
+
+export async function getMobileSettings(store: LocalStore): Promise<MobileSettings> {
+  return (await store.mobileSettings.get('mobile')) ?? defaultMobileSettings;
+}
+
+export interface MobileSettingsPatch {
+  blocking?: Partial<MobileBlockingSettings>;
+  notifications?: Partial<MobileNotificationSettings>;
+  widgets?: Partial<MobileWidgetSettings>;
+}
+
+export async function saveMobileSettings(store: LocalStore, patch: MobileSettingsPatch): Promise<MobileSettings> {
+  const current = await getMobileSettings(store);
+  const next = mobileSettingsSchema.parse({
+    ...current,
+    blocking: { ...current.blocking, ...(patch.blocking ?? {}) },
+    notifications: { ...current.notifications, ...(patch.notifications ?? {}) },
+    widgets: { ...current.widgets, ...(patch.widgets ?? {}) },
+  });
+  await store.mobileSettings.save(next);
+  return next;
+}
+
+export function isExemptMobilePackage(packageName: string, ownPackage: string = MOBILE_OWN_PACKAGE): boolean {
+  if (packageName === ownPackage) return true;
+  if (MOBILE_EXEMPT_PACKAGES.includes(packageName)) return true;
+  return packageName.startsWith('android') || packageName.startsWith('com.android.systemui');
+}
+
+export function isAppBlockedByMobileSettings(
+  settings: Pick<MobileSettings, 'blocking'>,
+  packageName: string,
+  options: { ownPackage?: string } = {},
+): boolean {
+  if (!settings.blocking.enabled) return false;
+  if (isExemptMobilePackage(packageName, options.ownPackage ?? MOBILE_OWN_PACKAGE)) return false;
+  const listed = settings.blocking.apps.some((app) => app.packageName === packageName);
+  if (settings.blocking.mode === 'allow') {
+    if (settings.blocking.apps.length === 0) return false;
+    return !listed;
+  }
+  return listed;
+}
+
+export interface MobileReminder {
+  id: string;
+  blockId: string;
+  occurrenceDate: DateKey;
+  title: string;
+  body: string;
+  atMs: number;
+  startMs: number;
+  goalId: string | null;
+}
+
+function formatMinutes(minutes: number, clock24: boolean): string {
+  const total = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  if (clock24) return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+  const suffix = hours < 12 ? 'AM' : 'PM';
+  const hour12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${hour12}:${String(mins).padStart(2, '0')} ${suffix}`;
+}
+
+function leadCopy(leadSeconds: number): string {
+  if (leadSeconds <= 0) return 'Starts now';
+  if (leadSeconds % 60 === 0) {
+    const minutes = leadSeconds / 60;
+    return `Starts in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+  }
+  return `Starts in ${leadSeconds} seconds`;
+}
+
+export interface ReminderScheduleInput {
+  blocks: readonly Block[];
+  from: Date;
+  leadSeconds: number;
+  enabled: boolean;
+  horizonHours?: number;
+  clock24?: boolean;
+}
+
+export function buildReminderSchedule(input: ReminderScheduleInput): MobileReminder[] {
+  if (!input.enabled) return [];
+  const fromMs = input.from.getTime();
+  const horizonMs = (input.horizonHours ?? 48) * 60 * 60 * 1000;
+  const fromKey = toDateKey(input.from);
+  const endKey = addDays(fromKey, Math.ceil((input.horizonHours ?? 48) / 24) + 1);
+  const occurrences = expandBlocks([...input.blocks], fromKey, endKey);
+  const leadMs = input.leadSeconds * 1_000;
+  const seen = new Set<string>();
+  const reminders: MobileReminder[] = [];
+  for (const occurrence of occurrences) {
+    const block = occurrence.block;
+    if (block.isAllDay || block.isCompleted || block.type === 'protected') continue;
+    const startMs = Date.parse(timestampFor(occurrence.dateKey, occurrence.startMinutes));
+    const atMs = startMs - leadMs;
+    if (atMs <= fromMs || atMs > fromMs + horizonMs) continue;
+    const id = `${block.id}:${occurrence.dateKey}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    reminders.push({
+      id,
+      blockId: block.id,
+      occurrenceDate: occurrence.dateKey,
+      title: block.title,
+      body: `${leadCopy(input.leadSeconds)} · ${formatMinutes(occurrence.startMinutes, input.clock24 ?? true)}`,
+      atMs,
+      startMs,
+      goalId: block.goalId,
+    });
+  }
+  return reminders.sort((a, b) => a.atMs - b.atMs || a.id.localeCompare(b.id));
+}
+
+export interface WidgetScheduleItem {
+  id: string;
+  blockId: string;
+  occurrenceDate: DateKey;
+  title: string;
+  timeLabel: string;
+  startMinutes: number;
+  endMinutes: number;
+  goalColor: string | null;
+  completed: boolean;
+}
+
+export interface WidgetSchedule {
+  next: WidgetScheduleItem | null;
+  items: WidgetScheduleItem[];
+}
+
+export interface WidgetProgress {
+  focusScore: number;
+  focusedMinutes: number;
+  completedBlocks: number;
+  totalBlocks: number;
+  habitsDone: number;
+  habitsTotal: number;
+}
+
+export interface WidgetHabit {
+  id: string;
+  title: string;
+  color: string | null;
+  completedToday: boolean;
+  streak: number;
+  last7: boolean[];
+}
+
+export interface WidgetHabitGrid {
+  days: DateKey[];
+  habits: { id: string; title: string; color: string | null; cells: boolean[] }[];
+}
+
+export interface WidgetSnapshot {
+  generatedAt: string;
+  todayKey: DateKey;
+  schedule: WidgetSchedule;
+  progress: WidgetProgress;
+  habits: WidgetHabit[];
+  habitGrid: WidgetHabitGrid;
+}
+
+export interface WidgetSnapshotInput {
+  todayKey: DateKey;
+  now: Date;
+  blocks: readonly Block[];
+  tasks: readonly Task[];
+  goals: readonly Goal[];
+  focusSessions: readonly FocusSession[];
+  clock24?: boolean;
+}
+
+function lastDays(todayKey: DateKey, count: number): DateKey[] {
+  return Array.from({ length: count }, (_, index) => addDays(todayKey, index - (count - 1)));
+}
+
+function habitStreak(task: Task, todayKey: DateKey): number {
+  let streak = 0;
+  let cursor = todayKey;
+  if (!isTaskCompletedOn(task, cursor)) cursor = addDays(cursor, -1);
+  while (isTaskCompletedOn(task, cursor)) {
+    streak += 1;
+    cursor = addDays(cursor, -1);
+  }
+  return streak;
+}
+
+export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot {
+  const { todayKey, now, blocks, tasks, goals, focusSessions } = input;
+  const clock24 = input.clock24 ?? true;
+  const archivedGoalIds = new Set(goals.filter((goal) => goal.archived).map((goal) => goal.id));
+  const goalById = new Map(goals.map((goal) => [goal.id, goal]));
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  const occurrences = expandBlocks([...blocks], todayKey, todayKey)
+    .filter(
+      (occurrence) =>
+        occurrence.dateKey === todayKey &&
+        !occurrence.block.isAllDay &&
+        occurrence.block.type !== 'protected' &&
+        (!occurrence.block.goalId || !archivedGoalIds.has(occurrence.block.goalId)),
+    )
+    .sort((a, b) => a.startMinutes - b.startMinutes || a.block.title.localeCompare(b.block.title));
+  const items: WidgetScheduleItem[] = occurrences.map((occurrence) => {
+    const goal = occurrence.block.goalId ? goalById.get(occurrence.block.goalId) : undefined;
+    return {
+      id: `${occurrence.block.id}:${occurrence.dateKey}`,
+      blockId: occurrence.block.id,
+      occurrenceDate: occurrence.dateKey,
+      title: occurrence.block.title,
+      timeLabel: formatMinutes(occurrence.startMinutes, clock24),
+      startMinutes: occurrence.startMinutes,
+      endMinutes: occurrence.endMinutes,
+      goalColor: goal?.color ?? null,
+      completed: occurrence.block.isCompleted,
+    };
+  });
+  const next = items.find((item) => !item.completed && item.endMinutes > nowMinutes) ?? null;
+
+  const score = computeFocusScore({ dateKey: todayKey, blocks: [...blocks], tasks: [...tasks] });
+  let focusedMs = 0;
+  for (const session of focusSessions) {
+    if (session.status === 'ended') {
+      if (session.endedAt && dateKeyOfTimestamp(session.endedAt) === todayKey) {
+        focusedMs += session.actualFocusDurationMs ?? 0;
+      }
+    } else if (session.startedAt && dateKeyOfTimestamp(session.startedAt) === todayKey) {
+      focusedMs += focusedMsFromSession(session, now.getTime());
+    }
+  }
+
+  const habitTasks = tasks
+    .filter((task) => task.isHabit && (!task.goalId || !archivedGoalIds.has(task.goalId)))
+    .sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  const days = lastDays(todayKey, 7);
+  const habits: WidgetHabit[] = habitTasks.map((task) => {
+    const goal = task.goalId ? goalById.get(task.goalId) : undefined;
+    return {
+      id: task.id,
+      title: task.title,
+      color: goal?.color ?? null,
+      completedToday: isTaskCompletedOn(task, todayKey),
+      streak: habitStreak(task, todayKey),
+      last7: days.map((day) => isTaskCompletedOn(task, day)),
+    };
+  });
+  const habitGrid: WidgetHabitGrid = {
+    days,
+    habits: habits.map((habit) => ({ id: habit.id, title: habit.title, color: habit.color, cells: habit.last7 })),
+  };
+
+  return {
+    generatedAt: now.toISOString(),
+    todayKey,
+    schedule: { next, items: items.slice(0, 8) },
+    progress: {
+      focusScore: score.score,
+      focusedMinutes: Math.round(focusedMs / 60_000),
+      completedBlocks: score.detail.completedBlocks,
+      totalBlocks: score.detail.totalBlocks,
+      habitsDone: habits.filter((habit) => habit.completedToday).length,
+      habitsTotal: habits.length,
+    },
+    habits,
+    habitGrid,
+  };
+}
+
+export type MobileTab = 'calendar' | 'tasks' | 'coach' | 'journal' | 'stats' | 'focus' | 'settings' | 'blocking' | 'braindump';
+
+export interface MobileIntent {
+  action?: string | null;
+  tab?: string | null;
+  blockId?: string | null;
+  occurrenceDate?: string | null;
+  taskId?: string | null;
+  text?: string | null;
+  url?: string | null;
+}
+
+export interface MobileIntentResult {
+  tab: MobileTab | null;
+  openBlock: { blockId: string; occurrenceDate: DateKey | null } | null;
+  brainDumpText: string | null;
+  toggleHabitId: string | null;
+  startFocusBlockId: string | null;
+  openTaskId: string | null;
+}
+
+const TAB_NAMES: readonly MobileTab[] = [
+  'calendar',
+  'tasks',
+  'coach',
+  'journal',
+  'stats',
+  'focus',
+  'settings',
+  'blocking',
+  'braindump',
+];
+
+function asTab(value: string | null | undefined): MobileTab | null {
+  return value && (TAB_NAMES as readonly string[]).includes(value) ? (value as MobileTab) : null;
+}
+
+function asDateKey(value: string | null | undefined): DateKey | null {
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? (value as DateKey) : null;
+}
+
+export function resolveMobileIntent(intent: MobileIntent | null | undefined): MobileIntentResult {
+  const result: MobileIntentResult = {
+    tab: null,
+    openBlock: null,
+    brainDumpText: null,
+    toggleHabitId: null,
+    startFocusBlockId: null,
+    openTaskId: null,
+  };
+  if (!intent) return result;
+  const action = (intent.action ?? '').trim();
+  if (action === 'share' || action === 'SEND') {
+    const text = (intent.text ?? '').trim();
+    result.tab = 'braindump';
+    result.brainDumpText = text || null;
+    return result;
+  }
+  if (action === 'toggleHabit' && intent.taskId) {
+    result.tab = 'tasks';
+    result.toggleHabitId = intent.taskId;
+    return result;
+  }
+  if (action === 'openBlock' && intent.blockId) {
+    result.tab = 'calendar';
+    result.openBlock = { blockId: intent.blockId, occurrenceDate: asDateKey(intent.occurrenceDate) };
+    return result;
+  }
+  if (action === 'startFocus' && intent.blockId) {
+    result.tab = 'focus';
+    result.startFocusBlockId = intent.blockId;
+    return result;
+  }
+  if (action === 'openTask' && intent.taskId) {
+    result.tab = 'tasks';
+    result.openTaskId = intent.taskId;
+    return result;
+  }
+  if (action === 'openTab') {
+    result.tab = asTab(intent.tab);
+    return result;
+  }
+  const url = (intent.url ?? '').trim();
+  if (url.startsWith('superfocus://')) {
+    const withoutScheme = url.slice('superfocus://'.length);
+    const [pathPart, queryPart = ''] = withoutScheme.split('?');
+    const segments = (pathPart ?? '').split('/').filter(Boolean);
+    const params = new URLSearchParams(queryPart);
+    const head = segments[0] ?? '';
+    if (head === 'block' && segments[1]) {
+      result.tab = 'calendar';
+      result.openBlock = { blockId: decodeURIComponent(segments[1]), occurrenceDate: asDateKey(params.get('date')) };
+    } else if (head === 'focus' && segments[1]) {
+      result.tab = 'focus';
+      result.startFocusBlockId = decodeURIComponent(segments[1]);
+    } else if (head === 'habit' && segments[1]) {
+      result.tab = 'tasks';
+      result.toggleHabitId = decodeURIComponent(segments[1]);
+    } else if (head === 'task' && segments[1]) {
+      result.tab = 'tasks';
+      result.openTaskId = decodeURIComponent(segments[1]);
+    } else if (head === 'braindump') {
+      result.tab = 'braindump';
+      result.brainDumpText = params.get('text');
+    } else {
+      result.tab = asTab(head);
+    }
+    return result;
+  }
+  if (intent.text && intent.text.trim()) {
+    result.tab = 'braindump';
+    result.brainDumpText = intent.text.trim();
+  } else if (intent.tab) {
+    result.tab = asTab(intent.tab);
+  }
+  return result;
+}
+
+export function mobileShareUrl(text: string): string {
+  return `superfocus://braindump?text=${encodeURIComponent(text)}`;
+}
+
+export function mobileBlockUrl(blockId: string, occurrenceDate?: DateKey | null): string {
+  return occurrenceDate
+    ? `superfocus://block/${encodeURIComponent(blockId)}?date=${occurrenceDate}`
+    : `superfocus://block/${encodeURIComponent(blockId)}`;
+}

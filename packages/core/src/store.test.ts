@@ -20,6 +20,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     isHabit: false,
     recurrence: null,
     completedAt: null,
+    completionDates: [],
     order: 0,
     createdAt: now,
     ...overrides,

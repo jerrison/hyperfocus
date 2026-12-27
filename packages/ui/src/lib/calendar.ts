@@ -76,6 +76,7 @@ export function visibleDates(
   weekStartsOn: WeekStart = 'monday',
 ): DateKey[] {
   if (view === 'day') return [currentDate];
+  if (view === 'threeDays') return Array.from({ length: 3 }, (_, index) => addDays(currentDate, index));
   if (view === 'week') {
     const start = startOfWeekOn(currentDate, weekStartsOn);
     return Array.from({ length: 7 }, (_, index) => addDays(start, index));
@@ -89,6 +90,13 @@ export function viewTitle(
   weekStartsOn: WeekStart = 'monday',
 ): string {
   if (view === 'day') return format(fromDateKey(currentDate), 'EEE, MMM d');
+  if (view === 'threeDays') {
+    const end = addDays(currentDate, 2);
+    if (isSameMonth(currentDate, end)) {
+      return `${format(fromDateKey(currentDate), 'MMM d')} – ${format(fromDateKey(end), 'd')}`;
+    }
+    return `${format(fromDateKey(currentDate), 'MMM d')} – ${format(fromDateKey(end), 'MMM d')}`;
+  }
   if (view === 'month') return format(fromDateKey(currentDate), 'MMMM yyyy');
   const start = startOfWeekOn(currentDate, weekStartsOn);
   const end = addDays(start, 6);
@@ -98,6 +106,7 @@ export function viewTitle(
 
 export function shiftDate(view: CalendarView, currentDate: DateKey, direction: 1 | -1): DateKey {
   if (view === 'day') return addDays(currentDate, direction);
+  if (view === 'threeDays') return addDays(currentDate, 3 * direction);
   if (view === 'week') return addDays(currentDate, 7 * direction);
   return addMonths(currentDate, direction);
 }

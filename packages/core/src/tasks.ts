@@ -57,6 +57,7 @@ export function createTask(input: CreateTaskInput): Task {
     isHabit: input.isHabit ?? false,
     recurrence: input.recurrence ?? null,
     completedAt: input.completedAt ?? null,
+    completionDates: [],
     order: input.order ?? 0,
     createdAt: (input.now ?? new Date()).toISOString(),
   };
@@ -204,20 +205,48 @@ export function canCompleteTask(task: Task): boolean {
 }
 
 export function isTaskCompletedOn(task: Task, dateKey: DateKey): boolean {
+  if (task.completionDates.includes(dateKey)) return true;
   return task.completedAt !== null && dateKeyOfTimestamp(task.completedAt) === dateKey;
+}
+
+export function setTaskCompletion(
+  task: Task,
+  completed: boolean,
+  dateKey: DateKey,
+  nowIso: string = new Date().toISOString(),
+): Task {
+  if (completed) {
+    const completionDates = task.isHabit
+      ? [...new Set([...task.completionDates, dateKey])].sort()
+      : task.completionDates;
+    return { ...task, completedAt: nowIso, completionDates };
+  }
+  const completionDates = task.isHabit
+    ? task.completionDates.filter((date) => date !== dateKey)
+    : task.completionDates;
+  return { ...task, completedAt: null, completionDates };
 }
 
 export function completeTasks(tasks: readonly Task[], ids: ReadonlySet<TaskId>, nowIso: string): Task[] {
   const today = dateKeyOfTimestamp(nowIso);
   return tasks.map((task) =>
     ids.has(task.id) && canCompleteTask(task) && (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, today)))
-      ? { ...task, completedAt: nowIso }
+      ? setTaskCompletion(task, true, today, nowIso)
       : task,
   );
 }
 
-export function reopenTasks(tasks: readonly Task[], ids: ReadonlySet<TaskId>): Task[] {
-  return tasks.map((task) => (ids.has(task.id) && task.completedAt !== null ? { ...task, completedAt: null } : task));
+export function reopenTasks(
+  tasks: readonly Task[],
+  ids: ReadonlySet<TaskId>,
+  nowIso: string = new Date().toISOString(),
+): Task[] {
+  const today = dateKeyOfTimestamp(nowIso);
+  return tasks.map((task) =>
+    ids.has(task.id) && (task.completedAt !== null || (task.isHabit && isTaskCompletedOn(task, today)))
+      ? setTaskCompletion(task, false, today, nowIso)
+      : task,
+  );
 }
 
 export function moveTasksToGoal(
@@ -394,6 +423,7 @@ export function duplicateGoal(input: DuplicateGoalInput): DuplicateGoalResult {
         isHabit: task.isHabit,
         recurrence: task.recurrence,
         completedAt: null,
+        completionDates: [],
         order: index,
         createdAt: nowIso,
       });
