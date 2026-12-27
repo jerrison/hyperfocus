@@ -270,7 +270,6 @@ The GTD-279 verification set is in `~/.capy/artifacts/captain-hyperfocus/renders
 | `quality` | ubuntu-latest | `pnpm install --frozen-lockfile`, typecheck, lint, test, web build. | — |
 | `desktop-macos` | macos-latest | Desktop build + unsigned `electron-builder --mac --dir`. | Apple Developer ID certificate + notarization secrets (GTD-275). |
 | `e2e` | macos-latest | `pnpm test:e2e`: build the desktop app, install Playwright Chromium, run the Playwright `_electron` suite plus the web-build spec (78 tests); uploads `apps/desktop/test-results` as `desktop-e2e-failure-screenshots` on failure. | — |
-| `desktop-windows` | windows-latest | Desktop build + unsigned `electron-builder --win --dir`. | Windows code-signing certificate (GTD-277). |
 | `android` | ubuntu-latest | Web build, `cap add android`, `cap sync android`, `./gradlew assembleDebug`. | Android SDK + JDK 21 on the runner; upload keystore secrets for release (GTD-278). |
 | `ios` | macos-latest | Web build, `cap add ios`, `cap sync ios`, unsigned simulator `xcodebuild`. | Xcode on the runner; Apple team, certificates, provisioning profiles for device/TestFlight (GTD-276). |
 
