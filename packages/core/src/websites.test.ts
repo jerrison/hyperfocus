@@ -75,6 +75,11 @@ describe('hosts file management', () => {
     );
   });
 
+  it('reports a block only when the end marker follows the start marker', () => {
+    expect(hostsHasBlock(`${HOSTS_BLOCK_END}\n${HOSTS_BLOCK_START}\n`)).toBe(false);
+    expect(hostsHasBlock(`${HOSTS_BLOCK_START}\n0.0.0.0 x.com\n${HOSTS_BLOCK_END}\n`)).toBe(true);
+  });
+
   it('drops a partial managed block without deleting entries before it', () => {
     const partial = `127.0.0.1 localhost\n${HOSTS_BLOCK_START}\n0.0.0.0 x.com\n`;
     expect(stripHostsBlock(partial)).toBe('127.0.0.1 localhost\n');

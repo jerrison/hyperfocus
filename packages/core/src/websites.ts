@@ -47,7 +47,9 @@ export function hostsBlockLines(websites: readonly string[]): string[] {
 }
 
 export function hostsHasBlock(contents: string): boolean {
-  return contents.includes(HOSTS_BLOCK_START) && contents.includes(HOSTS_BLOCK_END);
+  const start = contents.indexOf(HOSTS_BLOCK_START);
+  if (start < 0) return false;
+  return contents.indexOf(HOSTS_BLOCK_END, start + HOSTS_BLOCK_START.length) > start;
 }
 
 export function stripHostsBlock(contents: string): string {
@@ -122,7 +124,11 @@ async function refresh() {
     if (Array.isArray(data.rules)) await applyRules(data.rules);
   } catch {
     // The desktop app may be closed; stop redirecting until it is back.
-    await applyRules([]);
+    try {
+      await applyRules([]);
+    } catch {
+      // Ignore rule updates while the extension is shutting down.
+    }
   }
 }
 
@@ -132,7 +138,7 @@ function scheduleRefresh() {
 
 chrome.runtime.onInstalled.addListener(() => {
   scheduleRefresh();
-  void applyRules(INITIAL_RULES).then(refresh);
+  void applyRules(INITIAL_RULES).then(refresh).catch(() => undefined);
 });
 chrome.runtime.onStartup.addListener(() => {
   scheduleRefresh();

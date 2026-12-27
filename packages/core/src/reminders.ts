@@ -104,7 +104,7 @@ export function budgetHeadsUp(input: BudgetHeadsUpInput): BudgetHeadsUpResult | 
   return {
     key,
     minutesLeft,
-    message: `${minutesLeft} minutes left on ${input.title} today`,
+    message: `${minutesLeft} ${minutesLeft === 1 ? 'minute' : 'minutes'} left on ${input.title} today`,
   };
 }
 

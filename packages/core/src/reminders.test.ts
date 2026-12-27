@@ -122,6 +122,9 @@ describe('budget heads-up', () => {
     ).toBeNull();
     expect(budgetHeadsUp({ title: 'Reddit', limitMinutes: 30, usedMinutes: 30, warned: new Set() })).toBeNull();
     expect(budgetHeadsUp({ title: 'Reddit', limitMinutes: 30, usedMinutes: 25, warned: new Set() })?.minutesLeft).toBe(5);
+    expect(budgetHeadsUp({ title: 'Reddit', limitMinutes: 30, usedMinutes: 29, warned: new Set() })?.message).toBe(
+      '1 minute left on Reddit today',
+    );
   });
 });
 

@@ -257,7 +257,7 @@ export function budgetHeadsUpCandidates(
       limitId: status.limit.id,
       title: status.title,
       minutesLeft,
-      message: `${minutesLeft} minutes left on ${status.title} today`,
+      message: `${minutesLeft} ${minutesLeft === 1 ? 'minute' : 'minutes'} left on ${status.title} today`,
     });
   }
   return candidates;

@@ -195,6 +195,8 @@ describe('budget status', () => {
     expect(budgetHeadsUpCandidates(reached, day())).toEqual([]);
     const at26 = budgetStatusForDay(settings, day({ usedMs: { [l.id]: 26 * 60_000 + 30_000 } }), TODAY);
     expect(budgetHeadsUpCandidates(at26, day())[0]?.minutesLeft).toBe(4);
+    const at29 = budgetStatusForDay(settings, day({ usedMs: { [l.id]: 29 * 60_000 } }), TODAY);
+    expect(budgetHeadsUpCandidates(at29, day())[0]?.message).toBe('1 minute left on Slack, x.com today');
   });
 });
 
