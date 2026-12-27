@@ -167,6 +167,11 @@ describe('sample data', () => {
     expect(data.blocks.some((block) => block.isAllDay)).toBe(true);
     expect(data.focusSessions).toHaveLength(1);
     expect(data.focusSessions[0]?.status).toBe('ended');
+    expect(data.milestones).toHaveLength(4);
+    expect(data.milestones.filter((milestone) => milestone.completedAt === null)).toHaveLength(3);
+    expect(data.milestones.some((milestone) => milestone.dueDate === '2026-12-25')).toBe(true);
+    expect(data.tasks.some((task) => task.milestoneId !== null)).toBe(true);
+    expect(data.season).toMatchObject({ number: 1, manifestoSignerName: 'Jerrison Li' });
   });
 
   it('seeds once and leaves existing data alone', async () => {
@@ -174,6 +179,7 @@ describe('sample data', () => {
     expect(await ensureSampleData(store, TODAY)).toBe(true);
     expect(await ensureSampleData(store, TODAY)).toBe(false);
     expect(await store.goals.list()).toHaveLength(7);
+    expect(await store.milestones.list()).toHaveLength(4);
     expect(await store.blocks.list()).toHaveLength(11);
     expect(await store.seasons.list()).toHaveLength(1);
   });

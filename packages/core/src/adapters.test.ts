@@ -50,10 +50,15 @@ describe('LocalStorageAdapter', () => {
     await first.seasons.save({
       id: newSeasonId(),
       name: 'Winter 2026',
+      number: 1,
       startDate: '2026-12-01',
       endDate: '2027-02-28',
       status: 'active',
       manifesto: null,
+      manifestoSignerName: null,
+      manifestoSignedAt: null,
+      wrappedAt: null,
+      keepCoachMemory: true,
       createdAt: '2026-12-26T12:00:00.000Z',
     });
 
@@ -86,6 +91,8 @@ describe('JsonFileStorageAdapter', () => {
       color: 'gray',
       icon: 'inbox',
       archived: false,
+      completedAt: null,
+      order: 0,
       createdAt: '2026-12-26T12:00:00.000Z',
     });
     expect(io.contents).toContain('Inbox');

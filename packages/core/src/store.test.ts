@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Season, Task } from './domain';
-import { newGoalId, newSeasonId, newTaskId } from './ids';
+import type { Milestone, Season, SeasonPlan, Task } from './domain';
+import { newGoalId, newMilestoneId, newSeasonId, newSeasonPlanId, newTaskId } from './ids';
 import { MemoryStorageAdapter } from './storage';
 import { createLocalStore } from './store';
 
@@ -12,6 +12,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: 'Draft the season plan',
     notes: '',
     goalId: newGoalId(),
+    milestoneId: null,
     estimatedMinutes: 45,
     deadline: null,
     plannedFor: '2026-12-26',
@@ -19,6 +20,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     isHabit: false,
     recurrence: null,
     completedAt: null,
+    order: 0,
     createdAt: now,
     ...overrides,
   };
@@ -45,10 +47,15 @@ describe('local store', () => {
     const season: Season = {
       id: newSeasonId(),
       name: 'Winter 2026',
+      number: 1,
       startDate: '2026-12-01',
       endDate: '2027-02-28',
       status: 'active',
       manifesto: 'Finish what matters.',
+      manifestoSignerName: null,
+      manifestoSignedAt: null,
+      wrappedAt: null,
+      keepCoachMemory: true,
       createdAt: now,
     };
 
@@ -73,16 +80,59 @@ describe('local store', () => {
     expect((await store.tasks.get(task.id))?.title).toBe('Draft the season plan');
   });
 
+  it('stores milestones and season plans', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const milestone: Milestone = {
+      id: newMilestoneId(),
+      goalId: newGoalId(),
+      title: 'Ship the beta',
+      dueDate: '2026-12-30',
+      completedAt: null,
+      order: 0,
+      createdAt: now,
+    };
+    const plan: SeasonPlan = {
+      id: newSeasonPlanId(),
+      step: 'ramble',
+      durationWeeks: 12,
+      startDate: '2026-12-26',
+      selectedGoalIds: [],
+      draftGoals: [],
+      rambleText: 'Run a half marathon',
+      followups: [],
+      manifestoText: '',
+      signerName: '',
+      keepCoachMemory: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await store.milestones.save(milestone);
+    await store.seasonPlans.save(plan);
+    expect(await store.milestones.list()).toEqual([milestone]);
+    expect(await store.seasonPlans.list()).toEqual([plan]);
+
+    await store.milestones.delete(milestone.id);
+    await store.seasonPlans.delete(plan.id);
+    expect(await store.milestones.list()).toEqual([]);
+    expect(await store.seasonPlans.list()).toEqual([]);
+  });
+
   it('clears a collection without touching others', async () => {
     const store = createLocalStore(new MemoryStorageAdapter());
     const task = makeTask();
     const season: Season = {
       id: newSeasonId(),
       name: 'Winter 2026',
+      number: 1,
       startDate: '2026-12-01',
       endDate: '2027-02-28',
       status: 'active',
       manifesto: null,
+      manifestoSignerName: null,
+      manifestoSignedAt: null,
+      wrappedAt: null,
+      keepCoachMemory: true,
       createdAt: now,
     };
 

@@ -1,6 +1,8 @@
 export const collectionNames = [
   'seasons',
+  'seasonPlans',
   'goals',
+  'milestones',
   'tasks',
   'subtasks',
   'blocks',

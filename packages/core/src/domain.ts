@@ -4,7 +4,9 @@ import {
   focusSessionIdSchema,
   goalIdSchema,
   journalEntryIdSchema,
+  milestoneIdSchema,
   seasonIdSchema,
+  seasonPlanIdSchema,
   subtaskIdSchema,
   taskIdSchema,
 } from './ids';
@@ -21,10 +23,15 @@ export type SeasonStatus = z.infer<typeof seasonStatusSchema>;
 export const seasonSchema = z.object({
   id: seasonIdSchema,
   name: z.string().min(1),
+  number: z.number().int().positive().default(1),
   startDate: dateKeySchema,
   endDate: dateKeySchema,
   status: seasonStatusSchema,
   manifesto: z.string().nullable(),
+  manifestoSignerName: z.string().nullable().default(null),
+  manifestoSignedAt: timestampSchema.nullable().default(null),
+  wrappedAt: timestampSchema.nullable().default(null),
+  keepCoachMemory: z.boolean().default(true),
   createdAt: timestampSchema,
 });
 export type Season = z.infer<typeof seasonSchema>;
@@ -39,15 +46,29 @@ export const goalSchema = z.object({
   color: z.string().min(1),
   icon: z.string().min(1),
   archived: z.boolean(),
+  completedAt: timestampSchema.nullable().default(null),
+  order: z.number().int().nonnegative().default(0),
   createdAt: timestampSchema,
 });
 export type Goal = z.infer<typeof goalSchema>;
+
+export const milestoneSchema = z.object({
+  id: milestoneIdSchema,
+  goalId: goalIdSchema,
+  title: z.string().min(1),
+  dueDate: dateKeySchema.nullable(),
+  completedAt: timestampSchema.nullable(),
+  order: z.number().int().nonnegative(),
+  createdAt: timestampSchema,
+});
+export type Milestone = z.infer<typeof milestoneSchema>;
 
 export const taskSchema = z.object({
   id: taskIdSchema,
   title: z.string().min(1),
   notes: z.string(),
   goalId: goalIdSchema.nullable(),
+  milestoneId: milestoneIdSchema.nullable().default(null),
   estimatedMinutes: z.number().int().positive().nullable(),
   deadline: dateKeySchema.nullable(),
   plannedFor: dateKeySchema.nullable(),
@@ -55,6 +76,7 @@ export const taskSchema = z.object({
   isHabit: z.boolean(),
   recurrence: z.string().nullable(),
   completedAt: timestampSchema.nullable(),
+  order: z.number().int().nonnegative().default(0),
   createdAt: timestampSchema,
 });
 export type Task = z.infer<typeof taskSchema>;
@@ -68,6 +90,50 @@ export const subtaskSchema = z.object({
   order: z.number().int().nonnegative(),
 });
 export type Subtask = z.infer<typeof subtaskSchema>;
+
+export const seasonPlanStepSchema = z.enum([
+  'intro',
+  'duration',
+  'select-goals',
+  'ramble',
+  'followups',
+  'review',
+  'manifesto',
+  'done',
+]);
+export type SeasonPlanStep = z.infer<typeof seasonPlanStepSchema>;
+
+export const seasonPlanFollowupSchema = z.object({
+  question: z.string().min(1),
+  answer: z.string(),
+});
+export type SeasonPlanFollowup = z.infer<typeof seasonPlanFollowupSchema>;
+
+export const seasonPlanDraftGoalSchema = z.object({
+  key: z.string().min(1),
+  name: z.string().min(1),
+  kind: z.enum(['season', 'support']),
+  color: z.string().min(1),
+  icon: z.string().min(1),
+});
+export type SeasonPlanDraftGoal = z.infer<typeof seasonPlanDraftGoalSchema>;
+
+export const seasonPlanSchema = z.object({
+  id: seasonPlanIdSchema,
+  step: seasonPlanStepSchema,
+  durationWeeks: z.number().int().min(1).max(52),
+  startDate: dateKeySchema,
+  selectedGoalIds: z.array(goalIdSchema),
+  draftGoals: z.array(seasonPlanDraftGoalSchema),
+  rambleText: z.string(),
+  followups: z.array(seasonPlanFollowupSchema),
+  manifestoText: z.string(),
+  signerName: z.string(),
+  keepCoachMemory: z.boolean(),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type SeasonPlan = z.infer<typeof seasonPlanSchema>;
 
 export const blockTypeSchema = z.enum(['task', 'event', 'protected', 'habit', 'ritual']);
 export type BlockType = z.infer<typeof blockTypeSchema>;

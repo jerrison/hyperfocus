@@ -7,6 +7,8 @@ export * from './jsonFileStorage';
 export * from './localStorage';
 export * from './persisted';
 export * from './recurrence';
+export * from './seasons';
 export * from './seed';
 export * from './storage';
 export * from './store';
+export * from './tasks';
