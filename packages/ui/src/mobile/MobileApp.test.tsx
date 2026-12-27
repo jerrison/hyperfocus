@@ -384,9 +384,13 @@ describe('Mobile companion shell', () => {
     expect(await listCollection(storage, 'journalEntries')).toHaveLength(baselineEntries + 1);
     expect(await listCollection(storage, 'tasks')).toHaveLength(baselineTasks);
 
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Remove image' }));
+    await waitFor(() => expect(within(overlay).queryByAltText('note.png')).not.toBeInTheDocument());
     fireEvent.click(within(overlay).getByRole('button', { name: 'Add 1 task' }));
     await waitFor(() => expect(screen.queryByTestId('overlay-braindump')).not.toBeInTheDocument());
-    expect(await listCollection(storage, 'journalEntries')).toHaveLength(baselineEntries + 1);
+    const entries = await listCollection<JournalEntry>(storage, 'journalEntries');
+    expect(entries).toHaveLength(baselineEntries + 1);
+    expect(entries.find((entry) => entry.title === 'Brain dump')?.attachments).toEqual([]);
     expect(await listCollection(storage, 'tasks')).toHaveLength(baselineTasks + 1);
   });
 

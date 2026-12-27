@@ -113,7 +113,7 @@ export function BraindumpScreen({ initialText, onClose }: BraindumpScreenProps) 
     if ((ready.length === 0 && attachments.length === 0) || saving) return;
     setSaving(true);
     try {
-      if (attachments.length > 0) {
+      if (attachments.length > 0 || savedEntryRef.current) {
         const body = combinedText.trim() || 'Brain dump';
         const entry = savedEntryRef.current
           ? updateJournalEntry(savedEntryRef.current, { body, date: todayKey, kind: 'note', title: 'Brain dump', attachments })
