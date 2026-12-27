@@ -204,7 +204,9 @@ export function DesktopSettingsTab() {
           <div className="flex items-center justify-between gap-4 px-4 py-3">
             <div>
               <p className="text-body text-foreground">Remind me before blocks start</p>
-              <p className="text-caption text-muted-foreground">A small card in the top right and in the menu bar</p>
+              <p className="text-caption text-muted-foreground">
+                {isMac ? 'A small card in the top right and in the menu bar' : 'A small card in the top right and in the system tray'}
+              </p>
             </div>
             <Switch
               label="Remind me before blocks start"
@@ -267,7 +269,13 @@ export function DesktopSettingsTab() {
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-body text-foreground">Track what you work on during focus</p>
-              <p className="text-caption text-muted-foreground">Needs Screen Recording and Accessibility permissions.</p>
+              <p className="text-caption text-muted-foreground">
+                {isMac
+                  ? 'Needs Screen Recording and Accessibility permissions.'
+                  : platform === 'win32'
+                    ? 'Uses screen capture on Windows; no extra permissions needed.'
+                    : 'Needs screen capture permissions.'}
+              </p>
             </div>
             <Switch
               label="Track what you work on during focus"

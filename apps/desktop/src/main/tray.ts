@@ -1,4 +1,4 @@
-import { Menu, Tray, nativeImage } from 'electron';
+import { Menu, Tray, app, nativeImage } from 'electron';
 import {
   buildTrayMenuTemplate,
   trayTitle,
@@ -9,6 +9,7 @@ import {
   type TrayMenuState,
 } from '@superfocus/core';
 import { findTrayMenuItem, toElectronMenuTemplate } from './trayMenu';
+import { resolveTrayIconPath } from './trayIcon';
 
 const TRAY_ICON_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAS0lEQVR4nGNgoCH4j4bJ1kiSQeiKCPHxaiZFDC5BjKFY1eJTSJQ4IYXogUi0AdgMIdkAfIZiCJJiAHGmkqqOkCEkpUaykjI+g2gDAFqQTLTi4M78AAAAAElFTkSuQmCC';
@@ -41,7 +42,13 @@ export class TrayController {
   }
 
   start(): void {
-    const image = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
+    const iconPath = resolveTrayIconPath({
+      resourcesPath: process.resourcesPath,
+      appPath: app.getAppPath(),
+      dirname: __dirname,
+    });
+    const fromFile = iconPath ? nativeImage.createFromPath(iconPath) : null;
+    const image = fromFile && !fromFile.isEmpty() ? fromFile : nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
     if (process.platform === 'darwin') image.setTemplateImage(true);
     this.#tray = new Tray(image);
     this.#tray.setToolTip('Superfocus');

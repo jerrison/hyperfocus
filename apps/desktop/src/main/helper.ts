@@ -19,15 +19,60 @@ export interface HelperRunner {
   spawnStream(args: string[], onEvent: (event: HelperEvent) => void, onExit?: () => void): HelperProcess | null;
 }
 
-export function resolveHelperPath(): string | null {
-  const override = process.env['SUPERFOCUS_HELPER_PATH'];
+export function helperFileName(platform: string): string | null {
+  if (platform === 'darwin') return 'sffocuswatch';
+  if (platform === 'win32') return 'sffocuswatch.exe';
+  return null;
+}
+
+export interface HelperPathOptions {
+  platform?: string;
+  isPackaged?: boolean;
+  resourcesPath?: string;
+  appPath?: string;
+  dirname?: string;
+  env?: NodeJS.ProcessEnv;
+  exists?: (path: string) => boolean;
+}
+
+export function resolveHelperPath(options: HelperPathOptions = {}): string | null {
+  const env = options.env ?? process.env;
+  const override = env['SUPERFOCUS_HELPER_PATH'];
   if (override && override.length > 0) return override;
-  if (process.platform !== 'darwin') return null;
+  const platform = options.platform ?? process.platform;
+  const fileName = helperFileName(platform);
+  if (!fileName) return null;
+  const exists = options.exists ?? existsSync;
   const candidates: string[] = [];
-  if (app.isPackaged) candidates.push(join(process.resourcesPath, 'sffocuswatch'));
-  candidates.push(join(app.getAppPath(), 'resources', 'sffocuswatch'));
-  candidates.push(join(__dirname, '../../resources/sffocuswatch'));
-  return candidates.find((candidate) => existsSync(candidate)) ?? null;
+  const isPackaged = options.isPackaged ?? app.isPackaged;
+  if (isPackaged) candidates.push(join(options.resourcesPath ?? process.resourcesPath, fileName));
+  candidates.push(join(options.appPath ?? app.getAppPath(), 'resources', fileName));
+  candidates.push(join(options.dirname ?? __dirname, '../../resources', fileName));
+  return candidates.find((candidate) => exists(candidate)) ?? null;
+}
+
+export interface HelperInvocation {
+  command: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+}
+
+const SCRIPT_EXTENSIONS = ['.js', '.mjs', '.cjs'];
+
+export function helperInvocation(
+  bin: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env,
+): HelperInvocation {
+  const lower = bin.toLowerCase();
+  if (SCRIPT_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
+    return {
+      command: process.execPath,
+      args: [bin, ...args],
+      env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
+    };
+  }
+  return { command: bin, args, env };
 }
 
 function parseJsonLine(line: string): HelperEvent | null {
@@ -60,6 +105,7 @@ export class NativeHelperRunner implements HelperRunner {
   runJson<T>(args: string[], timeoutMs = 15_000): Promise<T | null> {
     const bin = this.path();
     if (!bin) return Promise.resolve(null);
+    const invocation = helperInvocation(bin, args);
     return new Promise<T | null>((resolve) => {
       let stdout = '';
       let settled = false;
@@ -71,7 +117,11 @@ export class NativeHelperRunner implements HelperRunner {
       };
       let child: ChildProcess;
       try {
-        child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+        child = spawn(invocation.command, invocation.args, {
+          stdio: ['ignore', 'pipe', 'ignore'],
+          windowsHide: true,
+          env: invocation.env,
+        });
       } catch {
         resolve(null);
         return;
@@ -101,9 +151,14 @@ export class NativeHelperRunner implements HelperRunner {
   spawnStream(args: string[], onEvent: (event: HelperEvent) => void, onExit?: () => void): HelperProcess | null {
     const bin = this.path();
     if (!bin) return null;
+    const invocation = helperInvocation(bin, args);
     let child: ChildProcess;
     try {
-      child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      child = spawn(invocation.command, invocation.args, {
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+        env: invocation.env,
+      });
     } catch {
       return null;
     }

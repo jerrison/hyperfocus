@@ -198,7 +198,10 @@ describe('desktop systems and exempt apps', () => {
     }
     expect(isExemptApp('com.apple.Safari', MAC_SYSTEM)).toBe(false);
     expect(isExemptApp('superfocus.exe', WINDOWS_SYSTEM)).toBe(true);
+    expect(isExemptApp('superfocus staging.exe', WINDOWS_SYSTEM)).toBe(true);
+    expect(isExemptApp('superfocus clone.exe', WINDOWS_SYSTEM)).toBe(true);
     expect(isExemptApp('explorer.exe', WINDOWS_SYSTEM)).toBe(true);
+    expect(isExemptApp('sffocuswatch.exe', WINDOWS_SYSTEM)).toBe(true);
     expect(isExemptApp('chrome.exe', WINDOWS_SYSTEM)).toBe(false);
   });
 

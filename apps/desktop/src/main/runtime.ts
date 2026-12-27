@@ -53,6 +53,7 @@ import { BlockingController } from './blockingController';
 import { BudgetTracker } from './budgetTracker';
 import { FocusEngine } from './focusEngine';
 import { NativeHelperRunner } from './helper';
+import { defaultPlatformPermissions } from './platform';
 import { ReminderScheduler } from './reminderScheduler';
 import { ReminderWindowController } from './reminderWindow';
 import { registerDesktopShortcuts, unregisterDesktopShortcuts } from './shortcuts';
@@ -368,20 +369,22 @@ export class DesktopRuntime {
   }
 
   getAppInfo(): DesktopAppInfo {
-    let screenPermission = 'unknown';
-    let accessibilityPermission = false;
-    try {
-      screenPermission = systemPreferences.getMediaAccessStatus('screen');
-      accessibilityPermission = systemPreferences.isTrustedAccessibilityClient(false);
-    } catch {
-      // Permission probes are unavailable on some platforms.
+    let permissions = defaultPlatformPermissions(process.platform);
+    if (process.platform === 'darwin') {
+      try {
+        permissions = {
+          screenPermission: systemPreferences.getMediaAccessStatus('screen'),
+          accessibilityPermission: systemPreferences.isTrustedAccessibilityClient(false),
+        };
+      } catch {
+        // Permission probes are unavailable on some platforms.
+      }
     }
     return {
       platform: process.platform,
       version: app.getVersion(),
       openAtLogin: this.#appSettings.desktop.openAtLogin,
-      screenPermission,
-      accessibilityPermission,
+      ...permissions,
       shortcutsRegistered: this.#shortcutsRegistered,
     };
   }

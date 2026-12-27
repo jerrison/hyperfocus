@@ -1,16 +1,21 @@
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { NativeHelperRunner, resolveHelperPath, type HelperEvent } from './helper';
+import {
+  NativeHelperRunner,
+  helperFileName,
+  helperInvocation,
+  resolveHelperPath,
+  type HelperEvent,
+} from './helper';
 
 let tempDir: string | null = null;
 
-async function writeScript(contents: string): Promise<string> {
+async function writeScript(contents: string, name = 'fake-helper.mjs'): Promise<string> {
   tempDir = await mkdtemp(join(tmpdir(), 'sffocuswatch-test-'));
-  const path = join(tempDir, 'fake-helper.sh');
+  const path = join(tempDir, name);
   await writeFile(path, contents, 'utf8');
-  await chmod(path, 0o755);
   return path;
 }
 
@@ -19,10 +24,81 @@ afterEach(async () => {
   tempDir = null;
 });
 
+describe('helper paths and invocation', () => {
+  it('names the helper per platform', () => {
+    expect(helperFileName('darwin')).toBe('sffocuswatch');
+    expect(helperFileName('win32')).toBe('sffocuswatch.exe');
+    expect(helperFileName('linux')).toBeNull();
+  });
+
+  it('resolves the packaged Windows helper from resources', () => {
+    const resolved = resolveHelperPath({
+      platform: 'win32',
+      isPackaged: true,
+      resourcesPath: '/app/resources',
+      appPath: '/app/app.asar',
+      dirname: '/app/out/main',
+      env: {},
+      exists: (candidate) => candidate === '/app/resources/sffocuswatch.exe',
+    });
+    expect(resolved).toBe('/app/resources/sffocuswatch.exe');
+  });
+
+  it('resolves the macOS helper from the dev resources folder', () => {
+    const resolved = resolveHelperPath({
+      platform: 'darwin',
+      isPackaged: false,
+      resourcesPath: '/app/resources',
+      appPath: '/repo/apps/desktop',
+      dirname: '/repo/apps/desktop/out/main',
+      env: {},
+      exists: (candidate) => candidate === '/repo/apps/desktop/resources/sffocuswatch',
+    });
+    expect(resolved).toBe('/repo/apps/desktop/resources/sffocuswatch');
+  });
+
+  it('returns null on platforms without a helper and when no candidate exists', () => {
+    expect(
+      resolveHelperPath({
+        platform: 'linux',
+        isPackaged: false,
+        appPath: '/repo',
+        dirname: '/repo/out/main',
+        env: {},
+        exists: () => true,
+      }),
+    ).toBeNull();
+    expect(
+      resolveHelperPath({
+        platform: 'win32',
+        isPackaged: true,
+        resourcesPath: '/app/resources',
+        appPath: '/app/app.asar',
+        dirname: '/app/out/main',
+        env: {},
+        exists: () => false,
+      }),
+    ).toBeNull();
+  });
+
+  it('runs JavaScript fake helpers through Node on every platform', () => {
+    const invocation = helperInvocation('/tmp/fake-helper.mjs', ['shield', '--apps', 'slack.exe'], { PATH: '/bin' });
+    expect(invocation.command).toBe(process.execPath);
+    expect(invocation.args).toEqual(['/tmp/fake-helper.mjs', 'shield', '--apps', 'slack.exe']);
+    expect(invocation.env['ELECTRON_RUN_AS_NODE']).toBe('1');
+    expect(invocation.env['PATH']).toBe('/bin');
+
+    const binary = helperInvocation('/app/resources/sffocuswatch.exe', ['list-apps'], { PATH: '/bin' });
+    expect(binary.command).toBe('/app/resources/sffocuswatch.exe');
+    expect(binary.args).toEqual(['list-apps']);
+    expect(binary.env['ELECTRON_RUN_AS_NODE']).toBeUndefined();
+  });
+});
+
 describe('NativeHelperRunner', () => {
   it('parses JSON output from runJson', async () => {
     const path = await writeScript(
-      '#!/bin/sh\necho \'{"name":"Slack","bundleId":"com.tinyspeck.slackmacgap"}\'\n',
+      'process.stdout.write(JSON.stringify({ name: "Slack", bundleId: "com.tinyspeck.slackmacgap" }) + "\\n");\n',
     );
     const runner = new NativeHelperRunner(() => path);
     expect(runner.available()).toBe(true);
@@ -39,14 +115,19 @@ describe('NativeHelperRunner', () => {
     expect(await missing.runJson(['installed-apps'])).toBeNull();
     expect(missing.spawnStream(['watch'], () => undefined)).toBeNull();
 
-    const path = await writeScript('#!/bin/sh\necho not-json\n');
+    const path = await writeScript('process.stdout.write("not-json\\n");\n');
     const runner = new NativeHelperRunner(() => path);
     expect(await runner.runJson(['installed-apps'])).toBeNull();
   });
 
   it('streams parsed JSON lines and ignores other output', async () => {
     const path = await writeScript(
-      '#!/bin/sh\necho starting\necho \'{"blocked":"com.a","name":"A"}\'\necho \'{"blocked":"com.b"}\'\nsleep 5\n',
+      [
+        'console.log("starting");',
+        'console.log(JSON.stringify({ blocked: "com.a", name: "A" }));',
+        'console.log(JSON.stringify({ blocked: "com.b" }));',
+        'setInterval(() => {}, 1000);',
+      ].join('\n'),
     );
     const runner = new NativeHelperRunner(() => path);
     const events: HelperEvent[] = [];
@@ -58,7 +139,7 @@ describe('NativeHelperRunner', () => {
         if (events.length >= 2) {
           clearInterval(timer);
           resolve();
-        } else if (Date.now() - started > 3000) {
+        } else if (Date.now() - started > 5000) {
           clearInterval(timer);
           reject(new Error('timed out waiting for helper events'));
         }
@@ -70,7 +151,9 @@ describe('NativeHelperRunner', () => {
   });
 
   it('reports an unexpected exit once', async () => {
-    const path = await writeScript('#!/bin/sh\necho \'{"blocked":"com.a"}\'\nexit 0\n');
+    const path = await writeScript(
+      'console.log(JSON.stringify({ blocked: "com.a" }));\nprocess.exit(0);\n',
+    );
     const runner = new NativeHelperRunner(() => path);
     let exits = 0;
     let resolveExit: () => void = () => undefined;
@@ -92,7 +175,7 @@ describe('NativeHelperRunner', () => {
   });
 
   it('honours SUPERFOCUS_HELPER_PATH', async () => {
-    const path = await writeScript('#!/bin/sh\nexit 0\n');
+    const path = await writeScript('process.exit(0);\n');
     const previous = process.env['SUPERFOCUS_HELPER_PATH'];
     process.env['SUPERFOCUS_HELPER_PATH'] = path;
     try {

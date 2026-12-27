@@ -24,7 +24,7 @@ import { createAppRouter } from './router';
 import { useUiStore, type SettingsTab } from './state/uiStore';
 import { createTestBridge, seedCompletedOnboarding } from './test/helpers';
 
-function renderSettings(options: { storage?: MemoryStorageAdapter; bridge?: ReturnType<typeof createTestBridge>; platform?: 'darwin' | 'web' } = {}) {
+function renderSettings(options: { storage?: MemoryStorageAdapter; bridge?: ReturnType<typeof createTestBridge>; platform?: 'darwin' | 'win32' | 'web' } = {}) {
   const storage = options.storage ?? new MemoryStorageAdapter();
   seedCompletedOnboarding(storage);
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: ['/'] }) });
@@ -475,6 +475,36 @@ describe('Settings modal', () => {
     await waitFor(async () => expect((await appSettingsIn(storage)).desktop.shortcuts).toEqual({}));
     expect(setShortcuts).toHaveBeenLastCalledWith({});
     expect(within(dialog).getByText('⇧⌘A')).toBeInTheDocument();
+  });
+
+  it('formats and records shortcuts for Windows', async () => {
+    const setShortcuts = vi.fn(async (shortcuts: Record<string, string>) => {
+      const registered: Record<string, boolean> = {};
+      for (const key of Object.keys(shortcuts)) registered[key] = true;
+      return registered;
+    });
+    const bridge = createTestBridge({ platform: 'win32', setShortcuts });
+    const { storage } = renderSettings({ platform: 'win32', bridge });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const dialog = await openTab('desktop');
+    await within(dialog).findByText('Keyboard shortcuts');
+
+    expect(within(dialog).getByText('Ctrl+Shift+A')).toBeInTheDocument();
+    expect(within(dialog).getByText('Alt+Shift+C')).toBeInTheDocument();
+    expect(within(dialog).getByText('A small card in the top right and in the system tray')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Uses screen capture on Windows; no extra permissions needed.'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getAllByRole('button', { name: 'Change shortcut' })[0] as HTMLElement);
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true, shiftKey: true });
+    expect(await screen.findByText('Shortcut updated to Ctrl+Shift+K')).toBeInTheDocument();
+    await waitFor(async () => {
+      const settings = await appSettingsIn(storage);
+      expect(settings.desktop.shortcuts.newTask).toBe('CommandOrControl+Shift+K');
+    });
+    expect(setShortcuts).toHaveBeenCalledWith({ newTask: 'CommandOrControl+Shift+K' });
+    expect(within(dialog).getByText('Ctrl+Shift+K')).toBeInTheDocument();
   });
 
   it('shows download apps, referral and legal tabs', async () => {

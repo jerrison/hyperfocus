@@ -1,9 +1,19 @@
-import { BrowserWindow, shell } from 'electron';
+import { BrowserWindow, app, shell } from 'electron';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DesktopWindowKind } from '../shared/windows';
 import { isAllowedExternalUrl } from './validation';
 
 const APP_TITLE = 'Superfocus';
+
+function mainWindowIcon(): string | undefined {
+  if (process.platform !== 'win32') return undefined;
+  const candidates = [
+    join(app.getAppPath(), 'resources', 'icon.ico'),
+    join(__dirname, '../../resources/icon.ico'),
+  ];
+  return candidates.find((candidate) => existsSync(candidate));
+}
 
 const windows = new Map<DesktopWindowKind, BrowserWindow>();
 let quitting = false;
@@ -78,6 +88,7 @@ export function createMainWindow(): BrowserWindow {
   const existing = windows.get('main');
   if (existing && !existing.isDestroyed()) return existing;
   const isMac = process.platform === 'darwin';
+  const icon = mainWindowIcon();
   const window = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -89,6 +100,7 @@ export function createMainWindow(): BrowserWindow {
     title: APP_TITLE,
     backgroundColor: '#f5f5f5',
     ...(isMac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 19, y: 15 } } : {}),
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

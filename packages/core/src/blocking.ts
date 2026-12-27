@@ -77,7 +77,13 @@ export const MAC_SYSTEM: DesktopSystem = {
 
 export const WINDOWS_SYSTEM: DesktopSystem = {
   platform: 'windows',
-  exemptAppIds: new Set(['superfocus.exe', 'superfocus staging.exe', 'explorer.exe']),
+  exemptAppIds: new Set([
+    'superfocus.exe',
+    'superfocus staging.exe',
+    'superfocus clone.exe',
+    'explorer.exe',
+    'sffocuswatch.exe',
+  ]),
   ownsApp: isWindowsApp,
   skipsAdminApps: true,
 };

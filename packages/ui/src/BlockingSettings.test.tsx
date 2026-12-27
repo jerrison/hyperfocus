@@ -145,6 +145,60 @@ describe('Distraction Blocking settings', () => {
     expect(within(dialog).getByRole('button', { name: 'Block websites in hosts file' })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: 'Remove from hosts file' })).toBeDisabled();
   });
+
+  it('names the Windows helper when app blocking is unavailable on Windows', async () => {
+    const bridge = createTestBridge({
+      platform: 'win32',
+      blocking: {
+        listInstalledApps: vi.fn(async () => []),
+        listRunningApps: vi.fn(async () => []),
+        getStatus: vi.fn(async () => ({
+          platform: 'win32',
+          helperAvailable: false,
+          helperPath: null,
+          enforcing: false,
+          activeWindowCount: 0,
+        })),
+        showShield: vi.fn(async () => false),
+        applyHosts: vi.fn(async () => ({
+          applied: false,
+          websites: [],
+          hostsFilePath: 'C:\\Windows\\System32\\drivers\\etc\\hosts',
+        })),
+        removeHosts: vi.fn(async () => ({
+          applied: false,
+          hostsFilePath: 'C:\\Windows\\System32\\drivers\\etc\\hosts',
+        })),
+        generateExtension: vi.fn(async () => ({ dir: '', websites: [] })),
+        getWebsiteStatus: vi.fn(async () => ({
+          running: false,
+          port: null,
+          baseUrl: null,
+          extensionDir: '',
+          hostsFilePath: 'C:\\Windows\\System32\\drivers\\etc\\hosts',
+          hostsApplied: false,
+          extensionGeneratedAt: null,
+        })),
+        forceUnlockBudget: vi.fn(async () => ({
+          localDate: '2026-12-27',
+          usedMs: {},
+          sentSeconds: {},
+          reached: [],
+          warned: [],
+          extended: {},
+          unlocked: {},
+        })),
+      } as unknown as BlockingBridge,
+    });
+    renderSettings('win32', { bridge });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const dialog = await openTab('blocking');
+    expect(
+      await within(dialog).findByText(
+        'App blocking needs the Windows helper, which is not available on this computer. Presets can still block websites through the browser extension.',
+      ),
+    ).toBeInTheDocument();
+  });
 });
 
 describe('Attention Budget settings', () => {

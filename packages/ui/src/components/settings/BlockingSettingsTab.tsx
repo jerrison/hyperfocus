@@ -109,6 +109,7 @@ export function BlockingSettingsTab() {
   const activeCount = activeWindows.filter((window) => window.kind !== 'focus').length;
   const focusCount = activeWindows.filter((window) => window.kind === 'focus').length;
   const hostsSupported = platform === 'darwin';
+  const helperLabel = platform === 'win32' ? 'Windows helper' : platform === 'darwin' ? 'macOS helper' : 'desktop helper';
 
   const toggleExtension = async (next: boolean) => {
     const current = queryClient.getQueryData<typeof toolkit>(['toolkitSettings']) ?? toolkit;
@@ -294,7 +295,7 @@ export function BlockingSettingsTab() {
 
       {blockingStatus && !blockingStatus.helperAvailable ? (
         <p className="rounded-xl border border-border bg-card px-4 py-3 text-caption text-muted-foreground">
-          App blocking needs the macOS helper, which is not available on this computer. Presets can still block
+          App blocking needs the {helperLabel}, which is not available on this computer. Presets can still block
           websites through the browser extension.
         </p>
       ) : null}

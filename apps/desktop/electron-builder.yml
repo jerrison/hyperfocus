@@ -1,5 +1,9 @@
 appId: me.superfocus.clone
 productName: Superfocus Clone
+protocols:
+  - name: Superfocus
+    schemes:
+      - superfocus-desktop
 directories:
   output: release
 files:
@@ -15,6 +19,10 @@ mac:
     - dmg
     - zip
 win:
+  icon: resources/icon.ico
+  extraResources:
+    - from: resources/sffocuswatch.exe
+      to: sffocuswatch.exe
   target:
     - nsis
 nsis:

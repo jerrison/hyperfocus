@@ -1,10 +1,11 @@
-import { app, ipcMain, shell } from 'electron';
+import { app, ipcMain, Menu, shell } from 'electron';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { collectionNames, type CollectionName, type DesktopCommand, type SpotlightMode } from '@superfocus/core';
 import type { ReminderCommand } from '../shared/bridge';
 import { IPC } from '../shared/ipc';
 import { isDesktopWindowKind } from '../shared/windows';
+import { DEEP_LINK_SCHEME, deepLinkFromArgv, parseDeepLink } from './deepLink';
 import { DesktopRuntime } from './runtime';
 import { createDesktopStorage } from './storage';
 import {
@@ -28,8 +29,10 @@ import {
 import { createMainWindow, getMainWindow, markQuitting, openWindow, showMainWindow } from './windows';
 
 const APP_NAME = 'Superfocus Clone';
+const APP_USER_MODEL_ID = 'me.superfocus.clone';
 
 app.setName(APP_NAME);
+if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 const userDataOverride = process.env['SUPERFOCUS_USER_DATA_DIR'];
 app.setPath(
   'userData',
@@ -48,26 +51,24 @@ function assertId(value: unknown): asserts value is string {
   if (typeof value !== 'string' || value.length === 0) throw new Error('Invalid entity id');
 }
 
-app.on('web-contents-created', (_event, contents) => {
-  contents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedExternalUrl(url)) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  contents.on('will-navigate', (event, url) => {
-    if (isInternalUrl(url)) return;
-    event.preventDefault();
-    if (isAllowedExternalUrl(url)) void shell.openExternal(url);
-  });
-});
-
 let runtime: DesktopRuntime | null = null;
+let pendingDeepLinkRoute: string | null = null;
 
-app.on('before-quit', () => {
-  markQuitting();
-  runtime?.stop();
-});
+function handleDeepLink(url: string): void {
+  const target = parseDeepLink(url);
+  if (!target) return;
+  if (runtime) runtime.sendNavigate({ route: target.route, type: 'open_link' });
+  else pendingDeepLinkRoute = target.route;
+}
 
-app.whenReady().then(() => {
+function registerDeepLinkProtocol(): void {
+  if (process.platform === 'darwin' || !app.isPackaged) return;
+  app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
+}
+
+function startApp(): void {
+  registerDeepLinkProtocol();
+  if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
   const storage = createDesktopStorage();
   const desktopRuntime = new DesktopRuntime(storage);
   runtime = desktopRuntime;
@@ -222,12 +223,54 @@ app.whenReady().then(() => {
     void desktopRuntime.start();
   });
 
+  const initialLink = deepLinkFromArgv(process.argv);
+  if (initialLink) handleDeepLink(initialLink);
+  if (pendingDeepLinkRoute) {
+    desktopRuntime.sendNavigate({ route: pendingDeepLinkRoute, type: 'open_link' });
+    pendingDeepLinkRoute = null;
+  }
+
   app.on('activate', () => {
     if (!getMainWindow()) createMainWindow();
     else showMainWindow();
   });
-});
+}
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, commandLine) => {
+    const link = deepLinkFromArgv(commandLine);
+    if (link) handleDeepLink(link);
+    else showMainWindow();
+  });
+
+  app.on('open-url', (event, url) => {
+    event.preventDefault();
+    handleDeepLink(url);
+  });
+
+  app.on('web-contents-created', (_event, contents) => {
+    contents.setWindowOpenHandler(({ url }) => {
+      if (isAllowedExternalUrl(url)) void shell.openExternal(url);
+      return { action: 'deny' };
+    });
+    contents.on('will-navigate', (event, url) => {
+      if (isInternalUrl(url)) return;
+      event.preventDefault();
+      if (isAllowedExternalUrl(url)) void shell.openExternal(url);
+    });
+  });
+
+  app.on('before-quit', () => {
+    markQuitting();
+    runtime?.stop();
+  });
+
+  app.whenReady().then(startApp);
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}
