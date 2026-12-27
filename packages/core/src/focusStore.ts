@@ -208,11 +208,23 @@ export async function finishFocusInStore(
       : null;
   let block = storedBlock;
   let series: Block | null = null;
-  if (storedBlock?.recurrence && session.occurrenceDate) {
-    const split = splitBlockOccurrence(storedBlock, session.occurrenceDate);
+  if (storedBlock?.recurrence) {
+    const occurrenceDate = session.occurrenceDate ?? dateKeyOfTimestamp(session.startedAt);
+    const split = splitBlockOccurrence(storedBlock, occurrenceDate);
     if (split) {
       series = split.series;
       block = split.single;
+    } else {
+      const blocks = await store.blocks.list();
+      block =
+        blocks.find(
+          (item) =>
+            item.id !== storedBlock.id &&
+            item.recurrence === null &&
+            dateKeyOfTimestamp(item.startTime) === occurrenceDate &&
+            item.title === storedBlock.title &&
+            (item.taskId ?? null) === (storedBlock.taskId ?? null),
+        ) ?? null;
     }
   }
   const settings = await getFocusSettings(store);
@@ -222,10 +234,13 @@ export async function finishFocusInStore(
     block,
     updateBlockTimes: settings.updateBlockTimes,
   });
+  const endedWithBlock: FocusSession = storedBlock?.recurrence
+    ? { ...ended, blockId: updatedBlock?.id ?? null }
+    : ended;
   if (series) await store.blocks.save(series);
-  await store.focusSessions.save(ended);
+  await store.focusSessions.save(endedWithBlock);
   if (updatedBlock) await store.blocks.save(updatedBlock);
-  return { session: ended, block: updatedBlock };
+  return { session: endedWithBlock, block: updatedBlock };
 }
 
 export async function setFocusPomodoroInStore(

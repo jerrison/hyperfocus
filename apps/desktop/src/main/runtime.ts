@@ -62,6 +62,7 @@ export class DesktopRuntime {
   #reminderSettings: ReminderSettings = defaultReminderSettings;
   #receivedAt = Date.now();
   #pendingNavigate: NavigatePayload | null = null;
+  #rendererReady = false;
   #shortcutsRegistered: Record<string, boolean> = {};
   #started = false;
   #userHidden = false;
@@ -126,6 +127,9 @@ export class DesktopRuntime {
   async start(): Promise<void> {
     if (this.#started) return;
     this.#started = true;
+    getMainWindow()?.on('closed', () => {
+      this.#rendererReady = false;
+    });
     await this.#refreshSettings();
     this.#widget.ensure();
     this.#tray.start();
@@ -368,7 +372,7 @@ export class DesktopRuntime {
   async #pushSpotlightData(): Promise<void> {
     const goals = await this.#store.goals.list();
     const data: { goals: SpotlightGoalData[] } = {
-      goals: goals.map((goal) => ({ id: goal.id, name: goal.name, color: goal.color })),
+      goals: goals.map((goal) => ({ id: goal.id, name: goal.name, color: goal.color, archived: goal.archived })),
     };
     this.#spotlight.setData(data);
     await this.requestSpotlightDayBlocks(toDateKey(new Date()));
@@ -377,11 +381,13 @@ export class DesktopRuntime {
   async requestSpotlightDayBlocks(dateKey: string): Promise<void> {
     const [blocks, goals] = await Promise.all([this.#store.blocks.list(), this.#store.goals.list()]);
     const goalColor = new Map(goals.map((goal) => [goal.id, goal.color]));
+    const archivedGoalIds = new Set(goals.filter((goal) => goal.archived).map((goal) => goal.id));
     const occurrences = expandBlocks([...blocks], dateKey, dateKey).filter(
       (occurrence) =>
         !occurrence.block.isCompleted &&
         !occurrence.block.isAllDay &&
-        occurrence.block.type !== 'protected',
+        occurrence.block.type !== 'protected' &&
+        !(occurrence.block.goalId && archivedGoalIds.has(occurrence.block.goalId)),
     );
     const data: SpotlightDayBlock[] = occurrences.map((occurrence) => ({
       id: occurrence.block.id,
@@ -395,12 +401,14 @@ export class DesktopRuntime {
 
   sendNavigate(payload: NavigatePayload): void {
     const window = showMainWindow();
-    if (window.webContents.isLoading()) {
-      this.#pendingNavigate = payload;
-      return;
-    }
+    this.#pendingNavigate = payload;
+    if (!this.#rendererReady || window.webContents.isLoading()) return;
     this.#pendingNavigate = null;
     window.webContents.send(IPC.navigate, payload);
+  }
+
+  markRendererReady(): void {
+    this.#rendererReady = true;
   }
 
   takePendingNavigation(): NavigatePayload | null {

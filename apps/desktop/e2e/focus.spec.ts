@@ -56,8 +56,7 @@ test('starts focus from a block, pauses, resumes, finishes and records the summa
 
   const clock = bar.getByLabel('Focus clock');
   const firstClock = await clock.innerText();
-  await page.waitForTimeout(1200);
-  expect(await clock.innerText()).not.toBe(firstClock);
+  await expect.poll(async () => clock.innerText(), { timeout: 5000 }).not.toBe(firstClock);
 
   await expect.poll(async () => (await trayState(page)).title.trim()).toMatch(/^\d{2}:\d{2} · Focus task$/);
   const activeTray = await trayState(page);

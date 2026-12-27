@@ -93,6 +93,7 @@ const bridge: SuperfocusBridge = {
   onStoreChanged: (callback) => subscribe<CollectionName>(IPC.storeChanged, callback),
   onNavigate: (callback) => subscribe<NavigatePayload>(IPC.navigate, callback),
   takePendingNavigation: () => ipcRenderer.invoke(IPC.takePendingNavigation),
+  rendererReady: () => ipcRenderer.invoke(IPC.rendererReady).then(() => undefined),
   onChime: (callback) => subscribe<{ style: ChimeStyle; phase: ChimePhase }>(IPC.chime, callback),
   notifyBudgetUsage: (input) => ipcRenderer.invoke(IPC.notifyBudgetUsage, input),
   widget,

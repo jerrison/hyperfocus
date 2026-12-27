@@ -111,6 +111,7 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.getTrayState, () => desktopRuntime.getTrayState());
   ipcMain.handle(IPC.invokeTrayItem, (_event, id: string) => desktopRuntime.invokeTrayItem(assertString(id, 'id')));
   ipcMain.handle(IPC.takePendingNavigation, () => desktopRuntime.takePendingNavigation());
+  ipcMain.handle(IPC.rendererReady, () => desktopRuntime.markRendererReady());
 
   ipcMain.handle(IPC.widgetMove, (_event, x: number, y: number) =>
     desktopRuntime.widget.move(assertFiniteNumber(x, 'x'), assertFiniteNumber(y, 'y')),

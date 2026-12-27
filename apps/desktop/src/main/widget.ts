@@ -180,8 +180,15 @@ export class WidgetController {
 
   destroy(): void {
     this.stopHoverPoll();
-    if (this.#saveMoveTimer) clearTimeout(this.#saveMoveTimer);
-    if (this.#saveWidthTimer) clearTimeout(this.#saveWidthTimer);
+    if (this.#saveMoveTimer) {
+      clearTimeout(this.#saveMoveTimer);
+      this.#saveMoveTimer = null;
+    }
+    if (this.#saveWidthTimer) {
+      clearTimeout(this.#saveWidthTimer);
+      this.#saveWidthTimer = null;
+    }
+    this.#saveState();
     this.getWindow()?.destroy();
     this.#window = null;
   }
@@ -218,6 +225,9 @@ export class WidgetController {
     const height = Math.max(COMPACT_HEIGHT, bounds.height);
     if (width !== this.#size.width || height !== this.#size.height) {
       this.#size = { width, height };
+    }
+    if (width !== bounds.width || height !== bounds.height) {
+      window.setBounds({ ...bounds, width, height }, false);
     }
     this.#saveState();
   }

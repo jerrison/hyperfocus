@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   Check,
   ChevronDown,
@@ -53,9 +53,18 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const notesRef = useRef(notes);
   notesRef.current = notes;
-  const pendingNotesRef = useRef<{ sessionId: FocusSessionId; text: string } | null>(null);
-  const dragRef = useRef<{ startX: number; startY: number; x: number; y: number; moved: boolean } | null>(null);
-  const resizeRef = useRef<{ startX: number; width: number } | null>(null);
+  const pendingNotesRef = useRef<{ sessionId: FocusSessionId } | null>(null);
+  const notesTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    moved: boolean;
+    ready: boolean;
+  } | null>(null);
+  const resizeRef = useRef<{ pointerId: number; startX: number; width: number; ready: boolean } | null>(null);
   const dragMovedRef = useRef(false);
 
   const running = snapshot.status !== 'idle';
@@ -117,44 +126,47 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
     return () => observer.disconnect();
   }, [bridge, bubble]);
 
-  const flushNotes = () => {
+  const flushNotes = useCallback(() => {
+    if (notesTimerRef.current) {
+      clearTimeout(notesTimerRef.current);
+      notesTimerRef.current = null;
+    }
     const pending = pendingNotesRef.current;
     if (!pending) return;
     pendingNotesRef.current = null;
     void command({ type: 'updateNotes', sessionId: pending.sessionId, text: notesRef.current });
-  };
+  }, [command]);
 
   const taskKey = `${snapshot.currentTask?.id ?? ''}:${snapshot.currentTask?.blockId ?? ''}`;
   useEffect(() => {
-    const pending = pendingNotesRef.current;
-    if (pending) {
-      pendingNotesRef.current = null;
-      void command({ type: 'updateNotes', sessionId: pending.sessionId, text: notesRef.current });
-    }
+    flushNotes();
     setNotes(snapshot.currentTask?.notes ?? '');
-  }, [command, taskKey, snapshot.currentTask?.notes]);
+  }, [flushNotes, taskKey, snapshot.currentTask?.notes]);
 
   useEffect(() => {
     const sessionId = snapshot.sessionId;
     if (!sessionId) return;
     if (notes === (snapshot.currentTask?.notes ?? '')) return;
-    pendingNotesRef.current = { sessionId, text: notes };
-    const timer = setTimeout(() => {
+    pendingNotesRef.current = { sessionId };
+    if (notesTimerRef.current) clearTimeout(notesTimerRef.current);
+    notesTimerRef.current = setTimeout(() => {
+      notesTimerRef.current = null;
       pendingNotesRef.current = null;
       void command({ type: 'updateNotes', sessionId, text: notesRef.current });
     }, 600);
-    return () => clearTimeout(timer);
+    return () => {
+      if (notesTimerRef.current) {
+        clearTimeout(notesTimerRef.current);
+        notesTimerRef.current = null;
+      }
+    };
   }, [command, notes, snapshot.currentTask?.notes, snapshot.sessionId]);
 
   useEffect(() => {
     return () => {
-      const pending = pendingNotesRef.current;
-      if (pending) {
-        pendingNotesRef.current = null;
-        void command({ type: 'updateNotes', sessionId: pending.sessionId, text: notesRef.current });
-      }
+      flushNotes();
     };
-  }, [command]);
+  }, [flushNotes]);
 
   useEffect(() => {
     if (!stationMenuOpen) return;
@@ -206,19 +218,28 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
     const pointerId = event.pointerId;
     const startX = event.screenX;
     const startY = event.screenY;
-    const bounds = await bridge.widget.getBounds();
-    if (!bounds) return;
-    dragRef.current = { startX, startY, x: bounds.x, y: bounds.y, moved: false };
+    dragMovedRef.current = false;
+    const drag = { pointerId, startX, startY, x: 0, y: 0, moved: false, ready: false };
+    dragRef.current = drag;
     try {
       handle.setPointerCapture(pointerId);
     } catch {
       // jsdom has no active pointer to capture
     }
+    const bounds = await bridge.widget.getBounds();
+    if (dragRef.current !== drag) return;
+    if (!bounds) {
+      dragRef.current = null;
+      return;
+    }
+    drag.x = bounds.x;
+    drag.y = bounds.y;
+    drag.ready = true;
   };
 
   const moveDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag || !drag.ready || event.pointerId !== drag.pointerId) return;
     const dx = event.screenX - drag.startX;
     const dy = event.screenY - drag.startY;
     if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
@@ -236,19 +257,26 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
     const handle = event.currentTarget;
     const pointerId = event.pointerId;
     const startX = event.screenX;
-    const bounds = await bridge.widget.getBounds();
-    if (!bounds) return;
-    resizeRef.current = { startX, width: bounds.width };
+    const resize = { pointerId, startX, width: 0, ready: false };
+    resizeRef.current = resize;
     try {
       handle.setPointerCapture(pointerId);
     } catch {
       // jsdom has no active pointer to capture
     }
+    const bounds = await bridge.widget.getBounds();
+    if (resizeRef.current !== resize) return;
+    if (!bounds) {
+      resizeRef.current = null;
+      return;
+    }
+    resize.width = bounds.width;
+    resize.ready = true;
   };
 
   const moveResize = (event: ReactPointerEvent<HTMLElement>) => {
     const resize = resizeRef.current;
-    if (!resize) return;
+    if (!resize || !resize.ready || event.pointerId !== resize.pointerId) return;
     void bridge?.widget?.setWidth(resize.width + (event.screenX - resize.startX));
   };
 

@@ -40,9 +40,11 @@ export function AppShell() {
 
   useEffect(() => {
     const unsubscribe = bridge?.onNavigate?.((payload) => void applyNavigation(payload));
-    void bridge?.takePendingNavigation?.().then((payload) => {
-      if (payload) void applyNavigation(payload);
-    });
+    void Promise.resolve(bridge?.rendererReady?.())
+      .then(() => bridge?.takePendingNavigation?.())
+      .then((payload) => {
+        if (payload) void applyNavigation(payload);
+      });
     return () => unsubscribe?.();
   }, [applyNavigation, bridge]);
 

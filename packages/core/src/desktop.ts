@@ -179,7 +179,7 @@ function buildSummary(
     sessionId: summarySession.id,
     label: summarySession.label ?? task?.title ?? block?.title ?? 'Focus session',
     focusedMs: summarySession.actualFocusDurationMs ?? 0,
-    pausedMs: totalPausedMs(summarySession, endedAtMs),
+    pausedMs: distractionPausedMs(summarySession, endedAtMs),
     quality,
     qualityCopy: focusQualityCopy(quality),
     taskId: task?.id ?? null,
@@ -436,6 +436,7 @@ export interface SpotlightGoalData {
   id: Goal['id'];
   name: string;
   color: string;
+  archived: boolean;
 }
 
 export interface SpotlightDayBlock {

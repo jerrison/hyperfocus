@@ -53,7 +53,12 @@ export function isAllowedExternalUrl(url: string): boolean {
 export function isInternalUrl(url: string): boolean {
   if (url.startsWith('file://') || url === 'about:blank') return true;
   const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
-  return Boolean(devServerUrl && url.startsWith(devServerUrl));
+  if (!devServerUrl) return false;
+  try {
+    return new URL(url).origin === new URL(devServerUrl).origin;
+  } catch {
+    return false;
+  }
 }
 
 export function assertFiniteNumber(value: unknown, name: string): number {
