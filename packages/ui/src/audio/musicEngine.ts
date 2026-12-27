@@ -17,14 +17,19 @@ export interface MusicEngineState {
 }
 
 export interface MusicEngineOptions {
-  createContext?: () => AudioContext;
+  createContext?: () => AudioContext | null;
   volume?: number;
 }
 
 const VOLUME_RAMP_SECONDS = 0.3;
 
+function defaultCreateContext(): AudioContext | null {
+  if (typeof AudioContext === 'undefined') return null;
+  return new AudioContext();
+}
+
 export class MusicEngine {
-  readonly #createContext: () => AudioContext;
+  readonly #createContext: () => AudioContext | null;
   #ctx: AudioContext | null = null;
   #master: GainNode | null = null;
   #handle: StationHandle | null = null;
@@ -34,7 +39,7 @@ export class MusicEngine {
   #volume: number;
 
   constructor(options: MusicEngineOptions = {}) {
-    this.#createContext = options.createContext ?? (() => new AudioContext());
+    this.#createContext = options.createContext ?? defaultCreateContext;
     this.#volume = clampMusicVolume(options.volume ?? DEFAULT_MUSIC_VOLUME);
   }
 
@@ -64,6 +69,7 @@ export class MusicEngine {
     const chime = chimeForPhase(style, phase);
     if (!chime) return false;
     const ctx = this.#ensureContext();
+    if (!ctx) return false;
     playChime(ctx, ctx.destination, chime.style, chime.phase);
     return true;
   }
@@ -77,9 +83,10 @@ export class MusicEngine {
     if (ctx) void ctx.close().catch(() => undefined);
   }
 
-  #ensureContext(): AudioContext {
+  #ensureContext(): AudioContext | null {
     if (!this.#ctx) {
       this.#ctx = this.#createContext();
+      if (!this.#ctx) return null;
       this.#master = this.#ctx.createGain();
       this.#master.gain.setValueAtTime(this.#volume / 100, this.#ctx.currentTime);
       this.#master.connect(this.#ctx.destination);
@@ -114,7 +121,7 @@ export class MusicEngine {
     if (!this.#playing || !this.#station) return;
     const ctx = this.#ensureContext();
     const master = this.#master;
-    if (!master) return;
+    if (!ctx || !master) return;
     const track = resolveStationTrack(this.#station, this.#track);
     this.#handle = createStationHandle({ ctx, destination: master, station: this.#station, track });
     this.#handle.start();

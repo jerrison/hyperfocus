@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Cancel01Icon, Delete01Icon } from '@hugeicons/core-free-icons';
+import { Play } from 'lucide-react';
 import {
   addDays,
   dateKeyOfTimestamp,
@@ -18,6 +19,7 @@ import {
   useSaveTask,
   useTasks,
 } from '../../data/queries';
+import { useFocus } from '../../focus/FocusContext';
 import { setBlockOccurrenceCompleted } from '../../lib/blockActions';
 import { formatTimeRange } from '../../lib/calendar';
 import { Icon } from '../../lib/icons';
@@ -53,6 +55,7 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
   const deleteBlock = useDeleteBlock();
   const clearSelection = useUiStore((state) => state.clearSelection);
   const selectBlock = useUiStore((state) => state.selectBlock);
+  const { snapshot, command } = useFocus();
   const clock24 = settings.timeFormat === '24h';
 
   const [title, setTitle] = useState(block.title);
@@ -144,6 +147,18 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
         }}
         className="h-8 w-full rounded-lg border border-border bg-card px-2.5 text-body font-medium text-foreground outline-none focus-visible:border-focus"
       />
+
+      {!block.isAllDay && block.type !== 'protected' && !block.isCompleted ? (
+        <button
+          type="button"
+          disabled={snapshot.status !== 'idle'}
+          onClick={() => void command({ type: 'startBlock', blockId: block.id })}
+          className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border bg-card text-caption font-medium text-foreground transition-colors hover:bg-hover disabled:opacity-50"
+        >
+          <Play className="size-3.5" aria-hidden="true" />
+          {snapshot.status === 'idle' ? 'Start focus' : 'Focus in progress'}
+        </button>
+      ) : null}
 
       <div className="grid grid-cols-3 gap-1" role="group" aria-label="Block type">
         {BLOCK_TYPES.map((type) => (

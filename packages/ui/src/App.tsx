@@ -9,8 +9,10 @@ import {
   type LocalStore,
   type StorageAdapter,
 } from '@superfocus/core';
+import { MusicProvider } from './audio/MusicProvider';
 import { LocalStoreProvider, useLocalStore } from './data/LocalStoreContext';
-import { AppEnvironmentProvider, type AppEnvironment } from './environment';
+import { AppEnvironmentProvider, useAppEnvironment, type AppEnvironment } from './environment';
+import { FocusProvider } from './focus/FocusContext';
 import { createAppRouter, type AppRouter } from './router';
 import { useApplyTheme } from './state/uiStore';
 
@@ -51,6 +53,32 @@ function StoreBootstrap({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+function StoreSync() {
+  const { bridge } = useAppEnvironment();
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    return bridge?.onStoreChanged?.((collection) => {
+      void queryClient.invalidateQueries({ queryKey: [collection] });
+    });
+  }, [bridge, queryClient]);
+
+  return null;
+}
+
+function FocusShell({ children }: { children: ReactNode }) {
+  const store = useLocalStore();
+  const { bridge } = useAppEnvironment();
+  return (
+    <FocusProvider bridge={bridge} store={store}>
+      <MusicProvider>
+        <StoreSync />
+        {children}
+      </MusicProvider>
+    </FocusProvider>
+  );
+}
+
 export function App({ router, store, storage, environment }: AppProps) {
   const [queryClient] = useState(
     () =>
@@ -70,9 +98,11 @@ export function App({ router, store, storage, environment }: AppProps) {
         <AppEnvironmentProvider
           value={{ platform: environment?.platform ?? 'web', bridge: environment?.bridge }}
         >
-          <StoreBootstrap>
-            <RouterProvider router={appRouter} />
-          </StoreBootstrap>
+          <FocusShell>
+            <StoreBootstrap>
+              <RouterProvider router={appRouter} />
+            </StoreBootstrap>
+          </FocusShell>
         </AppEnvironmentProvider>
       </LocalStoreProvider>
     </QueryClientProvider>

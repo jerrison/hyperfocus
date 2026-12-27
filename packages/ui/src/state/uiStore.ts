@@ -45,6 +45,8 @@ interface UiState {
   seasonFlow: SeasonFlow | null;
   openSeasonFlow: (flow: SeasonFlow) => void;
   closeSeasonFlow: () => void;
+  coachHandoff: string | null;
+  setCoachHandoff: (prompt: string | null) => void;
 }
 
 export const useUiStore = create<UiState>()(
@@ -85,6 +87,8 @@ export const useUiStore = create<UiState>()(
       seasonFlow: null,
       openSeasonFlow: (seasonFlow) => set({ seasonFlow }),
       closeSeasonFlow: () => set({ seasonFlow: null }),
+      coachHandoff: null,
+      setCoachHandoff: (coachHandoff) => set({ coachHandoff }),
     }),
     {
       name: 'superfocus-clone:ui',
