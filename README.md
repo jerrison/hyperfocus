@@ -248,7 +248,7 @@ out/main/index.js  348.09 kB
 out/preload/index.js 6.86 kB
 out/renderer/index.html + mini/ + reminder/ + shield/ + spotlight/
 Running 63 tests using 1 worker
-  63 passed (3.1m)
+  63 passed (3.0m)
 ```
 
 What the E2E suite (`apps/desktop/e2e`, Playwright `_electron` against the built app, isolated `SUPERFOCUS_USER_DATA_DIR` per test) covers:
