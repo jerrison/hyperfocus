@@ -180,35 +180,49 @@ test('completes tasks, filters completed, runs bulk actions, and manages the Sta
   });
   await expect(inbox.getByRole('button', { name: 'Plan date night', exact: true })).toBeVisible();
 
-  await inbox.getByRole('checkbox', { name: 'Select Weekly review', exact: true }).check();
-  await inbox.getByRole('checkbox', { name: 'Select Plan date night', exact: true }).check();
-  await bulk.getByRole('button', { name: 'Add to Stack', exact: true }).click();
+  await inbox.getByRole('button', { name: 'Add task', exact: true }).click();
+  const newTaskInput = inbox.getByRole('textbox', { name: 'New task for Inbox' });
+  await newTaskInput.fill('Plan the offsite');
+  await newTaskInput.press('Enter');
+  await expect(inbox.getByRole('button', { name: 'Plan the offsite', exact: true })).toBeVisible();
+
   const today = await todayKey(page);
+  const parents = region.getByRole('group', { name: "Get parents' OK for a limited PMT trial", exact: true });
+  await parents.getByRole('button', { name: 'Submit PMT trial paperwork', exact: true }).click();
+  const detail = page.getByRole('complementary', { name: 'Task detail' });
+  await detail.getByRole('button', { name: 'Add to Stack', exact: true }).click();
   await waitForStore(session, (value) => {
-    const tasks = Object.values(value.collections.tasks ?? {});
-    return ['Weekly review', 'Plan date night'].every(
-      (title) => tasks.find((item) => item.title === title)?.plannedFor === today,
-    );
+    const task = Object.values(value.collections.tasks ?? {}).find((item) => item.title === 'Submit PMT trial paperwork');
+    return task?.plannedFor === today;
   });
+  await detail.getByRole('button', { name: 'Close task detail', exact: true }).click();
+
+  await inbox.getByRole('button', { name: 'Plan the offsite', exact: true }).click();
+  await detail.getByRole('button', { name: 'Add to Stack', exact: true }).click();
+  await waitForStore(session, (value) => {
+    const task = Object.values(value.collections.tasks ?? {}).find((item) => item.title === 'Plan the offsite');
+    return task?.plannedFor === today;
+  });
+  await detail.getByRole('button', { name: 'Close task detail', exact: true }).click();
 
   const stack = region.getByRole('region', { name: 'Stack' });
-  await expect(stack.getByRole('button', { name: 'Weekly review', exact: true })).toBeVisible();
-  await expect(stack.getByRole('button', { name: 'Plan date night', exact: true })).toBeVisible();
-  await stack.getByRole('button', { name: 'Move stack task up: Plan date night', exact: true }).click();
+  await expect(stack.getByRole('button', { name: 'Submit PMT trial paperwork', exact: true })).toBeVisible();
+  await expect(stack.getByRole('button', { name: 'Plan the offsite', exact: true })).toBeVisible();
+  await stack.getByRole('button', { name: 'Move stack task up: Plan the offsite', exact: true }).click();
   await waitForStore(session, (value) => {
     const tasks = Object.values(value.collections.tasks ?? {});
-    const weekly = tasks.find((item) => item.title === 'Weekly review');
-    const dateNight = tasks.find((item) => item.title === 'Plan date night');
+    const paperwork = tasks.find((item) => item.title === 'Submit PMT trial paperwork');
+    const offsite = tasks.find((item) => item.title === 'Plan the offsite');
     return (
-      typeof weekly?.plannedOrder === 'number' &&
-      typeof dateNight?.plannedOrder === 'number' &&
-      dateNight.plannedOrder < weekly.plannedOrder
+      typeof paperwork?.plannedOrder === 'number' &&
+      typeof offsite?.plannedOrder === 'number' &&
+      offsite.plannedOrder < paperwork.plannedOrder
     );
   });
-  await stack.getByRole('button', { name: 'Remove Weekly review from Stack', exact: true }).click();
-  await expect(stack.getByRole('button', { name: 'Weekly review', exact: true })).toHaveCount(0);
+  await stack.getByRole('button', { name: 'Remove Submit PMT trial paperwork from Stack', exact: true }).click();
+  await expect(stack.getByRole('button', { name: 'Submit PMT trial paperwork', exact: true })).toHaveCount(0);
   await waitForStore(session, (value) => {
-    const task = Object.values(value.collections.tasks ?? {}).find((item) => item.title === 'Weekly review');
+    const task = Object.values(value.collections.tasks ?? {}).find((item) => item.title === 'Submit PMT trial paperwork');
     return task?.plannedFor === null && task?.plannedOrder === null;
   });
 
@@ -220,7 +234,7 @@ test('completes tasks, filters completed, runs bulk actions, and manages the Sta
   await expect(inbox.getByRole('button', { name: 'Weekly review', exact: true })).toHaveCount(0);
   const store = await waitForStore(session, (value) => {
     const tasks = Object.values(value.collections.tasks ?? {});
-    return tasks.length === 7 && !tasks.some((item) => item.title === 'Weekly review');
+    return tasks.length === 8 && !tasks.some((item) => item.title === 'Weekly review');
   });
   const subtasks = Object.values(store.collections.subtasks ?? {});
   expect(subtasks.some((item) => item.title === 'Collect historical price data')).toBe(false);

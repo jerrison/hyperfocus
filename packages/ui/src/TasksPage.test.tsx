@@ -253,7 +253,7 @@ describe('Tasks page', () => {
 
   it('completes and reopens tasks and filters completed tasks', async () => {
     const { storage } = renderTasks();
-    await screen.findByRole('button', { name: 'Weekly review' });
+    await screen.findAllByRole('button', { name: 'Weekly review' });
 
     expect(screen.queryByRole('button', { name: 'Draft the season plan' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Complete Weekly review' }));
@@ -275,7 +275,7 @@ describe('Tasks page', () => {
 
   it('runs bulk complete, reopen, move, and stack actions', async () => {
     const { storage } = renderTasks();
-    await screen.findByRole('button', { name: 'Weekly review' });
+    await screen.findAllByRole('button', { name: 'Weekly review' });
     fireEvent.click(screen.getByRole('button', { name: 'Show completed' }));
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Weekly review' }));
@@ -332,7 +332,7 @@ describe('Tasks page', () => {
 
   it('deletes selected tasks and their subtasks in bulk', async () => {
     const { storage } = renderTasks();
-    await screen.findByRole('button', { name: 'Backtest PMT strategy v2' });
+    await screen.findAllByRole('button', { name: 'Backtest PMT strategy v2' });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Backtest PMT strategy v2' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Weekly review' }));
     fireEvent.click(within(await screen.findByRole('region', { name: 'Bulk actions' })).getByRole('button', { name: 'Delete' }));
@@ -349,42 +349,48 @@ describe('Tasks page', () => {
 
   it('lists today’s Stack, reorders it, and removes tasks', async () => {
     const { storage } = renderTasks();
-    await screen.findByRole('button', { name: 'Weekly review' });
+    const inbox = await screen.findByRole('group', { name: 'Inbox' });
+    fireEvent.click(within(inbox).getByRole('button', { name: 'Add task' }));
+    const input = within(inbox).getByRole('textbox', { name: 'New task for Inbox' });
+    fireEvent.change(input, { target: { value: 'Plan the offsite' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await within(inbox).findByRole('button', { name: 'Plan the offsite' });
+
     const stack = screen.getByRole('region', { name: 'Stack' });
     expect(within(stack).getByRole('button', { name: 'Configuring GitHub Copilot and Stripe tax settings' })).toBeInTheDocument();
 
-    const detail = await openTask('Weekly review');
+    const detail = await openTask('Submit PMT trial paperwork');
     fireEvent.click(within(detail).getByRole('button', { name: 'Add to Stack' }));
     await waitFor(async () => {
-      expect((await tasksIn(storage)).find((task) => task.title === 'Weekly review')?.plannedFor).toBe(todayKey());
+      expect((await tasksIn(storage)).find((task) => task.title === 'Submit PMT trial paperwork')?.plannedFor).toBe(todayKey());
     });
-    expect(within(stack).getByRole('button', { name: 'Weekly review' })).toBeInTheDocument();
+    expect(within(stack).getByRole('button', { name: 'Submit PMT trial paperwork' })).toBeInTheDocument();
     expect(within(detail).getByRole('button', { name: 'Remove from Stack' })).toBeInTheDocument();
 
     fireEvent.click(within(detail).getByRole('button', { name: 'Close task detail' }));
-    const detail2 = await openTask('Plan date night');
+    const detail2 = await openTask('Plan the offsite');
     fireEvent.click(within(detail2).getByRole('button', { name: 'Add to Stack' }));
     await waitFor(async () => {
-      expect((await tasksIn(storage)).find((task) => task.title === 'Plan date night')?.plannedFor).toBe(todayKey());
+      expect((await tasksIn(storage)).find((task) => task.title === 'Plan the offsite')?.plannedFor).toBe(todayKey());
     });
 
     const stackItems = () => within(stack).getAllByRole('listitem').map((item) => item.textContent ?? '');
-    expect(stackItems().findIndex((text) => text.includes('Plan date night'))).toBeGreaterThan(
-      stackItems().findIndex((text) => text.includes('Weekly review')),
+    expect(stackItems().findIndex((text) => text.includes('Plan the offsite'))).toBeGreaterThan(
+      stackItems().findIndex((text) => text.includes('Submit PMT trial paperwork')),
     );
 
-    fireEvent.click(within(stack).getByRole('button', { name: 'Move stack task up: Plan date night' }));
+    fireEvent.click(within(stack).getByRole('button', { name: 'Move stack task up: Plan the offsite' }));
     await waitFor(() => {
-      expect(stackItems().findIndex((text) => text.includes('Plan date night'))).toBeLessThan(
-        stackItems().findIndex((text) => text.includes('Weekly review')),
+      expect(stackItems().findIndex((text) => text.includes('Plan the offsite'))).toBeLessThan(
+        stackItems().findIndex((text) => text.includes('Submit PMT trial paperwork')),
       );
     });
 
-    fireEvent.click(within(stack).getByRole('button', { name: 'Remove Weekly review from Stack' }));
+    fireEvent.click(within(stack).getByRole('button', { name: 'Remove Submit PMT trial paperwork from Stack' }));
     await waitFor(async () => {
-      expect((await tasksIn(storage)).find((task) => task.title === 'Weekly review')?.plannedFor).toBeNull();
+      expect((await tasksIn(storage)).find((task) => task.title === 'Submit PMT trial paperwork')?.plannedFor).toBeNull();
     });
-    expect(within(stack).queryByRole('button', { name: 'Weekly review' })).not.toBeInTheDocument();
+    expect(within(stack).queryByRole('button', { name: 'Submit PMT trial paperwork' })).not.toBeInTheDocument();
   });
 
   it('edits, duplicates, archives, reorders, and deletes goals', async () => {
