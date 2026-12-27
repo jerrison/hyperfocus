@@ -27,7 +27,7 @@
   --destructive-text: oklch(52% 0.19 27);
   --border: oklch(89.5% 0.006 260);
   --border-strong: oklch(82% 0.008 260);
-  --border-subtle: var(--border);
+  --border-subtle: oklch(93.5% 0.004 260);
   --input: oklch(64% 0.01 260);
   --ring: oklch(20.5% 0.015 260);
   --focus: oklch(20.5% 0.015 260);

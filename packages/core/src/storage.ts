@@ -6,6 +6,7 @@ export const collectionNames = [
   'blocks',
   'focusSessions',
   'journalEntries',
+  'settings',
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];

@@ -11,6 +11,13 @@ const bridge: SuperfocusBridge = {
   },
   openWindow: (kind: DesktopWindowKind) =>
     ipcRenderer.invoke('desktop:open-window', kind).then(() => undefined),
+  storage: {
+    get: (collection, id) => ipcRenderer.invoke('storage:get', collection, id),
+    put: (collection, id, value) => ipcRenderer.invoke('storage:put', collection, id, value).then(() => undefined),
+    delete: (collection, id) => ipcRenderer.invoke('storage:delete', collection, id).then(() => undefined),
+    list: (collection) => ipcRenderer.invoke('storage:list', collection),
+    clear: (collection) => ipcRenderer.invoke('storage:clear', collection).then(() => undefined),
+  },
 };
 
 contextBridge.exposeInMainWorld('superfocus', bridge);

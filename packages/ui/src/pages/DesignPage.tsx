@@ -42,7 +42,8 @@ const LAYOUT_TOKENS = [
 
 export function DesignPage() {
   return (
-    <div className="space-y-8">
+    <section className="flex min-w-0 flex-1 flex-col overflow-auto rounded-xl border border-border bg-card p-6">
+      <div className="mx-auto w-full max-w-5xl space-y-8">
       <header className="space-y-1">
         <h1 className="text-display font-semibold tracking-tight">Design tokens</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
@@ -98,6 +99,7 @@ export function DesignPage() {
           </dl>
         </div>
       </section>
-    </div>
+      </div>
+    </section>
   );
 }

@@ -59,6 +59,21 @@ jobs:
           path: apps/desktop/release/mac*/Superfocus Clone.app
           if-no-files-found: warn
 
+  e2e:
+    name: Desktop E2E (macOS, Playwright Electron)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:e2e
+
   desktop-windows:
     name: Desktop build (Windows)
     runs-on: windows-latest

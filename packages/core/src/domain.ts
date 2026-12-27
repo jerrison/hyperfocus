@@ -88,8 +88,25 @@ export const blockSchema = z.object({
   isAllDay: z.boolean(),
   ritual: ritualSchema.nullable(),
   recurrence: z.string().nullable(),
+  recurrenceExceptions: z.array(dateKeySchema).default([]),
+  excludedFromFocusScore: z.boolean().default(false),
 });
 export type Block = z.infer<typeof blockSchema>;
+
+export const calendarSettingsSchema = z.object({
+  id: z.literal('calendar'),
+  view: z.enum(['day', 'week', 'month']).default('week'),
+  hourHeight: z.number().int().positive().default(72),
+  timeFormat: z.enum(['24h', '12h']).default('24h'),
+  sleepWakeUpMinutes: z.number().int().min(0).max(1440).default(420),
+  sleepWindDownMinutes: z.number().int().min(0).max(1440).default(1380),
+  protectedTimeVisible: z.boolean().default(true),
+  protectedTimeMovesBlocks: z.boolean().default(true),
+  showRealityLane: z.boolean().default(true),
+});
+export type CalendarSettings = z.infer<typeof calendarSettingsSchema>;
+
+export const defaultCalendarSettings: CalendarSettings = calendarSettingsSchema.parse({ id: 'calendar' });
 
 export const focusSessionStatusSchema = z.enum(['active', 'paused', 'ended']);
 export type FocusSessionStatus = z.infer<typeof focusSessionStatusSchema>;
