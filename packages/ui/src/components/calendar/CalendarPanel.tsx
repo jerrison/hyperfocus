@@ -166,7 +166,7 @@ export function CalendarPanel() {
       for (const task of tasks) {
         if (
           task.deadline === dateKey &&
-          (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, dateKey))) &&
+          (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, todayKey))) &&
           (!task.goalId || !archivedGoalIds.has(task.goalId)) &&
           (!selectedGoalId || task.goalId === selectedGoalId)
         ) {
@@ -198,7 +198,7 @@ export function CalendarPanel() {
       if (items.length > 0) map.set(dateKey, items);
     }
     return map;
-  }, [dates, filtered, tasks, milestones, selectedGoalId, archivedGoalIds]);
+  }, [dates, filtered, tasks, milestones, selectedGoalId, archivedGoalIds, todayKey]);
 
   const stackByDate = useMemo(() => {
     const map = new Map<DateKey, Task[]>();
@@ -212,7 +212,7 @@ export function CalendarPanel() {
         .filter(
           (task) =>
             task.plannedFor === dateKey &&
-            (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, dateKey))) &&
+            (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, todayKey))) &&
             !scheduledTaskIds.has(task.id) &&
             (!task.goalId || !archivedGoalIds.has(task.goalId)) &&
             (!selectedGoalId || task.goalId === selectedGoalId),
@@ -221,7 +221,7 @@ export function CalendarPanel() {
       if (items.length > 0) map.set(dateKey, items);
     }
     return map;
-  }, [dates, tasks, blocks, selectedGoalId, archivedGoalIds]);
+  }, [dates, tasks, blocks, selectedGoalId, archivedGoalIds, todayKey]);
 
   const monthCounts = useMemo(() => {
     const map = new Map<DateKey, number>();

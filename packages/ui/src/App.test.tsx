@@ -344,6 +344,31 @@ describe('App shell', () => {
     });
   });
 
+  it('hides a habit completed today from another day’s calendar chips', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    await seedSampleData(store, todayKey());
+    const run = ((await storage.list('tasks')) as unknown as Task[]).find((task) => task.title === 'Morning run') as Task;
+    const monday = startOfWeek(todayKey());
+    const otherDay = monday === todayKey() ? addDays(monday, 1) : monday;
+    await store.tasks.save({
+      ...run,
+      plannedFor: otherDay,
+      deadline: otherDay,
+      completedAt: new Date().toISOString(),
+    });
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    act(() => useUiStore.setState({ view: 'week', currentDate: todayKey() }));
+    const row = await screen.findByTestId('all-day-row');
+    await waitFor(() => {
+      expect(within(row).queryByRole('button', { name: /Morning run/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Complete Morning run' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reopen Morning run' })).not.toBeInTheDocument();
+    });
+  });
+
   it('opens the Season page from the top bar', async () => {
     renderApp();
     await screen.findByRole('region', { name: 'Calendar' });

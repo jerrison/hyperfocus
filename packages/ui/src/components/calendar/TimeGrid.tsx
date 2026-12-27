@@ -452,7 +452,7 @@ export function TimeGrid({
                                   <button
                                     type="button"
                                     aria-label={
-                                      isTaskCompletedOn(task, dateKey) ? `Reopen ${task.title}` : `Complete ${task.title}`
+                                      isTaskCompletedOn(task, todayKey) ? `Reopen ${task.title}` : `Complete ${task.title}`
                                     }
                                     onClick={() => onToggleTaskComplete(task)}
                                     className="flex size-4 shrink-0 items-center justify-center rounded-full border border-border-strong text-transparent transition-colors hover:border-success hover:text-success"
