@@ -126,12 +126,22 @@ test('matches the calendar, shell and focus geometry', async () => {
   const nowHour = new Date().getHours();
   const baseHour = [16, 10, 8, 12, 14].find((hour) => Math.abs(hour - nowHour) > 2 && Math.abs(hour + 2 - nowHour) > 2) ?? 16;
   const protectedHour = baseHour + 2;
+  const hourLabel = (hour: number) => String(hour).padStart(2, '0');
   await createBlockAt(page, today, baseHour);
-  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', `New block, ${baseHour}:00 - ${baseHour + 1}:00`);
+  await expect(blockLabel(page, 'New block')).toHaveAttribute(
+    'aria-label',
+    `New block, ${hourLabel(baseHour)}:00 - ${hourLabel(baseHour + 1)}:00`,
+  );
   await dragBlock(page, 'New block', { y: 4 }, { scrollTo: baseHour * 72 - 300 });
-  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', `New block, ${baseHour}:00 - ${baseHour + 1}:00`);
+  await expect(blockLabel(page, 'New block')).toHaveAttribute(
+    'aria-label',
+    `New block, ${hourLabel(baseHour)}:00 - ${hourLabel(baseHour + 1)}:00`,
+  );
   await dragBlock(page, 'New block', { y: 20 }, { scrollTo: baseHour * 72 - 300 });
-  await expect(blockLabel(page, 'New block')).toHaveAttribute('aria-label', `New block, ${baseHour}:15 - ${baseHour + 1}:15`);
+  await expect(blockLabel(page, 'New block')).toHaveAttribute(
+    'aria-label',
+    `New block, ${hourLabel(baseHour)}:15 - ${hourLabel(baseHour + 1)}:15`,
+  );
 
   await blockDetail(page).getByRole('button', { name: 'Start focus' }).click();
   const focusBar = page.getByTestId('focus-bar');
