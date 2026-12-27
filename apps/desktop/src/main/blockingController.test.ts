@@ -441,6 +441,7 @@ describe('BlockingController', () => {
     await vi.waitFor(() => expect(h.helper.last('shield')?.stopped).toBe(false));
     expect(h.helper.last('shield')?.args).toEqual(['shield', '--apps', SLACK]);
     expect(await h.store.blockingUnlocks.list()).toHaveLength(0);
+    expect(h.changed).toContainEqual(['blockingUnlocks']);
     h.controller.destroy();
   });
 
@@ -532,6 +533,43 @@ describe('BlockingController', () => {
     if (data?.kind !== 'lock') throw new Error('expected lock shield');
     expect(data.window.kind).toBe('top-thing');
     expect(data.appName).toBe('Slack');
+  });
+
+  it('uses the preset name for an allowlist Top Thing opened from the Focus page', async () => {
+    const h = await setup();
+    h.helper.jsonResults.set('installed-apps', [{ name: 'Slack', bundleId: SLACK, icon: null }]);
+    await createBlockingPreset(
+      h.store,
+      {
+        name: 'Only Slack',
+        mode: 'allow',
+        desktopApps: [{ bundleId: SLACK, name: 'Slack', icon: null }],
+        locksDuring: { topThing: true },
+      },
+      NOW,
+    );
+    const task = taskSchema.parse({
+      id: newTaskId(),
+      title: 'Write the report',
+      notes: '',
+      goalId: null,
+      estimatedMinutes: null,
+      deadline: null,
+      plannedFor: null,
+      plannedOrder: null,
+      isHabit: false,
+      recurrence: null,
+      completedAt: null,
+      order: 0,
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    });
+    await h.store.tasks.save(task);
+    await setTopThing(h.store, { date: toDateKey(NOW), taskId: task.id, now: NOW });
+    expect(await h.controller.showShieldForActive()).toBe(true);
+    const data = h.shield.shown.at(-1);
+    if (data?.kind !== 'lock') throw new Error('expected lock shield');
+    expect(data.appName).toBe('Only Slack');
   });
 
   it('lists installed apps through the helper and caches the result', async () => {

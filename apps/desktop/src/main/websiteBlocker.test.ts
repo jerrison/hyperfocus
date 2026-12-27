@@ -168,6 +168,24 @@ describe('WebsiteBlocker', () => {
     expect((await h.blocker.status()).hostsApplied).toBe(false);
   });
 
+  it('ignores preset websites while Distraction Blocking is off', async () => {
+    const h = await setup();
+    await saveToolkitSettings(h.store, {
+      extensions: {
+        distractionBlocking: false,
+        attentionBudget: true,
+        topThing: false,
+        pomodoro: false,
+        realityTracking: false,
+        meetingsCoach: false,
+        writingCoach: false,
+        stack: true,
+      },
+    });
+    expect(await h.blocker.managedWebsites()).toEqual(['reddit.com']);
+    expect(await h.blocker.blockedWebsites()).toEqual(['reddit.com']);
+  });
+
   it('ignores budget websites while the Attention Budget extension is off', async () => {
     const h = await setup();
     await saveToolkitSettings(h.store, {

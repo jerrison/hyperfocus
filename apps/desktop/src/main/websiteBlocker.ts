@@ -97,7 +97,13 @@ export class WebsiteBlocker {
     try {
       await this.#listen(server, WEBSITE_BLOCKER_PORT);
     } catch {
-      await this.#listen(server, 0);
+      try {
+        await this.#listen(server, 0);
+      } catch (error) {
+        this.#server = null;
+        server.close();
+        throw error;
+      }
     }
     const address = server.address();
     this.#port = typeof address === 'object' && address ? address.port : null;
@@ -201,9 +207,11 @@ export class WebsiteBlocker {
       getToolkitSettings(store),
     ]);
     const websites: string[] = [];
-    for (const preset of presets) {
-      if (preset.mode !== 'block') continue;
-      websites.push(...preset.websites);
+    if (toolkit.extensions.distractionBlocking) {
+      for (const preset of presets) {
+        if (preset.mode !== 'block') continue;
+        websites.push(...preset.websites);
+      }
     }
     if (toolkit.extensions.attentionBudget) {
       for (const limit of budgetSettings.limits) {
@@ -301,6 +309,7 @@ export class WebsiteBlocker {
   }
 
   async status(): Promise<WebsiteBlockerStatus> {
+    await this.#chain;
     const settings = await getBlockingSettings(this.#deps.store);
     let hostsApplied = settings.websiteBlocking.hostsApplied;
     try {

@@ -217,13 +217,14 @@ export class DesktopRuntime {
     await this.#engine.start();
     await this.#primeNotifications();
     await this.#pushSpotlightData();
-    await this.#websiteBlocker.start().catch((error: unknown) => {
+    const websiteStart = this.#websiteBlocker.start().catch((error: unknown) => {
       console.error('[website-blocker] start failed', error);
     });
     this.#budget.start();
     await this.#blocking.start();
     this.#wirePowerMonitor();
     this.#startLoopScheduler();
+    await websiteStart;
     nativeTheme.on('updated', () => {
       void this.#engine.refresh();
     });

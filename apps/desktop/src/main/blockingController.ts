@@ -138,7 +138,8 @@ export class BlockingController {
   async #refreshOnce(): Promise<void> {
     const store = this.#deps.store;
     const now = this.#now();
-    await pruneBlockingUnlocks(store, now);
+    const pruned = await pruneBlockingUnlocks(store, now);
+    if (pruned > 0) this.#deps.onStoreChanged?.(['blockingUnlocks']);
     const state = await loadBlockingState(store, now);
     this.#lastState = state;
     const budgetEnabled = (await getToolkitSettings(store)).extensions.attentionBudget;
@@ -353,7 +354,9 @@ export class BlockingController {
     if (window) {
       const appName =
         window.kind === 'top-thing'
-          ? ((await this.#findAppName(window.desktopApps[0])) ?? window.presetName)
+          ? window.mode === 'block'
+            ? ((await this.#findAppName(window.desktopApps[0])) ?? window.presetName)
+            : window.presetName
           : window.title;
       this.#show(this.#lockData(window, appName, null));
       return true;
