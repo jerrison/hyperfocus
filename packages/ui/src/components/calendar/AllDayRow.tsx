@@ -1,0 +1,111 @@
+import { ChevronDown, ChevronUp, Flag01Icon } from '@hugeicons/core-free-icons';
+import type { BlockId, DateKey, GoalId, Task } from '@superfocus/core';
+import { ALL_DAY_ROW_HEIGHT, TIME_COLUMN_WIDTH } from '../../lib/calendar';
+import { cn } from '../../lib/cn';
+import type { GoalColors } from '../../lib/goalColors';
+import { Icon } from '../../lib/icons';
+import { useUiStore } from '../../state/uiStore';
+import type { AllDayItem } from './types';
+
+export interface AllDayRowProps {
+  dates: DateKey[];
+  view: 'day' | 'week';
+  todayKey: DateKey;
+  itemsByDate: Map<DateKey, AllDayItem[]>;
+  goalColors: (goalId: GoalId | null) => GoalColors;
+  onSelectBlock: (blockId: BlockId, occurrenceDate: DateKey) => void;
+  onToggleTaskComplete: (task: Task) => void;
+}
+
+export function AllDayRow({
+  dates,
+  view,
+  todayKey,
+  itemsByDate,
+  goalColors,
+  onSelectBlock,
+  onToggleTaskComplete,
+}: AllDayRowProps) {
+  const collapsed = useUiStore((state) => state.allDayCollapsed);
+  const toggleAllDay = useUiStore((state) => state.toggleAllDay);
+
+  return (
+    <div
+      className="flex shrink-0 border-b border-border-subtle"
+      style={{ height: ALL_DAY_ROW_HEIGHT }}
+      data-testid="all-day-row"
+    >
+      <div className="flex shrink-0 items-center justify-end pr-2" style={{ width: TIME_COLUMN_WIDTH }}>
+        <button
+          type="button"
+          aria-label={collapsed ? 'Expand all-day row' : 'Collapse all-day row'}
+          aria-expanded={!collapsed}
+          onClick={toggleAllDay}
+          className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+        >
+          <Icon icon={collapsed ? ChevronDown : ChevronUp} size={12} />
+        </button>
+      </div>
+      <div className="flex min-w-0 flex-1">
+        {dates.map((dateKey) => {
+          const items = itemsByDate.get(dateKey) ?? [];
+          const visible = collapsed ? [] : items.slice(0, 2);
+          return (
+            <div
+              key={dateKey}
+              className={cn(
+                'flex min-w-0 flex-1 items-center gap-1 overflow-hidden px-1',
+                view === 'week' && 'border-r border-border-subtle last:border-r-0',
+                view === 'week' && dateKey === todayKey && 'bg-calendar-grid-today',
+              )}
+            >
+              {visible.map((item) => {
+                if (item.kind === 'deadline' && item.task) {
+                  const task = item.task;
+                  const colors = goalColors(task.goalId);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={`${task.title} — deadline. Click to mark done.`}
+                      onClick={() => onToggleTaskComplete(task)}
+                      className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border border-dashed border-border bg-card px-1.5 text-caption text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+                    >
+                      <Icon icon={Flag01Icon} size={11} style={{ color: colors.lineColor }} />
+                      <span className="truncate">{task.title}</span>
+                    </button>
+                  );
+                }
+                const colors = goalColors(item.goalId);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.title}
+                    onClick={() => {
+                      if (item.block && item.occurrenceDate) onSelectBlock(item.block.id, item.occurrenceDate);
+                    }}
+                    className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border px-1.5 text-caption font-medium"
+                    style={{
+                      backgroundColor: colors.eventColor,
+                      borderColor: colors.lineColor,
+                      color: colors.textColor,
+                    }}
+                  >
+                    <span className="truncate">{item.title}</span>
+                  </button>
+                );
+              })}
+              {!collapsed && items.length > 2 ? (
+                <span className="shrink-0 text-caption text-muted-foreground">+{items.length - 2}</span>
+              ) : null}
+              {collapsed && items.length > 0 ? (
+                <span className="text-caption text-muted-foreground tabular-nums">{items.length}</span>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

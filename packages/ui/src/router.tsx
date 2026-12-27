@@ -6,16 +6,18 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { AppShell } from './components/AppShell';
+import { CalendarPage } from './pages/CalendarPage';
 import { CoachPage } from './pages/CoachPage';
 import { DesignPage } from './pages/DesignPage';
 import { FocusPage } from './pages/FocusPage';
 import { JournalPage } from './pages/JournalPage';
+import { SeasonPage } from './pages/SeasonPage';
 import { TasksPage } from './pages/TasksPage';
-import { TodayPage } from './pages/TodayPage';
 import { ToolkitPage } from './pages/ToolkitPage';
 
 const rootRoute = createRootRoute({ component: AppShell });
-const todayRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: TodayPage });
+const calendarRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: CalendarPage });
+const seasonRoute = createRoute({ getParentRoute: () => rootRoute, path: '/season', component: SeasonPage });
 const tasksRoute = createRoute({ getParentRoute: () => rootRoute, path: '/tasks', component: TasksPage });
 const focusRoute = createRoute({ getParentRoute: () => rootRoute, path: '/focus', component: FocusPage });
 const journalRoute = createRoute({ getParentRoute: () => rootRoute, path: '/journal', component: JournalPage });
@@ -24,7 +26,8 @@ const toolkitRoute = createRoute({ getParentRoute: () => rootRoute, path: '/tool
 const designRoute = createRoute({ getParentRoute: () => rootRoute, path: '/design', component: DesignPage });
 
 const routeTree = rootRoute.addChildren([
-  todayRoute,
+  calendarRoute,
+  seasonRoute,
   tasksRoute,
   focusRoute,
   journalRoute,
