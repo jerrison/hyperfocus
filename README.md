@@ -224,7 +224,7 @@ $ pnpm test
 ✓ |ui| src/BlockingSettings.test.tsx (presets, hold duration, budget limits, Top Thing settings, tabs)
 ✓ |ui| src/TopThing.test.tsx (set/done/keep open/remove, blocking card, budget card)
 Test Files  53 passed (53)
-Tests       702 passed (702)
+Tests       705 passed (705)
 
 $ pnpm test:e2e
 $ pnpm build && pnpm --filter @superfocus/desktop test:e2e

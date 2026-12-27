@@ -270,6 +270,37 @@ describe('MiniWindow', () => {
     await waitFor(() => expect(harness.widget.resize).toHaveBeenLastCalledWith(96, 16));
   });
 
+  it('stays expanded while dragging or resizing even if hover reports outside', async () => {
+    const store = await seededStore();
+    const blocks = await store.blocks.list();
+    const block = blocks.find((item) => item.title === 'Backtest PMT strategy v2') as Block;
+    await startFocusInStore(store, { blockId: block.id, now: new Date() });
+    const harness = createStoreBridge(store);
+
+    render(<MiniWindow bridge={harness.bridge} />);
+    const mini = await screen.findByTestId('mini-window');
+    await waitFor(() => expect(mini).toHaveAttribute('data-mini', 'true'));
+    act(() => harness.hover(true));
+    await waitFor(() => expect(mini).toHaveAttribute('data-mini', 'false'));
+
+    const dragHandle = within(mini).getByTestId('widget-drag-handle');
+    fireEvent.pointerDown(dragHandle, { button: 0, screenX: 200, screenY: 200, pointerId: 1 });
+    await waitFor(() => expect(harness.widget.getBounds).toHaveBeenCalled());
+    act(() => harness.hover(false));
+    expect(mini).toHaveAttribute('data-mini', 'false');
+    fireEvent.pointerUp(dragHandle, { pointerId: 1 });
+
+    const resizeHandle = within(mini).getByTestId('widget-resize-handle');
+    fireEvent.pointerDown(resizeHandle, { button: 0, screenX: 400, pointerId: 2 });
+    await waitFor(() => expect(harness.widget.getBounds).toHaveBeenCalledTimes(2));
+    act(() => harness.hover(false));
+    expect(mini).toHaveAttribute('data-mini', 'false');
+    fireEvent.pointerUp(resizeHandle, { pointerId: 2 });
+
+    act(() => harness.hover(false));
+    await waitFor(() => expect(mini).toHaveAttribute('data-mini', 'true'));
+  });
+
   it('flushes notes when finishing inside the debounce window', async () => {
     const store = await seededStore();
     const blocks = await store.blocks.list();

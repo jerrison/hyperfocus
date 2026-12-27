@@ -92,7 +92,9 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   }, [bridge]);
 
   useEffect(() => {
-    const unsubscribe = bridge?.widget?.onHover?.((inside) => setHoverExpanded(inside));
+    const unsubscribe = bridge?.widget?.onHover?.((inside) =>
+      setHoverExpanded((current) => (inside ? true : dragRef.current || resizeRef.current ? current : false)),
+    );
     return () => unsubscribe?.();
   }, [bridge]);
 
