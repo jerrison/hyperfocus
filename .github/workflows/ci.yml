@@ -132,19 +132,103 @@ jobs:
       - run: pnpm build:web
       - name: Generate Android project
         run: pnpm --filter @superfocus/mobile exec cap add android
+      - name: Apply native overlay
+        run: pnpm --filter @superfocus/mobile run android:overlay
       - name: Sync web assets
         run: pnpm --filter @superfocus/mobile exec cap sync android
-      - name: Assemble debug APK
+      - name: Apply native overlay after sync
+        run: pnpm --filter @superfocus/mobile run android:overlay
+      - name: Assemble debug APK and run JVM unit tests
         working-directory: apps/mobile/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug testDebugUnitTest
       # Release signing needs an upload keystore and repository secrets (GTD-278).
       - uses: actions/upload-artifact@v7
         with:
           name: android-debug-apk
           path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-unit-test-results
+          path: apps/mobile/android/app/build/test-results/testDebugUnitTest
+          if-no-files-found: ignore
+
+  android-emulator:
+    name: Android emulator E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0 emulator system-images;android-35;google_apis;x86_64'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:web
+      - name: Generate Android project
+        run: pnpm --filter @superfocus/mobile exec cap add android
+      - name: Apply native overlay
+        run: pnpm --filter @superfocus/mobile run android:overlay
+      - name: Sync web assets
+        run: pnpm --filter @superfocus/mobile exec cap sync android
+      - name: Apply native overlay after sync
+        run: pnpm --filter @superfocus/mobile run android:overlay
+      - name: Assemble debug APK
+        working-directory: apps/mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+      - name: Run emulator E2E
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "no" | avdmanager create avd -n sf_test -k "system-images;android-35;google_apis;x86_64" -d pixel_6 --force
+          "$ANDROID_HOME/emulator/emulator" -avd sf_test -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -accel on -memory 2048 > emulator.log 2>&1 &
+          EMULATOR_PID=$!
+          timeout 180 adb wait-for-device
+          BOOTED=0
+          for i in $(seq 1 150); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then BOOTED=1; break; fi
+            sleep 2
+          done
+          if [ "$BOOTED" != "1" ]; then
+            echo "Emulator did not finish booting"
+            cat emulator.log
+            kill "$EMULATOR_PID" || true
+            exit 1
+          fi
+          adb shell input keyevent 82
+          OUT_DIR=android-e2e-artifacts node apps/mobile/scripts/android-emulator-e2e.mjs
+          kill "$EMULATOR_PID" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-emulator-screenshots
+          path: android-e2e-artifacts
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: android-emulator-log
+          path: emulator.log
+          if-no-files-found: ignore
 
   ios:
     name: iOS build (Capacitor, simulator)
