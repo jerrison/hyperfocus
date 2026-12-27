@@ -1,7 +1,17 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MemoryStorageAdapter, computeFocusScore, createSampleData, toDateKey } from '@superfocus/core';
+import {
+  MemoryStorageAdapter,
+  addDays,
+  computeFocusScore,
+  createLocalStore,
+  createSampleData,
+  seedSampleData,
+  startOfWeek,
+  toDateKey,
+  type Task,
+} from '@superfocus/core';
 import { App } from './App';
 import { createAppRouter } from './router';
 import { useUiStore } from './state/uiStore';
@@ -34,6 +44,10 @@ beforeEach(() => {
     selectedOccurrenceDate: null,
     selectedGoalId: null,
     allDayCollapsed: false,
+    selectedTaskId: null,
+    tasksShowCompleted: false,
+    showArchivedGoals: false,
+    seasonFlow: null,
   });
   document.documentElement.classList.remove('dark');
   document.documentElement.removeAttribute('data-theme');
@@ -203,6 +217,164 @@ describe('App shell', () => {
       | { isCompleted: boolean }
       | undefined;
     expect(block?.isCompleted).toBe(true);
+  });
+
+  it('shows open milestones in the all-day row and completes them', async () => {
+    const storage = new MemoryStorageAdapter();
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const fridayKey = addDays(startOfWeek(todayKey()), 4);
+    act(() => useUiStore.setState({ currentDate: fridayKey }));
+
+    const row = await screen.findByTestId('all-day-row');
+    const milestoneButton = await within(row).findByRole('button', { name: /PMT trial approved/ });
+    expect(within(row).getByRole('button', { name: /Submit PMT trial paperwork/ })).toBeInTheDocument();
+    fireEvent.click(milestoneButton);
+
+    await waitFor(() =>
+      expect(within(row).queryByRole('button', { name: /PMT trial approved/ })).not.toBeInTheDocument(),
+    );
+    await waitFor(async () => {
+      const milestones = (await storage.list('milestones')) as unknown as { title: string; completedAt: string | null }[];
+      expect(milestones.find((milestone) => milestone.title === 'PMT trial approved')?.completedAt).not.toBeNull();
+    });
+  });
+
+  it('hides archived goals’ milestones and blocks from the calendar', async () => {
+    renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const thursdayKey = addDays(startOfWeek(todayKey()), 3);
+    act(() => useUiStore.setState({ currentDate: thursdayKey }));
+    const row = await screen.findByTestId('all-day-row');
+    expect(await within(row).findByRole('button', { name: /Backtest report v1/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tasks' }));
+    await screen.findByRole('region', { name: 'Tasks' });
+    fireEvent.click(screen.getByRole('button', { name: 'Goal actions: Fully backtest 5 PMT strategies' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive goal' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('group', { name: 'Fully backtest 5 PMT strategies' })).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Day' }));
+    await screen.findByRole('region', { name: 'Calendar' });
+    await waitFor(() => {
+      const rowAfter = screen.queryByTestId('all-day-row');
+      expect(rowAfter ? within(rowAfter).queryByRole('button', { name: /Backtest report v1/ }) : null).toBeNull();
+    });
+
+    act(() => useUiStore.setState({ currentDate: startOfWeek(todayKey()) }));
+    await waitFor(() => {
+      const blocks = Array.from(document.querySelectorAll('[data-block-id]'));
+      expect(blocks.some((block) => block.textContent?.includes('Backtest PMT strategy v2'))).toBe(false);
+    });
+  });
+
+  it('does not complete a recurring non-habit task from the calendar', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    await seedSampleData(store, todayKey());
+    const tasks = (await storage.list('tasks')) as unknown as Task[];
+    const paperwork = tasks.find((task) => task.title === 'Submit PMT trial paperwork') as Task;
+    await store.tasks.save({ ...paperwork, recurrence: 'FREQ=DAILY' });
+    const backtest = tasks.find((task) => task.title === 'Backtest PMT strategy v2') as Task;
+    await store.tasks.save({ ...backtest, recurrence: 'FREQ=DAILY' });
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    act(() => useUiStore.setState({ currentDate: addDays(startOfWeek(todayKey()), 4) }));
+    const row = await screen.findByTestId('all-day-row');
+    fireEvent.click(await within(row).findByRole('button', { name: /Submit PMT trial paperwork/ }));
+    await waitFor(async () => {
+      const saved = ((await storage.list('tasks')) as unknown as Task[]).find(
+        (task) => task.title === 'Submit PMT trial paperwork',
+      );
+      expect(saved?.completedAt).toBeNull();
+    });
+
+    act(() => useUiStore.setState({ currentDate: startOfWeek(todayKey()) }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Complete Backtest PMT strategy v2' }));
+    await waitFor(async () => {
+      const saved = ((await storage.list('tasks')) as unknown as Task[]).find(
+        (task) => task.title === 'Backtest PMT strategy v2',
+      );
+      expect(saved?.completedAt).toBeNull();
+      const blocks = (await storage.list('blocks')) as unknown as { title: string; isCompleted: boolean }[];
+      expect(blocks.find((block) => block.title === 'Backtest PMT strategy v2')?.isCompleted).toBe(true);
+    });
+  });
+
+  it('completes a habit from the calendar deadline chip in one click after yesterday’s completion', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    await seedSampleData(store, todayKey());
+    const run = ((await storage.list('tasks')) as unknown as Task[]).find((task) => task.title === 'Morning run') as Task;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    await store.tasks.save({ ...run, deadline: todayKey(), completedAt: yesterday.toISOString() });
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const row = await screen.findByTestId('all-day-row');
+    fireEvent.click(await within(row).findByRole('button', { name: /Morning run/ }));
+    await waitFor(async () => {
+      const saved = ((await storage.list('tasks')) as unknown as Task[]).find((task) => task.title === 'Morning run');
+      expect(saved?.completedAt).not.toBeNull();
+      expect(toDateKey(new Date(saved?.completedAt ?? ''))).toBe(todayKey());
+    });
+  });
+
+  it('completes a habit from the calendar Stack chip in one click after yesterday’s completion', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    await seedSampleData(store, todayKey());
+    const run = ((await storage.list('tasks')) as unknown as Task[]).find((task) => task.title === 'Morning run') as Task;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    await store.tasks.save({ ...run, plannedFor: todayKey(), completedAt: yesterday.toISOString() });
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    expect(screen.queryByRole('button', { name: 'Reopen Morning run' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Complete Morning run' }));
+    await waitFor(async () => {
+      const saved = ((await storage.list('tasks')) as unknown as Task[]).find((task) => task.title === 'Morning run');
+      expect(saved?.completedAt).not.toBeNull();
+      expect(toDateKey(new Date(saved?.completedAt ?? ''))).toBe(todayKey());
+    });
+  });
+
+  it('hides a habit completed today from another day’s calendar chips', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    await seedSampleData(store, todayKey());
+    const run = ((await storage.list('tasks')) as unknown as Task[]).find((task) => task.title === 'Morning run') as Task;
+    const monday = startOfWeek(todayKey());
+    const otherDay = monday === todayKey() ? addDays(monday, 1) : monday;
+    await store.tasks.save({
+      ...run,
+      plannedFor: otherDay,
+      deadline: otherDay,
+      completedAt: new Date().toISOString(),
+    });
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    act(() => useUiStore.setState({ view: 'week', currentDate: todayKey() }));
+    const row = await screen.findByTestId('all-day-row');
+    await waitFor(() => {
+      expect(within(row).queryByRole('button', { name: /Morning run/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Complete Morning run' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reopen Morning run' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('opens the Season page from the top bar', async () => {
+    renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Kick off your Season' }));
+    expect(await screen.findByRole('region', { name: 'Season' })).toBeInTheDocument();
+    expect(await screen.findByText('Your manifesto, signed')).toBeInTheDocument();
   });
 
   it('persists created blocks to the storage adapter', async () => {

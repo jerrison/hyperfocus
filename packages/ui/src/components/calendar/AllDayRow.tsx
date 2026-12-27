@@ -1,5 +1,5 @@
-import { ChevronDown, ChevronUp, Flag01Icon } from '@hugeicons/core-free-icons';
-import type { BlockId, DateKey, GoalId, Task } from '@superfocus/core';
+import { ChevronDown, ChevronUp, Flag01Icon, Target01Icon } from '@hugeicons/core-free-icons';
+import type { BlockId, DateKey, GoalId, Milestone, Task } from '@superfocus/core';
 import { ALL_DAY_ROW_HEIGHT, TIME_COLUMN_WIDTH } from '../../lib/calendar';
 import { cn } from '../../lib/cn';
 import type { GoalColors } from '../../lib/goalColors';
@@ -15,6 +15,7 @@ export interface AllDayRowProps {
   goalColors: (goalId: GoalId | null) => GoalColors;
   onSelectBlock: (blockId: BlockId, occurrenceDate: DateKey) => void;
   onToggleTaskComplete: (task: Task) => void;
+  onToggleMilestoneComplete: (milestone: Milestone) => void;
 }
 
 export function AllDayRow({
@@ -25,6 +26,7 @@ export function AllDayRow({
   goalColors,
   onSelectBlock,
   onToggleTaskComplete,
+  onToggleMilestoneComplete,
 }: AllDayRowProps) {
   const collapsed = useUiStore((state) => state.allDayCollapsed);
   const toggleAllDay = useUiStore((state) => state.toggleAllDay);
@@ -49,7 +51,8 @@ export function AllDayRow({
       <div className="flex min-w-0 flex-1">
         {dates.map((dateKey) => {
           const items = itemsByDate.get(dateKey) ?? [];
-          const visible = collapsed ? [] : items.slice(0, 2);
+          const maxVisible = view === 'day' ? 4 : 2;
+          const visible = collapsed ? [] : items.slice(0, maxVisible);
           return (
             <div
               key={dateKey}
@@ -76,6 +79,27 @@ export function AllDayRow({
                     </button>
                   );
                 }
+                if (item.kind === 'milestone' && item.milestone) {
+                  const milestone = item.milestone;
+                  const colors = goalColors(milestone.goalId);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={`${milestone.title} — milestone. Click to mark done.`}
+                      onClick={() => onToggleMilestoneComplete(milestone)}
+                      className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border px-1.5 text-caption font-medium"
+                      style={{
+                        backgroundColor: colors.eventColor,
+                        borderColor: colors.lineColor,
+                        color: colors.textColor,
+                      }}
+                    >
+                      <Icon icon={Target01Icon} size={11} />
+                      <span className="truncate">{milestone.title}</span>
+                    </button>
+                  );
+                }
                 const colors = goalColors(item.goalId);
                 return (
                   <button
@@ -96,8 +120,8 @@ export function AllDayRow({
                   </button>
                 );
               })}
-              {!collapsed && items.length > 2 ? (
-                <span className="shrink-0 text-caption text-muted-foreground">+{items.length - 2}</span>
+              {!collapsed && items.length > maxVisible ? (
+                <span className="shrink-0 text-caption text-muted-foreground">+{items.length - maxVisible}</span>
               ) : null}
               {collapsed && items.length > 0 ? (
                 <span className="text-caption text-muted-foreground tabular-nums">{items.length}</span>

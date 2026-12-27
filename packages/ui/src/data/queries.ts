@@ -4,14 +4,21 @@ import {
   type Block,
   type CalendarSettings,
   type Goal,
+  type Milestone,
+  type Season,
+  type SeasonPlan,
+  type Subtask,
   type Task,
 } from '@superfocus/core';
 import { useLocalStore } from './LocalStoreContext';
 
 export const queryKeys = {
   seasons: ['seasons'] as const,
+  seasonPlans: ['seasonPlans'] as const,
   goals: ['goals'] as const,
+  milestones: ['milestones'] as const,
   tasks: ['tasks'] as const,
+  subtasks: ['subtasks'] as const,
   blocks: ['blocks'] as const,
   focusSessions: ['focusSessions'] as const,
   journalEntries: ['journalEntries'] as const,
@@ -23,14 +30,29 @@ export function useSeasons() {
   return useQuery({ queryKey: queryKeys.seasons, queryFn: () => store.seasons.list() });
 }
 
+export function useSeasonPlans() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.seasonPlans, queryFn: () => store.seasonPlans.list() });
+}
+
 export function useGoals() {
   const store = useLocalStore();
   return useQuery({ queryKey: queryKeys.goals, queryFn: () => store.goals.list() });
 }
 
+export function useMilestones() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.milestones, queryFn: () => store.milestones.list() });
+}
+
 export function useTasks() {
   const store = useLocalStore();
   return useQuery({ queryKey: queryKeys.tasks, queryFn: () => store.tasks.list() });
+}
+
+export function useSubtasks() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.subtasks, queryFn: () => store.subtasks.list() });
 }
 
 export function useBlocks() {
@@ -51,69 +73,164 @@ export function useCalendarSettings() {
   });
 }
 
-export function useSaveBlock() {
-  const store = useLocalStore();
+function upsertEntity<T extends { id: string }>(current: T[] | undefined, entity: T): T[] | undefined {
+  if (!current) return current;
+  return current.some((item) => item.id === entity.id)
+    ? current.map((item) => (item.id === entity.id ? entity : item))
+    : [...current, entity];
+}
+
+function mutationScope(queryKey: readonly unknown[]) {
+  return { id: queryKey.join(':') };
+}
+
+function useSaveEntity<T extends { id: string }>(queryKey: readonly unknown[], persist: (entity: T) => Promise<void>) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (block: Block) => store.blocks.save(block),
-    onSuccess: (_result, block) => {
-      queryClient.setQueryData<Block[]>(queryKeys.blocks, (current) => {
-        if (!current) return current;
-        return current.some((item) => item.id === block.id)
-          ? current.map((item) => (item.id === block.id ? block : item))
-          : [...current, block];
-      });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blocks });
+    scope: mutationScope(queryKey),
+    mutationFn: persist,
+    onMutate: (entity) => {
+      queryClient.setQueryData<T[]>(queryKey, (current) => upsertEntity(current, entity));
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey });
     },
   });
+}
+
+function useDeleteEntity<T extends { id: string }>(queryKey: readonly unknown[], remove: (id: T['id']) => Promise<void>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    scope: mutationScope(queryKey),
+    mutationFn: remove,
+    onMutate: (id) => {
+      queryClient.setQueryData<T[]>(queryKey, (current) =>
+        current ? current.filter((item) => item.id !== id) : current,
+      );
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+}
+
+function useBulkSave<T extends { id: string }>(queryKey: readonly unknown[], persist: (entities: T[]) => Promise<void>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    scope: mutationScope(queryKey),
+    mutationFn: persist,
+    onMutate: (entities) => {
+      queryClient.setQueryData<T[]>(queryKey, (current) => {
+        if (!current) return current;
+        let next = current;
+        for (const entity of entities) next = upsertEntity(next, entity) ?? next;
+        return next;
+      });
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+}
+
+export function useSaveBlock() {
+  const store = useLocalStore();
+  return useSaveEntity<Block>(queryKeys.blocks, (block) => store.blocks.save(block));
 }
 
 export function useDeleteBlock() {
   const store = useLocalStore();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: Block['id']) => store.blocks.delete(id),
-    onSuccess: (_result, id) => {
-      queryClient.setQueryData<Block[]>(queryKeys.blocks, (current) =>
-        current ? current.filter((item) => item.id !== id) : current,
-      );
-      void queryClient.invalidateQueries({ queryKey: queryKeys.blocks });
-    },
-  });
+  return useDeleteEntity<Block>(queryKeys.blocks, (id) => store.blocks.delete(id));
 }
 
 export function useSaveTask() {
   const store = useLocalStore();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (task: Task) => store.tasks.save(task),
-    onSuccess: (_result, task) => {
-      queryClient.setQueryData<Task[]>(queryKeys.tasks, (current) => {
-        if (!current) return current;
-        return current.some((item) => item.id === task.id)
-          ? current.map((item) => (item.id === task.id ? task : item))
-          : [...current, task];
-      });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
-    },
+  return useSaveEntity<Task>(queryKeys.tasks, (task) => store.tasks.save(task));
+}
+
+export function useSaveTasks() {
+  const store = useLocalStore();
+  return useBulkSave<Task>(queryKeys.tasks, async (tasks) => {
+    for (const task of tasks) await store.tasks.save(task);
   });
+}
+
+export function useDeleteTask() {
+  const store = useLocalStore();
+  return useDeleteEntity<Task>(queryKeys.tasks, (id) => store.tasks.delete(id));
+}
+
+export function useSaveSubtask() {
+  const store = useLocalStore();
+  return useSaveEntity<Subtask>(queryKeys.subtasks, (subtask) => store.subtasks.save(subtask));
+}
+
+export function useSaveSubtasks() {
+  const store = useLocalStore();
+  return useBulkSave<Subtask>(queryKeys.subtasks, async (subtasks) => {
+    for (const subtask of subtasks) await store.subtasks.save(subtask);
+  });
+}
+
+export function useDeleteSubtask() {
+  const store = useLocalStore();
+  return useDeleteEntity<Subtask>(queryKeys.subtasks, (id) => store.subtasks.delete(id));
 }
 
 export function useSaveGoal() {
   const store = useLocalStore();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (goal: Goal) => store.goals.save(goal),
-    onSuccess: (_result, goal) => {
-      queryClient.setQueryData<Goal[]>(queryKeys.goals, (current) => {
-        if (!current) return current;
-        return current.some((item) => item.id === goal.id)
-          ? current.map((item) => (item.id === goal.id ? goal : item))
-          : [...current, goal];
-      });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
-    },
+  return useSaveEntity<Goal>(queryKeys.goals, (goal) => store.goals.save(goal));
+}
+
+export function useSaveGoals() {
+  const store = useLocalStore();
+  return useBulkSave<Goal>(queryKeys.goals, async (goals) => {
+    for (const goal of goals) await store.goals.save(goal);
   });
+}
+
+export function useDeleteGoal() {
+  const store = useLocalStore();
+  return useDeleteEntity<Goal>(queryKeys.goals, (id) => store.goals.delete(id));
+}
+
+export function useSaveMilestone() {
+  const store = useLocalStore();
+  return useSaveEntity<Milestone>(queryKeys.milestones, (milestone) => store.milestones.save(milestone));
+}
+
+export function useSaveMilestones() {
+  const store = useLocalStore();
+  return useBulkSave<Milestone>(queryKeys.milestones, async (milestones) => {
+    for (const milestone of milestones) await store.milestones.save(milestone);
+  });
+}
+
+export function useDeleteMilestone() {
+  const store = useLocalStore();
+  return useDeleteEntity<Milestone>(queryKeys.milestones, (id) => store.milestones.delete(id));
+}
+
+export function useSaveSeason() {
+  const store = useLocalStore();
+  return useSaveEntity<Season>(queryKeys.seasons, (season) => store.seasons.save(season));
+}
+
+export function useSaveSeasons() {
+  const store = useLocalStore();
+  return useBulkSave<Season>(queryKeys.seasons, async (seasons) => {
+    for (const season of seasons) await store.seasons.save(season);
+  });
+}
+
+export function useSaveSeasonPlan() {
+  const store = useLocalStore();
+  return useSaveEntity<SeasonPlan>(queryKeys.seasonPlans, (plan) => store.seasonPlans.save(plan));
+}
+
+export function useDeleteSeasonPlan() {
+  const store = useLocalStore();
+  return useDeleteEntity<SeasonPlan>(queryKeys.seasonPlans, (id) => store.seasonPlans.delete(id));
 }
 
 export function useSaveCalendarSettings() {

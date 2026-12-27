@@ -3,8 +3,14 @@ import { z } from 'zod';
 export const seasonIdSchema = z.uuid().brand<'SeasonId'>();
 export type SeasonId = z.infer<typeof seasonIdSchema>;
 
+export const seasonPlanIdSchema = z.uuid().brand<'SeasonPlanId'>();
+export type SeasonPlanId = z.infer<typeof seasonPlanIdSchema>;
+
 export const goalIdSchema = z.uuid().brand<'GoalId'>();
 export type GoalId = z.infer<typeof goalIdSchema>;
+
+export const milestoneIdSchema = z.uuid().brand<'MilestoneId'>();
+export type MilestoneId = z.infer<typeof milestoneIdSchema>;
 
 export const taskIdSchema = z.uuid().brand<'TaskId'>();
 export type TaskId = z.infer<typeof taskIdSchema>;
@@ -25,8 +31,16 @@ export function newSeasonId(): SeasonId {
   return seasonIdSchema.parse(crypto.randomUUID());
 }
 
+export function newSeasonPlanId(): SeasonPlanId {
+  return seasonPlanIdSchema.parse(crypto.randomUUID());
+}
+
 export function newGoalId(): GoalId {
   return goalIdSchema.parse(crypto.randomUUID());
+}
+
+export function newMilestoneId(): MilestoneId {
+  return milestoneIdSchema.parse(crypto.randomUUID());
 }
 
 export function newTaskId(): TaskId {

@@ -130,3 +130,68 @@ export function expandBlocks(blocks: Block[], rangeStart: DateKey, rangeEnd: Dat
     .flatMap((block) => expandBlock(block, rangeStart, rangeEnd))
     .sort((a, b) => a.startTime.localeCompare(b.startTime) || a.block.id.localeCompare(b.block.id));
 }
+
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const WEEKDAY_CODES_BY_INDEX = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+export function recurrenceCount(rule: string | null): number | null {
+  if (!rule) return null;
+  for (const chunk of rule.trim().split(';')) {
+    const [key, value] = chunk.split('=');
+    if (key && value && key.trim().toUpperCase() === 'COUNT') {
+      const parsed = Number(value.trim());
+      return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : null;
+    }
+  }
+  return null;
+}
+
+export function describeRecurrence(rule: string | null): string | null {
+  const parsed = parseRecurrence(rule);
+  if (!parsed) return null;
+  let label: string;
+  if (parsed.frequency === 'daily') {
+    label = parsed.interval === 1 ? 'Every day' : `Every ${parsed.interval} days`;
+  } else if (!parsed.weekdays) {
+    label = parsed.interval === 1 ? 'Every week' : `Every ${parsed.interval} weeks`;
+  } else {
+    const days = [...parsed.weekdays].sort((a, b) => a - b);
+    const key = days.join(',');
+    if (parsed.interval === 1 && key === '1,2,3,4,5') {
+      label = 'Every weekday';
+    } else if (parsed.interval === 1 && key === '0,6') {
+      label = 'Weekends';
+    } else if (days.length === 1) {
+      const day = WEEKDAY_LONG[days[0] ?? 0];
+      label = parsed.interval === 1 ? `Every ${day}` : `Every ${parsed.interval} weeks on ${day}`;
+    } else {
+      const prefix = parsed.interval === 1 ? 'Every' : `Every ${parsed.interval} weeks on`;
+      label = `${prefix} ${days.map((day) => WEEKDAY_SHORT[day] ?? '').join(', ')}`;
+    }
+  }
+  const count = recurrenceCount(rule);
+  return count === null ? label : `${label} · ${count} ${count === 1 ? 'time' : 'times'}`;
+}
+
+export interface RecurrenceInput {
+  frequency: 'daily' | 'weekly';
+  interval: number;
+  weekdays?: number[] | null;
+  count?: number | null;
+}
+
+export function buildRecurrence(input: RecurrenceInput): string {
+  const interval = Math.max(1, Math.floor(input.interval));
+  const parts = [`FREQ=${input.frequency === 'daily' ? 'DAILY' : 'WEEKLY'}`];
+  if (interval > 1) parts.push(`INTERVAL=${interval}`);
+  if (input.frequency === 'weekly' && input.weekdays && input.weekdays.length > 0) {
+    const codes = [...new Set(input.weekdays)]
+      .sort((a, b) => a - b)
+      .map((day) => WEEKDAY_CODES_BY_INDEX[day])
+      .filter((code): code is string => Boolean(code));
+    if (codes.length > 0) parts.push(`BYDAY=${codes.join(',')}`);
+  }
+  if (input.count && input.count >= 1) parts.push(`COUNT=${Math.floor(input.count)}`);
+  return parts.join(';');
+}

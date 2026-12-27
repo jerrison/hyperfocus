@@ -1,9 +1,10 @@
-import { addDays, addMonths, startOfMonth, startOfWeek, timestampFor } from './date';
+import { addDays, addMonths, startOfWeek, timestampFor } from './date';
 import {
   blockSchema,
   focusSessionSchema,
   goalSchema,
   journalEntrySchema,
+  milestoneSchema,
   seasonSchema,
   subtaskSchema,
   taskSchema,
@@ -12,30 +13,33 @@ import {
   type FocusSession,
   type Goal,
   type JournalEntry,
+  type Milestone,
   type Season,
   type Subtask,
   type Task,
 } from './domain';
-import { newBlockId, newFocusSessionId, newGoalId, newJournalEntryId, newSeasonId, newSubtaskId, newTaskId } from './ids';
+import {
+  newBlockId,
+  newFocusSessionId,
+  newGoalId,
+  newJournalEntryId,
+  newMilestoneId,
+  newSeasonId,
+  newSubtaskId,
+  newTaskId,
+} from './ids';
+import { seasonNameFor } from './seasons';
 import type { LocalStore } from './store';
 
 export interface SampleData {
   season: Season;
   goals: Goal[];
+  milestones: Milestone[];
   tasks: Task[];
   subtasks: Subtask[];
   blocks: Block[];
   focusSessions: FocusSession[];
   journalEntries: JournalEntry[];
-}
-
-function seasonName(startKey: DateKey): string {
-  const year = startKey.slice(0, 4);
-  const month = Number(startKey.slice(5, 7));
-  if (month === 12 || month <= 2) return `Winter ${year}`;
-  if (month <= 5) return `Spring ${year}`;
-  if (month <= 8) return `Summer ${year}`;
-  return `Fall ${year}`;
 }
 
 type BlockInput = Omit<Block, 'recurrenceExceptions' | 'excludedFromFocusScore'> &
@@ -53,35 +57,75 @@ export function createSampleData(todayKey: DateKey, now: Date = new Date()): Sam
   const wednesday = addDays(weekStart, 2);
   const thursday = addDays(weekStart, 3);
   const friday = addDays(weekStart, 4);
+  const saturday = addDays(weekStart, 5);
   const sunday = addDays(weekStart, 6);
 
-  const seasonStart = startOfMonth(todayKey);
+  const seasonStart = weekStart;
   const season: Season = seasonSchema.parse({
     id: newSeasonId(),
-    name: seasonName(seasonStart),
+    name: seasonNameFor(seasonStart),
+    number: 1,
     startDate: seasonStart,
     endDate: addDays(addMonths(seasonStart, 3), -1),
     status: 'active',
     manifesto: 'Finish what matters. Protect the time that makes it real.',
+    manifestoSignerName: 'Jerrison Li',
+    manifestoSignedAt: createdAt,
+    wrappedAt: null,
+    keepCoachMemory: true,
     createdAt,
   });
 
-  const goal = (name: string, kind: Goal['kind'], color: string, icon: string): Goal =>
-    goalSchema.parse({ id: newGoalId(), name, kind, color, icon, archived: false, createdAt });
+  const goal = (name: string, kind: Goal['kind'], color: string, icon: string, order: number): Goal =>
+    goalSchema.parse({
+      id: newGoalId(),
+      name,
+      kind,
+      color,
+      icon,
+      archived: false,
+      completedAt: null,
+      order,
+      createdAt,
+    });
 
-  const parentsOk = goal("Get parents' OK for a limited PMT trial", 'season', 'green', 'users');
-  const backtest = goal('Fully backtest 5 PMT strategies', 'season', 'teal', 'chart');
-  const milestones = goal('Hit all planned research engineering milestones', 'season', 'blue', 'code');
-  const relationship = goal('Be in a relationship with someone I see regularly', 'season', 'pink', 'heart');
-  const inbox = goal('Inbox', 'inbox', 'gray', 'inbox');
-  const finance = goal('Finance & Admin', 'support', 'gray', 'dollar');
-  const health = goal('Health & Habits', 'support', 'orange', 'activity');
-  const goals = [parentsOk, backtest, milestones, relationship, inbox, finance, health];
+  const parentsOk = goal("Get parents' OK for a limited PMT trial", 'season', 'green', 'users', 0);
+  const backtest = goal('Fully backtest 5 PMT strategies', 'season', 'teal', 'chart', 1);
+  const research = goal('Hit all planned research engineering milestones', 'season', 'blue', 'code', 2);
+  const relationship = goal('Be in a relationship with someone I see regularly', 'season', 'pink', 'heart', 3);
+  const inbox = goal('Inbox', 'inbox', 'gray', 'inbox', 0);
+  const finance = goal('Finance & Admin', 'support', 'gray', 'dollar', 1);
+  const health = goal('Health & Habits', 'support', 'orange', 'activity', 2);
+  const goals = [parentsOk, backtest, research, relationship, inbox, finance, health];
+
+  const milestone = (
+    goalId: Goal['id'],
+    title: string,
+    dueDate: DateKey,
+    order: number,
+    completedAt: string | null = null,
+  ): Milestone =>
+    milestoneSchema.parse({
+      id: newMilestoneId(),
+      goalId,
+      title,
+      dueDate,
+      completedAt,
+      order,
+      createdAt,
+    });
+
+  const pmtApproved = milestone(parentsOk.id, 'PMT trial approved', friday, 0);
+  const backtestReport = milestone(backtest.id, 'Backtest report v1', thursday, 0);
+  const researchReview = milestone(research.id, 'Research milestone review', wednesday, 0);
+  const weekendAway = milestone(relationship.id, 'Plan a weekend away', saturday, 0, timestampFor(saturday, 10 * 60));
+  const milestones = [pmtApproved, backtestReport, researchReview, weekendAway];
 
   const task = (input: Partial<Task> & Pick<Task, 'title' | 'goalId'>): Task =>
     taskSchema.parse({
       id: newTaskId(),
       notes: '',
+      milestoneId: null,
       estimatedMinutes: null,
       deadline: null,
       plannedFor: null,
@@ -89,6 +133,7 @@ export function createSampleData(todayKey: DateKey, now: Date = new Date()): Sam
       isHabit: false,
       recurrence: null,
       completedAt: null,
+      order: 0,
       createdAt,
       ...input,
     });
@@ -106,28 +151,33 @@ export function createSampleData(todayKey: DateKey, now: Date = new Date()): Sam
     estimatedMinutes: 90,
     plannedFor: monday,
     plannedOrder: 0,
+    order: 0,
   });
   const draftPlan = task({
     title: 'Draft the season plan',
-    goalId: milestones.id,
+    goalId: research.id,
     estimatedMinutes: 60,
     plannedFor: tuesday,
     plannedOrder: 0,
     completedAt: timestampFor(tuesday, 15 * 60),
+    order: 0,
   });
   const backtestV3 = task({
     title: 'Backtest PMT strategy v3',
     goalId: backtest.id,
+    milestoneId: backtestReport.id,
     estimatedMinutes: 60,
     plannedFor: wednesday,
     plannedOrder: 0,
+    order: 1,
   });
   const reviewMilestones = task({
     title: 'Review research milestones',
-    goalId: milestones.id,
+    goalId: research.id,
     estimatedMinutes: 60,
     plannedFor: thursday,
     plannedOrder: 0,
+    order: 1,
   });
   const weeklyReview = task({
     title: 'Weekly review',
@@ -154,6 +204,7 @@ export function createSampleData(todayKey: DateKey, now: Date = new Date()): Sam
   const paperwork = task({
     title: 'Submit PMT trial paperwork',
     goalId: parentsOk.id,
+    milestoneId: pmtApproved.id,
     estimatedMinutes: 30,
     deadline: friday,
   });
@@ -186,7 +237,7 @@ export function createSampleData(todayKey: DateKey, now: Date = new Date()): Sam
       type: 'protected',
       startTime: timestampFor(monday, 9 * 60),
       endTime: timestampFor(monday, 11 * 60),
-      goalId: milestones.id,
+      goalId: research.id,
       taskId: null,
       isCompleted: false,
       isAllDay: false,
@@ -229,7 +280,7 @@ export function createSampleData(todayKey: DateKey, now: Date = new Date()): Sam
       type: 'task',
       startTime: timestampFor(tuesday, 14 * 60),
       endTime: timestampFor(tuesday, 15 * 60),
-      goalId: milestones.id,
+      goalId: research.id,
       taskId: draftPlan.id,
       isCompleted: true,
       isAllDay: false,
@@ -301,7 +352,7 @@ export function createSampleData(todayKey: DateKey, now: Date = new Date()): Sam
       type: 'task',
       startTime: timestampFor(thursday, 13 * 60),
       endTime: timestampFor(thursday, 14 * 60),
-      goalId: milestones.id,
+      goalId: research.id,
       taskId: reviewMilestones.id,
       isCompleted: false,
       isAllDay: false,
@@ -364,7 +415,7 @@ export function createSampleData(todayKey: DateKey, now: Date = new Date()): Sam
     }),
   ];
 
-  return { season, goals, tasks, subtasks, blocks, focusSessions, journalEntries };
+  return { season, goals, milestones, tasks, subtasks, blocks, focusSessions, journalEntries };
 }
 
 export async function seedSampleData(store: LocalStore, todayKey: DateKey, now: Date = new Date()): Promise<SampleData> {
@@ -372,6 +423,7 @@ export async function seedSampleData(store: LocalStore, todayKey: DateKey, now: 
   const results = await Promise.allSettled([
     store.seasons.save(data.season),
     ...data.goals.map((goal) => store.goals.save(goal)),
+    ...data.milestones.map((milestone) => store.milestones.save(milestone)),
     ...data.tasks.map((task) => store.tasks.save(task)),
     ...data.subtasks.map((subtask) => store.subtasks.save(subtask)),
     ...data.blocks.map((block) => store.blocks.save(block)),
@@ -383,6 +435,7 @@ export async function seedSampleData(store: LocalStore, todayKey: DateKey, now: 
     await Promise.allSettled([
       store.seasons.clear(),
       store.goals.clear(),
+      store.milestones.clear(),
       store.tasks.clear(),
       store.subtasks.clear(),
       store.blocks.clear(),
@@ -403,6 +456,7 @@ export function ensureSampleData(store: LocalStore, todayKey: DateKey, now: Date
     const existing = await Promise.all([
       store.seasons.list(),
       store.goals.list(),
+      store.milestones.list(),
       store.tasks.list(),
       store.subtasks.list(),
       store.blocks.list(),

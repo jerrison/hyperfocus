@@ -6,8 +6,8 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { Block, BlockId, CalendarSettings, DateKey, GoalId, Task } from '@superfocus/core';
-import { fromDateKey, toDateKey } from '@superfocus/core';
+import type { Block, BlockId, CalendarSettings, DateKey, GoalId, Milestone, Task } from '@superfocus/core';
+import { fromDateKey, isTaskCompletedOn, toDateKey } from '@superfocus/core';
 import { format } from 'date-fns';
 import {
   clamp,
@@ -66,6 +66,7 @@ export interface TimeGridProps {
   ) => void;
   onToggleBlockComplete: (block: Block, occurrenceDate: DateKey) => void;
   onToggleTaskComplete: (task: Task) => void;
+  onToggleMilestoneComplete: (milestone: Milestone) => void;
 }
 
 function sleepSegments(wakeUpMinutes: number, windDownMinutes: number): { start: number; end: number }[] {
@@ -95,6 +96,7 @@ export function TimeGrid({
   onCommitDrag,
   onToggleBlockComplete,
   onToggleTaskComplete,
+  onToggleMilestoneComplete,
 }: TimeGridProps) {
   const hourHeight = settings.hourHeight;
   const clock24 = settings.timeFormat === '24h';
@@ -316,6 +318,7 @@ export function TimeGrid({
           goalColors={goalColors}
           onSelectBlock={onSelectBlock}
           onToggleTaskComplete={onToggleTaskComplete}
+          onToggleMilestoneComplete={onToggleMilestoneComplete}
         />
       ) : null}
       <div ref={scrollRef} className="calendar-content relative min-h-0 flex-1 overflow-y-auto">
@@ -449,7 +452,7 @@ export function TimeGrid({
                                   <button
                                     type="button"
                                     aria-label={
-                                      task.completedAt ? `Reopen ${task.title}` : `Complete ${task.title}`
+                                      isTaskCompletedOn(task, todayKey) ? `Reopen ${task.title}` : `Complete ${task.title}`
                                     }
                                     onClick={() => onToggleTaskComplete(task)}
                                     className="flex size-4 shrink-0 items-center justify-center rounded-full border border-border-strong text-transparent transition-colors hover:border-success hover:text-success"
