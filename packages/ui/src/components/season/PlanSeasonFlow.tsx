@@ -9,6 +9,7 @@ import {
   draftManifesto,
   followupQuestionsFor,
   sortGoals,
+  toDateKey,
   type Goal,
   type GoalId,
   type Season,
@@ -200,7 +201,9 @@ export function PlanSeasonFlow({ plan, onClose }: { plan: SeasonPlan; onClose: (
     setSigning(true);
     try {
       const now = new Date();
-      const result = applySeasonPlan({ plan: current, seasons, goals, now });
+      const todayKey = toDateKey(now);
+      const startDate = current.startDate < todayKey ? todayKey : current.startDate;
+      const result = applySeasonPlan({ plan: { ...current, startDate }, seasons, goals, now });
       for (const season of result.seasons) await store.seasons.save(season);
       for (const goal of result.goals) await store.goals.save(goal);
       await queryClient.invalidateQueries();
@@ -266,7 +269,9 @@ export function PlanSeasonFlow({ plan, onClose }: { plan: SeasonPlan; onClose: (
   }
 
   const stepIndex = Math.max(0, STEPS.indexOf(plan.step));
-  const endDate = addDays(plan.startDate, plan.durationWeeks * 7 - 1);
+  const todayKey = toDateKey(new Date());
+  const startDate = plan.startDate < todayKey ? todayKey : plan.startDate;
+  const endDate = addDays(startDate, plan.durationWeeks * 7 - 1);
   const selectedDuration = customDuration ? 'custom' : plan.durationWeeks === 4 ? '4w' : '12w';
   const totalGoals = selectedExisting.length + plan.draftGoals.length;
 
@@ -390,7 +395,7 @@ export function PlanSeasonFlow({ plan, onClose }: { plan: SeasonPlan; onClose: (
                 </label>
               ) : null}
               <p className="text-caption text-muted-foreground">
-                Starts {formatLongDate(plan.startDate)} · Ends {formatLongDate(endDate)}
+                Starts {formatLongDate(startDate)} · Ends {formatLongDate(endDate)}
               </p>
             </div>
           ) : null}

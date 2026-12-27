@@ -6,6 +6,7 @@ import {
   addDays,
   createGoal,
   createSampleData,
+  createSeasonPlan,
   createTask,
   newSeasonId,
   seasonDayInfo,
@@ -508,6 +509,35 @@ describe('Season page', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Tasks' }));
     expect(await screen.findByRole('group', { name: 'Health & Habits' })).toBeInTheDocument();
+  });
+
+  it('starts a resumed plan on the day it is signed', async () => {
+    const storage = new MemoryStorageAdapter();
+    const plan = {
+      ...createSeasonPlan({
+        now: new Date(),
+        startDate: addDays(todayKey(), -30),
+        durationWeeks: 4,
+        step: 'manifesto',
+      }),
+      manifestoText: 'I commit to finishing.',
+      signerName: 'Jerrison',
+    };
+    await storage.put('seasonPlans', plan.id, plan);
+    useUiStore.setState({ seasonFlow: 'plan' });
+    renderSeason(storage);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Plan your season' });
+    expect(within(dialog).getByText('Step 7 of 7')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sign my commitment' }));
+    const ready = await screen.findByRole('dialog', { name: 'Season ready' });
+    fireEvent.click(within(ready).getByRole('button', { name: 'Open my season' }));
+    await waitFor(async () => {
+      const seasons = await seasonsIn(storage);
+      const active = seasons.find((season) => season.status === 'active');
+      expect(active?.startDate).toBe(todayKey());
+      expect(active?.endDate).toBe(addDays(todayKey(), 27));
+    });
   });
 
   it('kicks off season planning from the top bar when there is no active season', async () => {

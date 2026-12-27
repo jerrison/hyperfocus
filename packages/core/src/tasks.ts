@@ -1,3 +1,4 @@
+import { dateKeyOfTimestamp } from './date';
 import type { Block, DateKey, Goal, GoalKind, Milestone, Subtask, Task } from './domain';
 import { newGoalId, newMilestoneId, newSubtaskId, newTaskId, type GoalId, type MilestoneId, type TaskId } from './ids';
 
@@ -195,9 +196,16 @@ export function canCompleteTask(task: Task): boolean {
   return !task.recurrence || task.isHabit;
 }
 
+export function isTaskCompletedOn(task: Task, dateKey: DateKey): boolean {
+  return task.completedAt !== null && dateKeyOfTimestamp(task.completedAt) === dateKey;
+}
+
 export function completeTasks(tasks: readonly Task[], ids: ReadonlySet<TaskId>, nowIso: string): Task[] {
+  const today = dateKeyOfTimestamp(nowIso);
   return tasks.map((task) =>
-    ids.has(task.id) && canCompleteTask(task) && task.completedAt === null ? { ...task, completedAt: nowIso } : task,
+    ids.has(task.id) && canCompleteTask(task) && (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, today)))
+      ? { ...task, completedAt: nowIso }
+      : task,
   );
 }
 
@@ -236,7 +244,11 @@ export function deleteTasksCascade(
 
 export function stackTasks(tasks: readonly Task[], dateKey: DateKey): Task[] {
   return tasks
-    .filter((task) => task.plannedFor === dateKey && task.completedAt === null)
+    .filter(
+      (task) =>
+        task.plannedFor === dateKey &&
+        (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, dateKey))),
+    )
     .sort(
       (a, b) =>
         (a.plannedOrder ?? 0) - (b.plannedOrder ?? 0) ||

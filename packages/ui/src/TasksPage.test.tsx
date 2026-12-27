@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   MemoryStorageAdapter,
   addDays,
+  createLocalStore,
+  seedSampleData,
   startOfWeek,
   toDateKey,
   type Block,
@@ -173,9 +175,17 @@ describe('Tasks page', () => {
 
     fireEvent.change(recurrence, { target: { value: 'custom' } });
     expect(await within(detail).findByLabelText('Repeat interval')).toBeInTheDocument();
+    await waitFor(async () => {
+      expect((await tasksIn(storage)).find((task) => task.title === 'Weekly review')?.recurrence).toBe('FREQ=DAILY');
+    });
     fireEvent.change(within(detail).getByLabelText('Repeat interval'), { target: { value: '2' } });
     fireEvent.change(within(detail).getByLabelText('Repeat unit'), { target: { value: 'weekly' } });
-    fireEvent.click(within(detail).getByRole('button', { name: 'Repeat on Wednesday' }));
+    await waitFor(async () => {
+      expect((await tasksIn(storage)).find((task) => task.title === 'Weekly review')?.recurrence).toBe(
+        'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO',
+      );
+    });
+    fireEvent.click(await within(detail).findByRole('button', { name: 'Repeat on Wednesday' }));
     fireEvent.change(within(detail).getByLabelText('Number of occurrences'), { target: { value: '4' } });
 
     await waitFor(async () => {
@@ -554,6 +564,87 @@ describe('Tasks page', () => {
     ).not.toBeInTheDocument();
     expect(within(detail).getByLabelText('Task goal')).toHaveValue(finance?.id ?? '');
     expect(within(detail).getByRole('option', { name: 'Finance & Admin' })).toBeInTheDocument();
+  });
+
+  it('treats a habit completed yesterday as open today', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    await seedSampleData(store, todayKey());
+    const run = (await tasksIn(storage)).find((task) => task.title === 'Morning run') as Task;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    await store.tasks.save({ ...run, plannedFor: todayKey(), completedAt: yesterday.toISOString() });
+
+    renderTasks(storage);
+    const stack = await screen.findByRole('region', { name: 'Stack' });
+    expect(await within(stack).findByRole('button', { name: 'Morning run' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Complete Morning run' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reopen Morning run' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Complete Morning run' }));
+    await waitFor(async () => {
+      const saved = (await tasksIn(storage)).find((task) => task.title === 'Morning run');
+      expect(saved?.completedAt).not.toBeNull();
+      expect(toDateKey(new Date(saved?.completedAt ?? ''))).toBe(todayKey());
+    });
+    expect(await screen.findByRole('button', { name: 'Reopen Morning run' })).toBeInTheDocument();
+  });
+
+  it('reorders the visible Stack when an archived goal’s task sits between', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    await seedSampleData(store, todayKey());
+    for (const task of await tasksIn(storage)) {
+      if (task.title === 'Configuring GitHub Copilot and Stripe tax settings') continue;
+      if (task.plannedFor !== null || task.plannedOrder !== null) {
+        await store.tasks.save({ ...task, plannedFor: null, plannedOrder: null });
+      }
+    }
+    renderTasks(storage);
+    const stack = await screen.findByRole('region', { name: 'Stack' });
+    await within(stack).findByRole('button', { name: 'Configuring GitHub Copilot and Stripe tax settings' });
+    const inbox = await screen.findByRole('group', { name: 'Inbox' });
+    fireEvent.click(within(inbox).getByRole('button', { name: 'Add task' }));
+    const input = within(inbox).getByRole('textbox', { name: 'New task for Inbox' });
+    fireEvent.change(input, { target: { value: 'Plan the offsite' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await within(inbox).findByRole('button', { name: 'Plan the offsite' });
+
+    const parents = await screen.findByRole('group', { name: "Get parents' OK for a limited PMT trial" });
+    fireEvent.click(within(parents).getByRole('button', { name: 'Submit PMT trial paperwork' }));
+    let detail = await screen.findByRole('complementary', { name: 'Task detail' });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Add to Stack' }));
+    await waitFor(async () => {
+      expect((await tasksIn(storage)).find((task) => task.title === 'Submit PMT trial paperwork')?.plannedFor).toBe(
+        todayKey(),
+      );
+    });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Close task detail' }));
+
+    fireEvent.click(within(inbox).getByRole('button', { name: 'Plan the offsite' }));
+    detail = await screen.findByRole('complementary', { name: 'Task detail' });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Add to Stack' }));
+    await waitFor(async () => {
+      expect((await tasksIn(storage)).find((task) => task.title === 'Plan the offsite')?.plannedFor).toBe(todayKey());
+    });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Close task detail' }));
+
+    fireEvent.click(screen.getByRole('button', { name: "Goal actions: Get parents' OK for a limited PMT trial" }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive goal' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('group', { name: "Get parents' OK for a limited PMT trial" })).not.toBeInTheDocument();
+    });
+
+    const visibleOrder = () => within(stack).getAllByRole('listitem').map((item) => item.textContent ?? '');
+    expect(visibleOrder().findIndex((text) => text.includes('Plan the offsite'))).toBeGreaterThan(
+      visibleOrder().findIndex((text) => text.includes('Configuring GitHub Copilot and Stripe tax settings')),
+    );
+    fireEvent.click(within(stack).getByRole('button', { name: 'Move stack task up: Plan the offsite' }));
+    await waitFor(() => {
+      expect(visibleOrder().findIndex((text) => text.includes('Plan the offsite'))).toBeLessThan(
+        visibleOrder().findIndex((text) => text.includes('Configuring GitHub Copilot and Stripe tax settings')),
+      );
+    });
   });
 
   it('closes menu-opened dialogs with Escape and keeps focus inside the dialog', async () => {

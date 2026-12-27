@@ -163,7 +163,8 @@ export function describeRecurrence(rule: string | null): string | null {
     } else if (parsed.interval === 1 && key === '0,6') {
       label = 'Weekends';
     } else if (days.length === 1) {
-      label = `Every ${WEEKDAY_LONG[days[0] ?? 0]}`;
+      const day = WEEKDAY_LONG[days[0] ?? 0];
+      label = parsed.interval === 1 ? `Every ${day}` : `Every ${parsed.interval} weeks on ${day}`;
     } else {
       const prefix = parsed.interval === 1 ? 'Every' : `Every ${parsed.interval} weeks on`;
       label = `${prefix} ${days.map((day) => WEEKDAY_SHORT[day] ?? '').join(', ')}`;

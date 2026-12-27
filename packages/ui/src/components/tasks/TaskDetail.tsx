@@ -15,6 +15,7 @@ import {
   createSubtask,
   deleteTasksCascade,
   describeRecurrence,
+  isTaskCompletedOn,
   milestonesForGoal,
   moveOrdered,
   nextOrder,
@@ -182,11 +183,16 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
   const [title, setTitle] = useState(task.title);
   const [notes, setNotes] = useState(task.notes);
   const [newSubtask, setNewSubtask] = useState('');
+  const [customRecurrenceOpen, setCustomRecurrenceOpen] = useState(false);
 
   useEffect(() => {
     setTitle(task.title);
     setNotes(task.notes);
   }, [task.id, task.title, task.notes]);
+
+  useEffect(() => {
+    setCustomRecurrenceOpen(false);
+  }, [task.id]);
 
   const latestTask = (): Task =>
     queryClient.getQueryData<Task[]>(queryKeys.tasks)?.find((item) => item.id === task.id) ?? task;
@@ -210,7 +216,11 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
   const completedSubtasks = taskSubtasks.filter((subtask) => subtask.completedAt !== null).length;
 
   const recurrenceValue =
-    task.recurrence === null ? '' : PRESET_VALUES.has(task.recurrence) ? task.recurrence : 'custom';
+    customRecurrenceOpen || (task.recurrence !== null && !PRESET_VALUES.has(task.recurrence))
+      ? 'custom'
+      : task.recurrence === null
+        ? ''
+        : task.recurrence;
   const parsedRecurrence = parseRecurrence(task.recurrence) ?? { frequency: 'weekly' as const, interval: 1, weekdays: [1] };
   const count = recurrenceCount(task.recurrence);
   const recurrenceLabel = describeRecurrence(task.recurrence);
@@ -240,12 +250,10 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
 
   const changeRecurrencePreset = (value: string) => {
     if (value === 'custom') {
-      const current = latestTask();
-      if (current.recurrence === null || PRESET_VALUES.has(current.recurrence)) {
-        save({ recurrence: buildRecurrence({ frequency: 'weekly', interval: 1, weekdays: [1] }) });
-      }
+      setCustomRecurrenceOpen(true);
       return;
     }
+    setCustomRecurrenceOpen(false);
     save({ recurrence: value || null });
   };
 
@@ -301,11 +309,12 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
   };
 
   const finishable = canCompleteTask(task);
+  const doneToday = task.isHabit ? isTaskCompletedOn(task, todayKey) : task.completedAt !== null;
   const doneLabel = task.isHabit
-    ? task.completedAt
+    ? doneToday
       ? 'Reopen habit'
       : 'Mark habit done today'
-    : task.completedAt
+    : doneToday
       ? 'Reopen task'
       : 'Mark as done';
 
@@ -342,10 +351,10 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
       {finishable ? (
         <button
           type="button"
-          onClick={() => save({ completedAt: task.completedAt ? null : nowIso })}
+          onClick={() => save({ completedAt: doneToday ? null : nowIso })}
           className={cn(
             'inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border text-caption font-medium transition-colors',
-            task.completedAt
+            doneToday
               ? 'border-border bg-card text-foreground hover:bg-hover'
               : 'border-success-strong bg-success-surface text-success-text hover:bg-success-surface/70',
           )}

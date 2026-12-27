@@ -12,6 +12,7 @@ import {
   duplicateGoal,
   ensureInbox,
   goalProgress,
+  isTaskCompletedOn,
   goalTasks,
   milestonesForAllDay,
   milestonesForGoal,
@@ -247,6 +248,29 @@ describe('stack', () => {
       task({ title: 'Tomorrow', plannedFor: '2026-12-27', plannedOrder: 0 }),
     ];
     expect(stackTasks(tasks, '2026-12-26').map((item) => item.title)).toEqual(['First', 'Second']);
+  });
+
+  it('treats a habit completed on an earlier day as open today', () => {
+    const habit = task({
+      title: 'Morning run',
+      isHabit: true,
+      plannedFor: '2026-12-26',
+      plannedOrder: 0,
+      completedAt: '2026-12-25T15:00:00.000Z',
+    });
+    const doneToday = task({
+      title: 'Done today',
+      isHabit: true,
+      plannedFor: '2026-12-26',
+      plannedOrder: 1,
+      completedAt: NOW_ISO,
+    });
+    expect(isTaskCompletedOn(habit, '2026-12-26')).toBe(false);
+    expect(isTaskCompletedOn(doneToday, '2026-12-26')).toBe(true);
+    expect(stackTasks([habit, doneToday], '2026-12-26').map((item) => item.title)).toEqual(['Morning run']);
+    const completed = completeTasks([habit, doneToday], new Set([habit.id, doneToday.id]), NOW_ISO);
+    expect(completed[0]?.completedAt).toBe(NOW_ISO);
+    expect(completed[1]?.completedAt).toBe(NOW_ISO);
   });
 
   it('adds, removes, and reorders stack tasks', () => {

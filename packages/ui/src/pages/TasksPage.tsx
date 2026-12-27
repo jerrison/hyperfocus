@@ -19,6 +19,7 @@ import {
   describeRecurrence,
   goalProgress,
   goalTasks,
+  isTaskCompletedOn,
   milestonesForGoal,
   moveTasksToGoal,
   nextOrder,
@@ -89,7 +90,7 @@ function TaskRow({
   const theme = useUiStore((state) => state.theme);
   const colors = resolveGoalColors(goal.color, theme === 'dark');
   const finishable = canCompleteTask(task);
-  const completed = task.completedAt !== null;
+  const completed = task.isHabit ? isTaskCompletedOn(task, todayKey) : task.completedAt !== null;
   const estimate = formatEstimate(task.estimatedMinutes);
   const milestone = task.milestoneId ? milestones.find((item) => item.id === task.milestoneId) : undefined;
   const recurrenceLabel = describeRecurrence(task.recurrence);
@@ -431,7 +432,8 @@ export function TasksPage() {
 
   const toggleTask = (task: Task) => {
     if (!canCompleteTask(task)) return;
-    saveTask.mutate({ ...task, completedAt: task.completedAt ? null : new Date().toISOString() });
+    const done = task.isHabit ? isTaskCompletedOn(task, todayKey) : task.completedAt !== null;
+    saveTask.mutate({ ...task, completedAt: done ? null : new Date().toISOString() });
   };
 
   const addTask = (goalId: GoalId, title: string) => {
@@ -492,7 +494,9 @@ export function TasksPage() {
   };
 
   const moveStackTask = (task: Task, direction: 'up' | 'down') => {
-    saveTasks.mutate(reorderStack(tasks, task.id, direction, todayKey));
+    const archivedGoalIds = new Set(goals.filter((goal) => goal.archived).map((goal) => goal.id));
+    const visible = tasks.filter((item) => !item.goalId || !archivedGoalIds.has(item.goalId));
+    saveTasks.mutate(reorderStack(visible, task.id, direction, todayKey));
   };
 
   const renderGoal = (goal: Goal, group: Goal[]) => {

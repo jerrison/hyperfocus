@@ -3,6 +3,7 @@ import {
   addDays,
   canCompleteTask,
   dateKeyOfTimestamp,
+  isTaskCompletedOn,
   defaultCalendarSettings,
   expandBlocks,
   fromDateKey,
@@ -165,7 +166,7 @@ export function CalendarPanel() {
       for (const task of tasks) {
         if (
           task.deadline === dateKey &&
-          task.completedAt === null &&
+          (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, dateKey))) &&
           (!task.goalId || !archivedGoalIds.has(task.goalId)) &&
           (!selectedGoalId || task.goalId === selectedGoalId)
         ) {
@@ -211,7 +212,7 @@ export function CalendarPanel() {
         .filter(
           (task) =>
             task.plannedFor === dateKey &&
-            task.completedAt === null &&
+            (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, dateKey))) &&
             !scheduledTaskIds.has(task.id) &&
             (!task.goalId || !archivedGoalIds.has(task.goalId)) &&
             (!selectedGoalId || task.goalId === selectedGoalId),

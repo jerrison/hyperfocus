@@ -12,6 +12,7 @@ describe('task recurrence helpers', () => {
     expect(describeRecurrence('FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR')).toBe('Every weekday');
     expect(describeRecurrence('FREQ=WEEKLY;BYDAY=SA,SU')).toBe('Weekends');
     expect(describeRecurrence('FREQ=WEEKLY;BYDAY=MO')).toBe('Every Monday');
+    expect(describeRecurrence('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO')).toBe('Every 2 weeks on Monday');
     expect(describeRecurrence('FREQ=WEEKLY;BYDAY=MO,WE,FR')).toBe('Every Mon, Wed, Fri');
     expect(describeRecurrence('FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH')).toBe('Every 2 weeks on Tue, Thu');
   });
