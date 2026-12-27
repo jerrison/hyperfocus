@@ -1,15 +1,24 @@
 import type {
+  BlockingStatusInfo,
   ChimePhase,
   ChimeStyle,
   CollectionName,
   DesktopCommand,
   DesktopSnapshot,
+  ExtensionGenerateResult,
+  HostsApplyResult,
+  HostsRemoveResult,
+  InstalledAppInfo,
   NavigatePayload,
   ReminderWindowData,
+  RunningAppInfo,
+  ShieldCommand,
+  ShieldWindowData,
   SpotlightDayBlock,
   SpotlightGoalData,
   SpotlightMode,
   SpotlightOpenedRequest,
+  WebsiteBlockerStatus,
 } from '@superfocus/core';
 
 export const desktopWindowKinds = ['main', 'mini', 'reminder', 'shield', 'spotlight'] as const;
@@ -57,6 +66,24 @@ export interface ReminderBridge {
   onData(callback: (data: ReminderWindowData) => void): () => void;
 }
 
+export interface ShieldBridge {
+  ready(): Promise<void>;
+  resize(height: number): Promise<void>;
+  sendCommand(command: ShieldCommand): Promise<void>;
+  onData(callback: (data: ShieldWindowData) => void): () => void;
+}
+
+export interface BlockingBridge {
+  listInstalledApps(): Promise<InstalledAppInfo[]>;
+  listRunningApps(): Promise<RunningAppInfo[]>;
+  getStatus(): Promise<BlockingStatusInfo>;
+  showShield(): Promise<boolean>;
+  applyHosts(): Promise<HostsApplyResult>;
+  removeHosts(): Promise<HostsRemoveResult>;
+  generateExtension(): Promise<ExtensionGenerateResult>;
+  getWebsiteStatus(): Promise<WebsiteBlockerStatus>;
+}
+
 export interface DesktopAppInfo {
   platform: string;
   version: string;
@@ -91,4 +118,6 @@ export interface DesktopBridge {
   widget?: WidgetBridge;
   spotlight?: SpotlightBridge;
   reminder?: ReminderBridge;
+  shield?: ShieldBridge;
+  blocking?: BlockingBridge;
 }

@@ -8,6 +8,9 @@ files:
 asar: true
 mac:
   category: public.app-category.productivity
+  extraResources:
+    - from: resources/sffocuswatch
+      to: sffocuswatch
   target:
     - dmg
     - zip

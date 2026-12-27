@@ -1,0 +1,469 @@
+import {
+  TIMED_UNLOCK_MS,
+  addBlockingUnlock,
+  blockingHelperArgs,
+  budgetLimitForApp,
+  createJournalEntry,
+  desktopSystem,
+  findWindowForApp,
+  getAttentionBudgetSettings,
+  loadBlockingState,
+  toDateKey,
+  type BlockingState,
+  type BlockingStatusInfo,
+  type BudgetLimitStatus,
+  type CollectionName,
+  type DesktopTheme,
+  type InstalledAppInfo,
+  type LocalStore,
+  type LockWindow,
+  type RunningAppInfo,
+  type ShieldBudgetData,
+  type ShieldCommand,
+  type ShieldLockData,
+  type ShieldWindowData,
+} from '@superfocus/core';
+import type { BudgetTracker } from './budgetTracker';
+import type { HelperEvent, HelperProcess, HelperRunner } from './helper';
+import type { ShieldWindowController } from './shieldWindow';
+
+export interface BlockingControllerDeps {
+  store: LocalStore;
+  helper: HelperRunner;
+  shield: ShieldWindowController;
+  budget: BudgetTracker;
+  platform: string;
+  theme: () => DesktopTheme;
+  now?: () => Date;
+  onStoreChanged?: (collections: CollectionName[]) => void;
+  pauseFocusSession?: () => Promise<void>;
+  onBlockingChanged?: () => void;
+}
+
+const RELEVANT_COLLECTIONS = new Set<CollectionName>([
+  'blockingPresets',
+  'blockingSettings',
+  'blockingUnlocks',
+  'attentionBudgetSettings',
+  'attentionBudgetDays',
+  'topThingSettings',
+  'topThingDays',
+  'focusSessions',
+  'blocks',
+  'tasks',
+  'settings',
+  'toolkitSettings',
+]);
+
+const RETRY_DELAY_MS = 15_000;
+
+export class BlockingController {
+  readonly #deps: BlockingControllerDeps;
+  #shieldHelper: HelperProcess | null = null;
+  #shieldKey = '';
+  #watchHelper: HelperProcess | null = null;
+  #watchKey = '';
+  #shown: ShieldWindowData | null = null;
+  #refreshing = false;
+  #refreshQueued = false;
+  #installedApps: InstalledAppInfo[] | null = null;
+  #iconCache = new Map<string, string | null>();
+  #lastState: BlockingState | null = null;
+  #retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(deps: BlockingControllerDeps) {
+    this.#deps = deps;
+  }
+
+  #now(): Date {
+    return this.#deps.now?.() ?? new Date();
+  }
+
+  get shown(): ShieldWindowData | null {
+    return this.#shown;
+  }
+
+  async start(): Promise<void> {
+    await this.refresh();
+  }
+
+  destroy(): void {
+    this.#stopShieldHelper();
+    this.#stopWatchHelper();
+    if (this.#retryTimer) clearTimeout(this.#retryTimer);
+    this.#retryTimer = null;
+    this.#shown = null;
+  }
+
+  onSnapshot(): void {
+    void this.refresh();
+  }
+
+  onStorageChanged(collection: CollectionName): void {
+    if (!RELEVANT_COLLECTIONS.has(collection)) return;
+    void this.refresh();
+  }
+
+  async refresh(): Promise<void> {
+    if (this.#refreshing) {
+      this.#refreshQueued = true;
+      return;
+    }
+    this.#refreshing = true;
+    try {
+      await this.#refreshOnce();
+    } catch (error) {
+      console.error('[blocking] refresh failed', error);
+    } finally {
+      this.#refreshing = false;
+      if (this.#refreshQueued) {
+        this.#refreshQueued = false;
+        void this.refresh();
+      }
+    }
+  }
+
+  async #refreshOnce(): Promise<void> {
+    const store = this.#deps.store;
+    const now = this.#now();
+    const state = await loadBlockingState(store, now);
+    this.#lastState = state;
+    const snapshot = await this.#deps.budget.snapshot(toDateKey(now));
+    const system = desktopSystem(this.#deps.platform);
+    const closedApps = snapshot.closedApps.map((app) => app.bundleId);
+    const args = system ? blockingHelperArgs(state.activeWindows, closedApps, system) : { apps: [], allow: null };
+    this.#syncShieldHelper(args);
+    const budgetSettings = await getAttentionBudgetSettings(store);
+    const activeLimitIds = new Set(
+      snapshot.statuses.filter((status) => status.activeToday).map((status) => status.limit.id),
+    );
+    const watchApps = [
+      ...new Set(
+        budgetSettings.limits
+          .filter((limit) => activeLimitIds.has(limit.id))
+          .flatMap((limit) =>
+            limit.items.flatMap((item) => (item.kind === 'desktop_app' ? [item.bundleId] : [])),
+          ),
+      ),
+    ].sort();
+    this.#syncWatchHelper(watchApps);
+
+    const shown = this.#shown;
+    if (shown) {
+      if (shown.kind === 'lock') {
+        if (!state.activeWindows.some((window) => window.id === shown.window.id)) this.hide();
+      } else if (!snapshot.statuses.some((status) => status.limit.id === shown.budget.id && status.state === 'reached')) {
+        this.hide();
+      }
+    }
+    this.#deps.onBlockingChanged?.();
+  }
+
+  #syncShieldHelper(args: { apps: string[]; allow: string[] | null }): void {
+    const key = JSON.stringify([args.apps, args.allow]);
+    if (this.#shieldHelper && !this.#shieldHelper.stopped && key === this.#shieldKey) return;
+    this.#stopShieldHelper();
+    this.#shieldKey = key;
+    if (args.apps.length === 0 && args.allow === null) return;
+    const helperArgs = ['shield', '--apps', args.apps.join(',')];
+    if (args.allow !== null) helperArgs.push('--allow', args.allow.join(','));
+    const process = this.#deps.helper.spawnStream(
+      helperArgs,
+      (event) => this.#handleHelperEvent(event),
+      () => {
+        if (this.#shieldHelper === process) {
+          this.#shieldHelper = null;
+          this.#scheduleRetry();
+        }
+      },
+    );
+    this.#shieldHelper = process;
+  }
+
+  #stopShieldHelper(): void {
+    if (!this.#shieldHelper) return;
+    this.#shieldHelper.stop();
+    this.#shieldHelper = null;
+    this.#shieldKey = '';
+  }
+
+  #syncWatchHelper(apps: string[]): void {
+    const key = apps.join(',');
+    if (this.#watchHelper && !this.#watchHelper.stopped && key === this.#watchKey) return;
+    this.#stopWatchHelper();
+    this.#watchKey = key;
+    if (apps.length === 0) return;
+    const process = this.#deps.helper.spawnStream(
+      ['watch', '--apps', apps.join(',')],
+      (event) => {
+        if ('front' in event) {
+          this.#deps.budget.setFront(typeof event.front === 'string' ? event.front : null);
+        }
+      },
+      () => {
+        if (this.#watchHelper === process) {
+          this.#watchHelper = null;
+          this.#deps.budget.setFront(null);
+          this.#scheduleRetry();
+        }
+      },
+    );
+    this.#watchHelper = process;
+  }
+
+  #stopWatchHelper(): void {
+    if (!this.#watchHelper) return;
+    this.#watchHelper.stop();
+    this.#watchHelper = null;
+    this.#watchKey = '';
+  }
+
+  #scheduleRetry(): void {
+    if (this.#retryTimer) return;
+    this.#retryTimer = setTimeout(() => {
+      this.#retryTimer = null;
+      void this.refresh();
+    }, RETRY_DELAY_MS);
+  }
+
+  #handleHelperEvent(event: HelperEvent): void {
+    if (typeof event.blocked === 'string' && event.blocked.length > 0) {
+      const name = typeof event.name === 'string' && event.name.length > 0 ? event.name : event.blocked;
+      void this.showBlocked(event.blocked, name);
+    }
+  }
+
+  #lockData(window: LockWindow, appName: string, appIcon: string | null): ShieldLockData {
+    return {
+      kind: 'lock',
+      window: {
+        id: window.id,
+        kind: window.kind,
+        mode: window.mode,
+        presetName: window.presetName,
+        title: window.title,
+        endMs: window.endMs,
+      },
+      appName,
+      appIcon,
+      holdSeconds: this.#lastState?.settings.holdSeconds ?? 10,
+      unlockState: 'idle',
+      error: null,
+      theme: this.#deps.theme(),
+    };
+  }
+
+  #budgetData(status: BudgetLimitStatus, dateKey: string, appName: string, appIcon: string | null): ShieldBudgetData {
+    return {
+      kind: 'budget',
+      budget: { id: status.limit.id, localDate: dateKey as ShieldBudgetData['budget']['localDate'], allowedSeconds: status.allowedSeconds },
+      appName,
+      appIcon,
+      holdSeconds: this.#lastState?.settings.holdSeconds ?? 10,
+      unlockState: 'idle',
+      error: null,
+      theme: this.#deps.theme(),
+    };
+  }
+
+  #show(data: ShieldWindowData): void {
+    this.#shown = data;
+    this.#deps.shield.show(data);
+  }
+
+  hide(): void {
+    this.#shown = null;
+    this.#deps.shield.hide();
+  }
+
+  async showBlocked(bundleId: string, appName: string): Promise<void> {
+    const store = this.#deps.store;
+    const now = this.#now();
+    const state = await loadBlockingState(store, now);
+    this.#lastState = state;
+    const system = desktopSystem(this.#deps.platform);
+    const window = system ? findWindowForApp(state.activeWindows, bundleId, system) : null;
+    if (window) {
+      const icon = await this.#findAppIcon(bundleId);
+      this.#show(this.#lockData(window, appName, icon));
+      return;
+    }
+    const snapshot = await this.#deps.budget.snapshot(toDateKey(now));
+    const status = budgetLimitForApp(snapshot.statuses, bundleId);
+    if (status) {
+      const icon = await this.#findAppIcon(bundleId);
+      this.#show(this.#budgetData(status, snapshot.dateKey, appName, icon));
+      return;
+    }
+    if (this.#shown) this.hide();
+  }
+
+  async showBudgetReached(status: BudgetLimitStatus, appName: string | null): Promise<void> {
+    const store = this.#deps.store;
+    const now = this.#now();
+    const state = await loadBlockingState(store, now);
+    this.#lastState = state;
+    const dateKey = toDateKey(now);
+    const appItem = status.limit.items.find((item) => item.kind === 'desktop_app');
+    const name = appName ?? (appItem && appItem.kind === 'desktop_app' ? appItem.name : status.title);
+    const icon = appItem && appItem.kind === 'desktop_app' ? (appItem.icon ?? (await this.#findAppIcon(appItem.bundleId))) : null;
+    this.#show(this.#budgetData(status, dateKey, name, icon));
+  }
+
+  async showShieldForActive(): Promise<boolean> {
+    const store = this.#deps.store;
+    const now = this.#now();
+    const state = await loadBlockingState(store, now);
+    this.#lastState = state;
+    const window = state.activeWindows.find((item) => item.kind !== 'focus') ?? state.activeWindows[0] ?? null;
+    if (window) {
+      this.#show(this.#lockData(window, window.title, null));
+      return true;
+    }
+    const snapshot = await this.#deps.budget.snapshot(toDateKey(now));
+    const closed = snapshot.closedApps[0];
+    if (closed) {
+      const status = snapshot.statuses.find((item) => item.limit.id === closed.limitId);
+      if (status) {
+        this.#show(this.#budgetData(status, snapshot.dateKey, closed.name, closed.icon));
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async handleShieldCommand(command: ShieldCommand): Promise<void> {
+    const shown = this.#shown;
+    if (!shown) return;
+    if (command.type === 'dismiss') {
+      this.hide();
+      return;
+    }
+    if (command.type === 'pauseSession') {
+      await this.#deps.pauseFocusSession?.();
+      this.hide();
+      await this.refresh();
+      return;
+    }
+    try {
+      if (shown.kind === 'lock') await this.#handleLockCommand(shown, command);
+      else await this.#handleBudgetCommand(shown, command);
+    } catch (error) {
+      console.error('[blocking] unlock failed', error);
+      const next: ShieldWindowData = { ...shown, unlockState: 'offline', error: null };
+      this.#shown = next;
+      this.#deps.shield.push(next);
+    }
+  }
+
+  async #handleLockCommand(shown: ShieldLockData, command: ShieldCommand): Promise<void> {
+    if (shown.window.kind === 'focus') return;
+    const store = this.#deps.store;
+    const now = this.#now();
+    const nowMs = now.getTime();
+    if (command.type === 'unlockTimed') {
+      await addBlockingUnlock(
+        store,
+        { windowId: shown.window.id, kind: 'timed', until: new Date(nowMs + TIMED_UNLOCK_MS).toISOString() },
+        now,
+      );
+      this.hide();
+      await this.refresh();
+      return;
+    }
+    if (command.type === 'unlock') {
+      const reason = command.reason.trim();
+      if (reason.length === 0) return;
+      const until = shown.window.endMs !== null ? new Date(shown.window.endMs).toISOString() : null;
+      await addBlockingUnlock(store, { windowId: shown.window.id, kind: 'reason', until, reason }, now);
+      await this.#saveUnlockReason(reason, `Unlocked ${shown.window.title}`, now);
+      this.hide();
+      await this.refresh();
+      return;
+    }
+    if (command.type === 'unlockLocal') {
+      const timed = command.timed === true;
+      const untilMs = timed
+        ? Math.min(shown.window.endMs ?? Number.POSITIVE_INFINITY, nowMs + TIMED_UNLOCK_MS)
+        : shown.window.endMs;
+      const until = untilMs === null || !Number.isFinite(untilMs) ? null : new Date(untilMs).toISOString();
+      await addBlockingUnlock(store, { windowId: shown.window.id, kind: 'local', until, reason: null }, now);
+      this.hide();
+      await this.refresh();
+    }
+  }
+
+  async #handleBudgetCommand(shown: ShieldBudgetData, command: ShieldCommand): Promise<void> {
+    const now = this.#now();
+    if (command.type === 'extendBudget') {
+      await this.#deps.budget.extend(shown.budget.id, shown.budget.localDate);
+      this.hide();
+      await this.refresh();
+      return;
+    }
+    if (command.type === 'unlockBudgetToday') {
+      const reason = command.reason.trim();
+      if (reason.length === 0) return;
+      await this.#deps.budget.unlockToday(shown.budget.id, shown.budget.localDate, reason, now);
+      await this.#saveUnlockReason(reason, `Unlocked ${shown.appName}`, now);
+      this.hide();
+      await this.refresh();
+      return;
+    }
+    if (command.type === 'unlockLocal') {
+      await this.#deps.budget.unlockToday(shown.budget.id, shown.budget.localDate, null, now);
+      this.hide();
+      await this.refresh();
+    }
+  }
+
+  async #saveUnlockReason(reason: string, title: string, now: Date): Promise<void> {
+    const entry = createJournalEntry({
+      body: reason,
+      date: toDateKey(now),
+      kind: 'unlockReason',
+      title,
+      now,
+    });
+    await this.#deps.store.journalEntries.save(entry);
+    this.#deps.onStoreChanged?.(['journalEntries']);
+  }
+
+  async #findAppIcon(bundleId: string): Promise<string | null> {
+    const key = bundleId.toLowerCase();
+    if (this.#iconCache.has(key)) return this.#iconCache.get(key) ?? null;
+    const installed = await this.listInstalledApps();
+    const match = installed.find((app) => app.bundleId.toLowerCase() === key);
+    const icon = match?.icon ?? null;
+    this.#iconCache.set(key, icon);
+    return icon;
+  }
+
+  async listInstalledApps(): Promise<InstalledAppInfo[]> {
+    if (this.#installedApps) return this.#installedApps;
+    const apps = await this.#deps.helper.runJson<InstalledAppInfo[]>(['installed-apps']);
+    if (Array.isArray(apps)) {
+      this.#installedApps = apps.filter(
+        (app) => app && typeof app.bundleId === 'string' && typeof app.name === 'string',
+      );
+      return this.#installedApps;
+    }
+    return [];
+  }
+
+  async listRunningApps(): Promise<RunningAppInfo[]> {
+    const apps = await this.#deps.helper.runJson<RunningAppInfo[]>(['list-apps']);
+    if (!Array.isArray(apps)) return [];
+    return apps.filter((app) => app && typeof app.bundleId === 'string' && typeof app.name === 'string');
+  }
+
+  getStatus(): BlockingStatusInfo {
+    return {
+      platform: this.#deps.platform,
+      helperAvailable: this.#deps.helper.available(),
+      helperPath: this.#deps.helper.path(),
+      enforcing: this.#shieldHelper !== null && !this.#shieldHelper.stopped,
+      activeWindowCount: this.#lastState?.activeWindows.length ?? 0,
+    };
+  }
+}

@@ -1,4 +1,4 @@
-import { MUSIC_STATIONS, type DesktopCommand, type SpotlightMode } from '@superfocus/core';
+import { MUSIC_STATIONS, type DesktopCommand, type ShieldCommand, type SpotlightMode } from '@superfocus/core';
 import type { ReminderCommand } from '../shared/bridge';
 
 const CHIME_STYLES = new Set(['off', 'chime', 'bowl', 'wood', 'kalimba', 'glass', 'digital']);
@@ -158,6 +158,28 @@ export function assertReminderCommand(value: unknown): ReminderCommand {
     return { type: command.type, blockId: assertString(command.blockId, 'blockId') };
   }
   throw new Error('Invalid reminder command');
+}
+
+export function assertShieldCommand(value: unknown): ShieldCommand {
+  if (!value || typeof value !== 'object') throw new Error('Invalid shield command');
+  const command = value as Record<string, unknown>;
+  switch (command.type) {
+    case 'dismiss':
+    case 'unlockTimed':
+    case 'pauseSession':
+    case 'extendBudget':
+      return { type: command.type };
+    case 'unlock':
+      return { type: 'unlock', reason: assertString(command.reason, 'reason') };
+    case 'unlockLocal':
+      return command.timed === undefined
+        ? { type: 'unlockLocal' }
+        : { type: 'unlockLocal', timed: assertBoolean(command.timed, 'timed') };
+    case 'unlockBudgetToday':
+      return { type: 'unlockBudgetToday', reason: assertString(command.reason, 'reason') };
+    default:
+      throw new Error('Invalid shield command');
+  }
 }
 
 export function assertDesktopCommand(value: unknown): DesktopCommand {

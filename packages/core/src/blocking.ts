@@ -711,3 +711,48 @@ export function presetLocksDuringLabels(locksDuring: BlockingLocksDuring): strin
 export function presetModeLabel(mode: BlockingPresetMode): string {
   return mode === 'allow' ? 'Allowlist' : 'Blocklist';
 }
+
+export interface InstalledAppInfo {
+  name: string;
+  bundleId: string;
+  icon?: string | null;
+}
+
+export interface RunningAppInfo {
+  name: string;
+  bundleId: string;
+}
+
+export interface BlockingStatusInfo {
+  platform: string;
+  helperAvailable: boolean;
+  helperPath: string | null;
+  enforcing: boolean;
+  activeWindowCount: number;
+}
+
+export interface WebsiteBlockerStatus {
+  running: boolean;
+  port: number | null;
+  baseUrl: string | null;
+  extensionDir: string;
+  hostsFilePath: string;
+  hostsApplied: boolean;
+  extensionGeneratedAt: string | null;
+}
+
+export interface HostsApplyResult {
+  applied: boolean;
+  websites: string[];
+  hostsFilePath: string;
+}
+
+export interface HostsRemoveResult {
+  applied: boolean;
+  hostsFilePath: string;
+}
+
+export interface ExtensionGenerateResult {
+  dir: string;
+  websites: string[];
+}

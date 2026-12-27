@@ -6,12 +6,13 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "install-electron && electron-vite dev",
-    "build": "electron-vite build",
+    "build": "node scripts/build-helper.mjs && electron-vite build",
+    "build:helper": "node scripts/build-helper.mjs",
     "preview": "install-electron && electron-vite preview",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
-    "package:dir": "electron-vite build && electron-builder --dir",
-    "package:mac": "electron-vite build && electron-builder --mac",
+    "package:dir": "node scripts/build-helper.mjs && electron-vite build && electron-builder --dir",
+    "package:mac": "node scripts/build-helper.mjs && electron-vite build && electron-builder --mac",
     "package:win": "electron-vite build && electron-builder --win",
     "clean": "rm -rf out release",
     "install:electron": "install-electron"

@@ -17,6 +17,7 @@ import {
   assertFiniteNumber,
   assertReminderCommand,
   assertRoute,
+  assertShieldCommand,
   assertShortcutMap,
   assertSize,
   assertSpotlightMode,
@@ -176,6 +177,23 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.reminderCommand, (_event, command: ReminderCommand) =>
     desktopRuntime.handleReminderCommand(assertReminderCommand(command)),
   );
+
+  ipcMain.handle(IPC.shieldReady, () => desktopRuntime.shieldReady());
+  ipcMain.handle(IPC.shieldResize, (_event, height: number) =>
+    desktopRuntime.shieldResize(assertFiniteNumber(height, 'height')),
+  );
+  ipcMain.handle(IPC.shieldCommand, (_event, command: unknown) =>
+    desktopRuntime.handleShieldCommand(assertShieldCommand(command)),
+  );
+
+  ipcMain.handle(IPC.blockingListInstalledApps, () => desktopRuntime.listInstalledApps());
+  ipcMain.handle(IPC.blockingListRunningApps, () => desktopRuntime.listRunningApps());
+  ipcMain.handle(IPC.blockingStatus, () => desktopRuntime.getBlockingStatus());
+  ipcMain.handle(IPC.blockingShowShield, () => desktopRuntime.showShieldForActive());
+  ipcMain.handle(IPC.blockingApplyHosts, () => desktopRuntime.applyHosts());
+  ipcMain.handle(IPC.blockingRemoveHosts, () => desktopRuntime.removeHosts());
+  ipcMain.handle(IPC.blockingGenerateExtension, () => desktopRuntime.generateExtension());
+  ipcMain.handle(IPC.blockingWebsiteStatus, () => desktopRuntime.getWebsiteStatus());
 
   ipcMain.handle(IPC.appInfo, () => desktopRuntime.getAppInfo());
   ipcMain.handle(IPC.setOpenAtLogin, (_event, enabled: boolean) =>
