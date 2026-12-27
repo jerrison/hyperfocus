@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   Check,
   ChevronDown,
@@ -17,9 +17,9 @@ import {
   MUSIC_STATIONS,
   defaultTrackForStation,
   resumeLabel,
+  type FocusSessionId,
   type LocalStore,
 } from '@superfocus/core';
-import { MusicProvider } from '../../audio/MusicProvider';
 import { FocusProvider, useFocus, useFocusClock } from '../../focus/FocusContext';
 import { cn } from '../../lib/cn';
 import { resolveGoalColors } from '../../lib/goalColors';
@@ -36,9 +36,7 @@ export interface MiniWindowProps {
 export function MiniWindow({ bridge, store }: MiniWindowProps) {
   return (
     <FocusProvider bridge={bridge} store={store}>
-      <MusicProvider>
-        <MiniWindowContent bridge={bridge} />
-      </MusicProvider>
+      <MiniWindowContent bridge={bridge} />
     </FocusProvider>
   );
 }
@@ -55,6 +53,10 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const notesRef = useRef(notes);
   notesRef.current = notes;
+  const pendingNotesRef = useRef<{ sessionId: FocusSessionId; text: string } | null>(null);
+  const dragRef = useRef<{ startX: number; startY: number; x: number; y: number; moved: boolean } | null>(null);
+  const resizeRef = useRef<{ startX: number; width: number } | null>(null);
+  const dragMovedRef = useRef(false);
 
   const running = snapshot.status !== 'idle';
   const summary = snapshot.summary;
@@ -115,24 +117,66 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
     return () => observer.disconnect();
   }, [bridge, bubble]);
 
+  const flushNotes = () => {
+    const pending = pendingNotesRef.current;
+    if (!pending) return;
+    pendingNotesRef.current = null;
+    void command({ type: 'updateNotes', sessionId: pending.sessionId, text: notesRef.current });
+  };
+
   const taskKey = `${snapshot.currentTask?.id ?? ''}:${snapshot.currentTask?.blockId ?? ''}`;
   useEffect(() => {
+    const pending = pendingNotesRef.current;
+    if (pending) {
+      pendingNotesRef.current = null;
+      void command({ type: 'updateNotes', sessionId: pending.sessionId, text: notesRef.current });
+    }
     setNotes(snapshot.currentTask?.notes ?? '');
-  }, [taskKey, snapshot.currentTask?.notes]);
+  }, [command, taskKey, snapshot.currentTask?.notes]);
 
   useEffect(() => {
     const sessionId = snapshot.sessionId;
     if (!sessionId) return;
     if (notes === (snapshot.currentTask?.notes ?? '')) return;
+    pendingNotesRef.current = { sessionId, text: notes };
     const timer = setTimeout(() => {
+      pendingNotesRef.current = null;
       void command({ type: 'updateNotes', sessionId, text: notesRef.current });
     }, 600);
     return () => clearTimeout(timer);
   }, [command, notes, snapshot.currentTask?.notes, snapshot.sessionId]);
 
+  useEffect(() => {
+    return () => {
+      const pending = pendingNotesRef.current;
+      if (pending) {
+        pendingNotesRef.current = null;
+        void command({ type: 'updateNotes', sessionId: pending.sessionId, text: notesRef.current });
+      }
+    };
+  }, [command]);
+
+  useEffect(() => {
+    if (!stationMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-station-menu]') || target?.closest('[data-station-toggle]')) return;
+      setStationMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setStationMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [stationMenuOpen]);
+
   const isDark = snapshot.theme === 'dark';
   const colors = resolveGoalColors(snapshot.currentTask?.goalColor, isDark);
-  const title = snapshot.currentTask?.title ?? 'Focus';
+  const title = clock.isOvertime ? 'Break over' : (snapshot.currentTask?.title ?? 'Focus');
   const paused = snapshot.status === 'paused';
   const resume = resumeLabel(snapshot);
   const clockText = clock.isBreak ? `Break · ${clock.clock}` : clock.clock;
@@ -152,6 +196,66 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
     void command({ type: 'addSubtask', taskId, title: titleText });
   };
 
+  const startDrag = async (event: ReactPointerEvent<HTMLElement>, allowButton = false) => {
+    if (!bridge?.widget?.getBounds || event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('input, textarea, [data-no-drag]')) return;
+    const button = target.closest('button');
+    if (!allowButton && button && !button.hasAttribute('data-drag-allow')) return;
+    const handle = event.currentTarget;
+    const pointerId = event.pointerId;
+    const startX = event.screenX;
+    const startY = event.screenY;
+    const bounds = await bridge.widget.getBounds();
+    if (!bounds) return;
+    dragRef.current = { startX, startY, x: bounds.x, y: bounds.y, moved: false };
+    try {
+      handle.setPointerCapture(pointerId);
+    } catch {
+      // jsdom has no active pointer to capture
+    }
+  };
+
+  const moveDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const dx = event.screenX - drag.startX;
+    const dy = event.screenY - drag.startY;
+    if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
+    void bridge?.widget?.move(drag.x + dx, drag.y + dy);
+  };
+
+  const endDrag = () => {
+    dragRef.current = null;
+  };
+
+  const startResize = async (event: ReactPointerEvent<HTMLElement>) => {
+    if (!bridge?.widget?.getBounds || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const handle = event.currentTarget;
+    const pointerId = event.pointerId;
+    const startX = event.screenX;
+    const bounds = await bridge.widget.getBounds();
+    if (!bounds) return;
+    resizeRef.current = { startX, width: bounds.width };
+    try {
+      handle.setPointerCapture(pointerId);
+    } catch {
+      // jsdom has no active pointer to capture
+    }
+  };
+
+  const moveResize = (event: ReactPointerEvent<HTMLElement>) => {
+    const resize = resizeRef.current;
+    if (!resize) return;
+    void bridge?.widget?.setWidth(resize.width + (event.screenX - resize.startX));
+  };
+
+  const endResize = () => {
+    resizeRef.current = null;
+  };
+
   if (bubble) {
     return (
       <div
@@ -165,7 +269,20 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
           type="button"
           aria-label="Expand floating timer"
           onPointerEnter={() => setHoverExpanded(true)}
-          onClick={() => setHoverExpanded(true)}
+          onPointerDown={(event) => void startDrag(event, true)}
+          onPointerMove={moveDrag}
+          onPointerUp={() => {
+            dragMovedRef.current = dragRef.current?.moved ?? false;
+            endDrag();
+          }}
+          onPointerCancel={endDrag}
+          onClick={() => {
+            if (dragMovedRef.current) {
+              dragMovedRef.current = false;
+              return;
+            }
+            setHoverExpanded(true);
+          }}
           className="absolute top-4 left-4 flex size-[68px] items-center justify-center rounded-full border border-border bg-card shadow-lg"
         >
           <FocusRing progress={clock.progress} size={68} stroke={4} color={colors.lineColor}>
@@ -186,6 +303,7 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
     >
       {summary ? (
         <FocusSummary
+          key={summary.sessionId}
           compact
           summary={summary}
           remainingBlocks={snapshot.remainingBlocks}
@@ -204,7 +322,9 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
                 <button
                   key={block.blockId}
                   type="button"
-                  onClick={() => void command({ type: 'startBlock', blockId: block.blockId })}
+                  onClick={() =>
+                    void command({ type: 'startBlock', blockId: block.blockId, occurrenceDate: block.occurrenceDate })
+                  }
                   className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-body text-foreground hover:bg-hover"
                 >
                   <span className="truncate">{block.taskTitle}</span>
@@ -229,14 +349,38 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          <div className="flex items-start gap-2.5">
+          <div
+            data-testid="widget-drag-handle"
+            className="flex items-start gap-2.5"
+            onPointerDown={(event) => void startDrag(event)}
+            onPointerMove={moveDrag}
+            onPointerUp={() => {
+              dragMovedRef.current = dragRef.current?.moved ?? false;
+              endDrag();
+            }}
+            onPointerCancel={endDrag}
+          >
             <span
               className="mt-1.5 size-2 shrink-0 rounded-full"
               style={{ backgroundColor: colors.lineColor }}
               aria-hidden="true"
             />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-body font-semibold text-foreground">{title}</p>
+              <button
+                type="button"
+                aria-label="Open Superfocus"
+                data-drag-allow
+                onClick={() => {
+                  if (dragMovedRef.current) {
+                    dragMovedRef.current = false;
+                    return;
+                  }
+                  void command({ type: 'openMain' });
+                }}
+                className="block w-full truncate text-left text-body font-semibold text-foreground hover:underline"
+              >
+                {title}
+              </button>
               <p className="font-mono text-heading font-semibold tabular-nums text-foreground" aria-label="Focus clock">
                 {clockText}
               </p>
@@ -245,6 +389,7 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
               <IconButton
                 label={snapshot.music.isPlaying ? 'Mute music' : 'Play music'}
                 size="sm"
+                data-station-toggle
                 onClick={() => void command({ type: 'toggleMusic' })}
                 onContextMenu={(event) => {
                   event.preventDefault();
@@ -256,7 +401,10 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
               <IconButton
                 label="Finish"
                 size="sm"
-                onClick={() => void command({ type: 'finish', origin: 'widget' })}
+                onClick={() => {
+                  flushNotes();
+                  void command({ type: 'finish', origin: 'widget' });
+                }}
               >
                 <Square className="size-3.5" aria-hidden="true" />
               </IconButton>
@@ -306,7 +454,10 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
               <span className="mr-auto text-caption text-muted-foreground">Block ended</span>
               <button
                 type="button"
-                onClick={() => void command({ type: 'finish', origin: 'widget' })}
+                onClick={() => {
+                  flushNotes();
+                  void command({ type: 'finish', origin: 'widget' });
+                }}
                 className="rounded-lg bg-foreground px-3 py-1.5 text-caption font-medium text-background"
               >
                 Stop focus
@@ -422,6 +573,7 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
                 aria-label="Notes"
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
+                onBlur={flushNotes}
                 placeholder="Notes…"
                 className="min-h-[72px] w-full resize-none rounded-lg bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground"
               />
@@ -429,6 +581,17 @@ function MiniWindowContent({ bridge }: { bridge?: DesktopBridge }) {
           ) : null}
         </div>
       )}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize floating timer"
+        data-testid="widget-resize-handle"
+        onPointerDown={(event) => void startResize(event)}
+        onPointerMove={moveResize}
+        onPointerUp={endResize}
+        onPointerCancel={endResize}
+        className="absolute top-3 right-0 bottom-3 w-2 cursor-ew-resize"
+      />
     </div>
   );
 }

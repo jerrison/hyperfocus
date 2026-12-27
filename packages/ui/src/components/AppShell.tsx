@@ -83,7 +83,6 @@ export function AppShell() {
       {localSpotlight ? (
         <Modal open onClose={closeLocalSpotlight} label="Spotlight" className="max-w-2xl p-0">
           <SpotlightWindow
-            store={store}
             mode={localSpotlight}
             onClose={closeLocalSpotlight}
             onNavigate={(route) => {

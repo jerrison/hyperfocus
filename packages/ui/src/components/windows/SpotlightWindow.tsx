@@ -5,6 +5,7 @@ import {
   SPOTLIGHT_MODES,
   SPOTLIGHT_PLACEHOLDER,
   createTask,
+  expandBlocks,
   filterGoalsForToken,
   formatQuickTaskWhen,
   goalTokenQuery,
@@ -14,8 +15,10 @@ import {
   quickTaskDateKey,
   toDateKey,
   type Block,
-  type Goal,
   type LocalStore,
+  type QuickTaskGoal,
+  type SpotlightDayBlock,
+  type SpotlightGoalData,
   type SpotlightMode,
 } from '@superfocus/core';
 import { LocalStoreProvider, useLocalStore } from '../../data/LocalStoreContext';
@@ -62,8 +65,14 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
   const store = useLocalStore();
   const queryClient = useQueryClient();
   const goalsQuery = useGoals();
-  const goals = useMemo(() => goalsQuery.data ?? [], [goalsQuery.data]);
-  const blocks = useBlocks().data ?? [];
+  const blocksQuery = useBlocks();
+  const blocks = useMemo(() => blocksQuery.data ?? [], [blocksQuery.data]);
+  const [pushedGoals, setPushedGoals] = useState<SpotlightGoalData[] | null>(null);
+  const [pushedDayBlocks, setPushedDayBlocks] = useState<SpotlightDayBlock[] | null>(null);
+  const goals = useMemo<readonly QuickTaskGoal[]>(
+    () => pushedGoals ?? goalsQuery.data ?? [],
+    [goalsQuery.data, pushedGoals],
+  );
   const [mode, setMode] = useState<SpotlightMode>(initialMode);
   const [input, setInput] = useState('');
   const [journalText, setJournalText] = useState('');
@@ -86,6 +95,7 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
       setError(null);
       setSelectedIndex(0);
       setOpenId(request.openId);
+      void spotlight.requestDayBlocks(toDateKey(new Date()));
     });
     const unsubscribeHidden = spotlight.onHidden(() => {
       setInput('');
@@ -93,11 +103,30 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
       setCoachText('');
       setError(null);
     });
+    const unsubscribeData = spotlight.onData((data) => setPushedGoals(data.goals));
+    const unsubscribeDayBlocks = spotlight.onDayBlocks((data) => setPushedDayBlocks(data.blocks));
     return () => {
       unsubscribeOpened?.();
       unsubscribeHidden?.();
+      unsubscribeData?.();
+      unsubscribeDayBlocks?.();
     };
   }, [bridge]);
+
+  useEffect(() => {
+    return bridge?.onStoreChanged?.((collection) => {
+      void queryClient.invalidateQueries({ queryKey: [collection] });
+      if (collection === 'blocks' || collection === 'tasks' || collection === 'goals') {
+        void bridge.spotlight?.requestDayBlocks(toDateKey(new Date()));
+      }
+    });
+  }, [bridge, queryClient]);
+
+  const hasDraft =
+    mode === 'task' ? input.trim().length > 0 : mode === 'journal' ? journalText.trim().length > 0 : coachText.trim().length > 0;
+  useEffect(() => {
+    void bridge?.spotlight?.setPinned(hasDraft);
+  }, [bridge, hasDraft]);
 
   useEffect(() => {
     if (openId === null) return;
@@ -130,7 +159,12 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
   const parsed = useMemo(() => parseQuickTask(input, { now: new Date(), goals }), [input, goals]);
   const goalQuery = goalTokenQuery(input);
   const goalSuggestions =
-    goalQuery !== null ? filterGoalsForToken(goals.filter((goal) => !goal.archived), goalQuery) : [];
+    goalQuery !== null
+      ? filterGoalsForToken(
+          goals.filter((goal) => !('archived' in goal && goal.archived)),
+          goalQuery,
+        )
+      : [];
   const showSuggestions = mode === 'task' && goalQuery !== null && goalSuggestions.length > 0;
   const whenLabel = formatQuickTaskWhen(parsed);
 
@@ -139,7 +173,7 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
     onClose?.();
   };
 
-  const pickGoal = (goal: Goal) => {
+  const pickGoal = (goal: QuickTaskGoal) => {
     const token = `#${goal.name.toLowerCase().replace(/\s+/g, '-')}`;
     setInput((current) => current.replace(/#\S*$/, token));
     setSelectedIndex(0);
@@ -262,7 +296,26 @@ function SpotlightContent({ bridge, mode: initialMode = 'task', onClose, onNavig
     }
   };
 
-  const dayBlocks = blocks.filter((block) => toDateKey(new Date(block.startTime)) === toDateKey(new Date()));
+  const todayKey = toDateKey(new Date());
+  const localDayBlocks = useMemo<SpotlightDayBlock[]>(
+    () =>
+      expandBlocks([...blocks], todayKey, todayKey)
+        .filter(
+          (occurrence) =>
+            !occurrence.block.isCompleted &&
+            !occurrence.block.isAllDay &&
+            occurrence.block.type !== 'protected',
+        )
+        .map((occurrence) => ({
+          id: occurrence.block.id,
+          title: occurrence.block.title,
+          startTime: occurrence.startTime,
+          endTime: occurrence.endTime,
+          goalColor: null,
+        })),
+    [blocks, todayKey],
+  );
+  const dayBlocks = pushedDayBlocks ?? localDayBlocks;
 
   return (
     <div

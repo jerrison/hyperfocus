@@ -275,7 +275,9 @@ export function FocusSummary({
               <button
                 key={block.blockId}
                 type="button"
-                onClick={() => void onCommand({ type: 'startBlock', blockId: block.blockId })}
+                onClick={() =>
+                  void onCommand({ type: 'startBlock', blockId: block.blockId, occurrenceDate: block.occurrenceDate })
+                }
                 className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-body text-foreground hover:bg-hover"
               >
                 <span className="truncate">{block.taskTitle}</span>

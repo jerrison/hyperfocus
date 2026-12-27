@@ -275,6 +275,11 @@ describe('Spotlight integration in the app shell', () => {
       const tasks = await list<Task>(storage, 'tasks');
       expect(tasks.some((task) => task.title === 'Deep work')).toBe(true);
     });
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Focus' }),
+    );
+    const openTasks = await screen.findByRole('list', { name: 'Open tasks' });
+    expect(within(openTasks).getByText('Deep work')).toBeInTheDocument();
   });
 
   it('hands a coach prompt off to the coach page', async () => {

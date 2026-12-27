@@ -15,6 +15,7 @@ import {
   useBlocks,
   useFocusSessions,
   useFocusSettings,
+  useGoals,
   useReminderSettings,
   useTasks,
 } from '../data/queries';
@@ -44,6 +45,7 @@ export function FocusPage() {
   const sessions = useFocusSessions().data ?? [];
   const blocks = useBlocks().data ?? [];
   const tasks = useTasks().data ?? [];
+  const goals = useGoals().data ?? [];
   const focusSettings = useFocusSettings().data;
   const reminderSettings = useReminderSettings().data;
 
@@ -53,11 +55,17 @@ export function FocusPage() {
   const paused = snapshot.status === 'paused';
   const resume = resumeLabel(snapshot);
 
+  const archivedGoalIds = new Set(goals.filter((goal) => goal.archived).map((goal) => goal.id));
   const todayBlocks = expandBlocks([...blocks], todayKey, todayKey).filter(
     (occurrence) =>
-      !occurrence.block.isCompleted && !occurrence.block.isAllDay && occurrence.block.type !== 'protected',
+      !occurrence.block.isCompleted &&
+      !occurrence.block.isAllDay &&
+      occurrence.block.type !== 'protected' &&
+      (!occurrence.block.goalId || !archivedGoalIds.has(occurrence.block.goalId)),
   );
-  const plannedTasks = stackTasks(tasks, todayKey);
+  const plannedTasks = stackTasks(tasks, todayKey).filter(
+    (task) => !task.goalId || !archivedGoalIds.has(task.goalId),
+  );
   const plannedTaskIds = new Set(plannedTasks.map((task) => task.id));
   const blockTaskIds = new Set(todayBlocks.map((occurrence) => occurrence.block.taskId).filter(Boolean));
   const openTasks = tasks
@@ -66,16 +74,22 @@ export function FocusPage() {
         task.completedAt === null &&
         !task.isHabit &&
         !plannedTaskIds.has(task.id) &&
-        !blockTaskIds.has(task.id),
+        !blockTaskIds.has(task.id) &&
+        (!task.goalId || !archivedGoalIds.has(task.goalId)),
     )
     .sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   const endedSessions = sortFocusSessions(sessions).filter(
     (session) => session.status === 'ended' && session.endedAt !== null,
   );
   const todaySessions = endedSessions.filter((session) => toDateKey(new Date(session.endedAt as string)) === todayKey);
+  const todayScored = todaySessions.filter((session) => session.focusQuality !== null);
+  const todayAverageQuality =
+    todayScored.length > 0
+      ? Math.round(todayScored.reduce((sum, session) => sum + (session.focusQuality ?? 0), 0) / todayScored.length)
+      : null;
 
   const startBlock = (occurrence: BlockOccurrence) => {
-    void command({ type: 'startBlock', blockId: occurrence.block.id });
+    void command({ type: 'startBlock', blockId: occurrence.block.id, occurrenceDate: occurrence.dateKey });
   };
   const startTask = (task: Task) => {
     void command({ type: 'startTask', taskId: task.id });
@@ -99,7 +113,7 @@ export function FocusPage() {
           </div>
           <div className="flex items-center gap-4 rounded-xl border border-border bg-surface-1 px-4 py-3">
             <div>
-              <p className="text-caption text-muted-foreground">Today</p>
+              <p className="text-caption text-muted-foreground">Finished today</p>
               <p className="text-heading font-semibold tabular-nums text-foreground">
                 {formatDurationMs(history.todayMs)}
               </p>
@@ -111,7 +125,7 @@ export function FocusPage() {
             <div>
               <p className="text-caption text-muted-foreground">Avg quality</p>
               <p className="text-heading font-semibold tabular-nums text-foreground">
-                {history.averageQuality === null ? '—' : `${history.averageQuality}%`}
+                {todayAverageQuality === null ? '—' : `${todayAverageQuality}%`}
               </p>
             </div>
           </div>

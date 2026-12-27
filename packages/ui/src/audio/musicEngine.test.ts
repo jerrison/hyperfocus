@@ -257,6 +257,21 @@ describe('MusicEngine', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('retries creating the audio context after a failure', () => {
+    let attempts = 0;
+    const engine = new MusicEngine({
+      createContext: () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error('AudioContext blocked');
+        return new FakeAudioContext() as unknown as AudioContext;
+      },
+    });
+    expect(() => engine.setState({ station: 'lofi', playing: true })).not.toThrow();
+    expect(attempts).toBe(1);
+    expect(engine.playChime('chime', 'focus-end')).toBe(true);
+    expect(attempts).toBe(2);
+  });
+
   it('plays chimes for every style and phase, and skips off', () => {
     const { engine, contexts } = setup();
     expect(engine.playChime('off', 'focus-end')).toBe(false);

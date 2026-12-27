@@ -10,6 +10,7 @@ export function FocusSummaryDialog() {
   return (
     <Modal open onClose={close} label="Focus session complete">
       <FocusSummary
+        key={summary.sessionId}
         summary={summary}
         remainingBlocks={snapshot.remainingBlocks}
         plannedTasks={snapshot.plannedTasks}

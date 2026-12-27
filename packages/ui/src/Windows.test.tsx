@@ -7,6 +7,7 @@ import {
   createLocalStore,
   executeFocusCommand,
   seedSampleData,
+  setFocusPomodoroInStore,
   startFocusInStore,
   toDateKey,
   type Block,
@@ -37,6 +38,7 @@ function createWidgetBridge() {
   let miniCallback: ((mini: boolean) => void) | undefined;
   const widget = {
     move: vi.fn(async () => undefined),
+    getBounds: vi.fn(async () => ({ x: 100, y: 100, width: 320, height: 96 })),
     setWidth: vi.fn(async () => undefined),
     resize: vi.fn(async () => undefined),
     setMinWidth: vi.fn(async () => undefined),
@@ -265,6 +267,111 @@ describe('MiniWindow', () => {
     expect(harness.widget.setMini).toHaveBeenCalledWith(true);
     await waitFor(() => expect(mini).toHaveAttribute('data-mini', 'true'));
   });
+
+  it('flushes notes when finishing inside the debounce window', async () => {
+    const store = await seededStore();
+    const blocks = await store.blocks.list();
+    const block = blocks.find((item) => item.title === 'Backtest PMT strategy v2') as Block;
+    await startFocusInStore(store, { blockId: block.id, now: new Date() });
+
+    render(<MiniWindow store={store} />);
+    const mini = await screen.findByTestId('mini-window');
+    await within(mini).findByText('Backtest PMT strategy v2');
+    fireEvent.click(within(mini).getByRole('button', { name: 'Expand' }));
+    fireEvent.change(within(mini).getByLabelText('Notes'), { target: { value: 'Finish quickly' } });
+    fireEvent.click(within(mini).getByRole('button', { name: 'Finish' }));
+    await waitFor(async () => {
+      const tasks = await store.tasks.list();
+      expect(tasks.find((item) => item.title === 'Backtest PMT strategy v2')?.notes).toBe('Finish quickly');
+    });
+  });
+
+  it('does not subscribe to chimes in the floating timer', async () => {
+    const store = await seededStore();
+    const blocks = await store.blocks.list();
+    const block = blocks.find((item) => item.title === 'Backtest PMT strategy v2') as Block;
+    await startFocusInStore(store, { blockId: block.id, now: new Date() });
+    const harness = createStoreBridge(store);
+    const onChime = vi.fn(() => () => undefined);
+    harness.bridge.onChime = onChime;
+
+    render(<MiniWindow bridge={harness.bridge} />);
+    await screen.findByTestId('mini-window');
+    expect(onChime).not.toHaveBeenCalled();
+  });
+
+  it('drags and resizes the floating timer through the widget bridge', async () => {
+    const store = await seededStore();
+    const blocks = await store.blocks.list();
+    const block = blocks.find((item) => item.title === 'Backtest PMT strategy v2') as Block;
+    await startFocusInStore(store, { blockId: block.id, now: new Date() });
+    const harness = createStoreBridge(store);
+    harness.widget.getMini.mockResolvedValue(false);
+
+    render(<MiniWindow bridge={harness.bridge} />);
+    const mini = await screen.findByTestId('mini-window');
+    await within(mini).findByText('Backtest PMT strategy v2');
+
+    const dragHandle = within(mini).getByTestId('widget-drag-handle');
+    fireEvent.pointerDown(dragHandle, { button: 0, screenX: 200, screenY: 200, pointerId: 1 });
+    await waitFor(() => expect(harness.widget.getBounds).toHaveBeenCalled());
+    fireEvent.pointerMove(dragHandle, { screenX: 260, screenY: 240, pointerId: 1 });
+    expect(harness.widget.move).toHaveBeenCalledWith(160, 140);
+    fireEvent.pointerUp(dragHandle, { pointerId: 1 });
+
+    const resizeHandle = within(mini).getByTestId('widget-resize-handle');
+    fireEvent.pointerDown(resizeHandle, { button: 0, screenX: 400, pointerId: 2 });
+    await waitFor(() => expect(harness.widget.getBounds).toHaveBeenCalledTimes(2));
+    fireEvent.pointerMove(resizeHandle, { screenX: 480, pointerId: 2 });
+    expect(harness.widget.setWidth).toHaveBeenCalledWith(400);
+    fireEvent.pointerUp(resizeHandle, { pointerId: 2 });
+  });
+
+  it('opens the main window from the title and shows Break over during overtime', async () => {
+    const store = await seededStore();
+    const blocks = await store.blocks.list();
+    const block = blocks.find((item) => item.title === 'Backtest PMT strategy v2') as Block;
+    const now = Date.now();
+    await setFocusPomodoroInStore(store, { enabled: true, workMinutes: 25, breakMinutes: 5 });
+    const started = await startFocusInStore(store, { blockId: block.id, now: new Date(now - 40 * 60_000) });
+    await store.focusSessions.save({
+      ...started,
+      status: 'paused',
+      pauses: [
+        {
+          pausedAt: new Date(now - 15 * 60_000).toISOString(),
+          resumedAt: null,
+          reason: 'break',
+          breakEndsAt: new Date(now - 10 * 60_000).toISOString(),
+        },
+      ],
+    });
+    const harness = createStoreBridge(store);
+    harness.widget.getMini.mockResolvedValue(false);
+    const command = vi.fn(async () => undefined);
+    harness.bridge.command = command;
+
+    render(<MiniWindow bridge={harness.bridge} />);
+    const mini = await screen.findByTestId('mini-window');
+    expect(await within(mini).findByText('Break over')).toBeInTheDocument();
+    fireEvent.click(within(mini).getByRole('button', { name: 'Open Superfocus' }));
+    expect(command).toHaveBeenCalledWith({ type: 'openMain' });
+  });
+
+  it('closes the station menu with Escape', async () => {
+    const store = await seededStore();
+    const blocks = await store.blocks.list();
+    const block = blocks.find((item) => item.title === 'Backtest PMT strategy v2') as Block;
+    await startFocusInStore(store, { blockId: block.id, now: new Date() });
+
+    render(<MiniWindow store={store} />);
+    const mini = await screen.findByTestId('mini-window');
+    await within(mini).findByText('Backtest PMT strategy v2');
+    fireEvent.contextMenu(within(mini).getByRole('button', { name: 'Play music' }));
+    expect(mini.querySelector('[data-station-menu]')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(mini.querySelector('[data-station-menu]')).toBeNull());
+  });
 });
 
 describe('ReminderWindow', () => {
@@ -326,6 +433,7 @@ describe('ReminderWindow', () => {
       openWindow: async () => undefined,
       reminder: {
         resize: vi.fn(async () => undefined),
+        ready: vi.fn(async () => undefined),
         sendCommand,
         onData: (callback) => {
           dataCallback = callback;
@@ -335,6 +443,7 @@ describe('ReminderWindow', () => {
     };
     render(<ReminderWindow bridge={bridge} />);
     expect(screen.getByTestId('reminder-window')).toHaveAttribute('data-kind', 'empty');
+    expect(bridge.reminder?.ready).toHaveBeenCalled();
 
     act(() =>
       dataCallback?.({
@@ -501,5 +610,88 @@ describe('SpotlightWindow', () => {
 
     fireEvent.keyDown(spotlight, { key: 'Escape' });
     expect(hide).toHaveBeenCalled();
+  });
+
+  it('pins the spotlight while a draft is present', async () => {
+    const store = await seededStore();
+    const setPinned = vi.fn(async () => undefined);
+    const bridge: DesktopBridge = {
+      platform: 'darwin',
+      openWindow: async () => undefined,
+      spotlight: {
+        hide: vi.fn(async () => undefined),
+        resize: vi.fn(async () => undefined),
+        setPinned,
+        ready: vi.fn(async () => undefined),
+        onOpened: () => () => undefined,
+        onHidden: () => () => undefined,
+        onData: () => () => undefined,
+        onDayBlocks: () => () => undefined,
+        requestDayBlocks: vi.fn(async () => undefined),
+        handOffCoach: vi.fn(async () => undefined),
+        navigate: vi.fn(async () => undefined),
+      },
+    };
+    render(<SpotlightWindow store={store} bridge={bridge} />);
+    const spotlight = screen.getByTestId('spotlight-window');
+    const input = within(spotlight).getByLabelText('Quick schedule');
+    fireEvent.change(input, { target: { value: 'Draft task' } });
+    await waitFor(() => expect(setPinned).toHaveBeenLastCalledWith(true));
+    fireEvent.change(input, { target: { value: '' } });
+    await waitFor(() => expect(setPinned).toHaveBeenLastCalledWith(false));
+  });
+
+  it('uses goals and day blocks pushed by the main process', async () => {
+    const store = await seededStore();
+    const goals = await store.goals.list();
+    const finance = goals.find((goal) => goal.name === 'Finance & Admin') as (typeof goals)[number];
+    let dataCallback: ((data: { goals: { id: typeof finance.id; name: string; color: string }[] }) => void) | undefined;
+    let dayCallback:
+      | ((data: { dateKey: string; blocks: { id: string; title: string; startTime: string; endTime: string; goalColor: string | null }[] }) => void)
+      | undefined;
+    const bridge: DesktopBridge = {
+      platform: 'darwin',
+      openWindow: async () => undefined,
+      spotlight: {
+        hide: vi.fn(async () => undefined),
+        resize: vi.fn(async () => undefined),
+        setPinned: vi.fn(async () => undefined),
+        ready: vi.fn(async () => undefined),
+        onOpened: () => () => undefined,
+        onHidden: () => () => undefined,
+        onData: (callback) => {
+          dataCallback = callback;
+          return () => undefined;
+        },
+        onDayBlocks: (callback) => {
+          dayCallback = callback;
+          return () => undefined;
+        },
+        requestDayBlocks: vi.fn(async () => undefined),
+        handOffCoach: vi.fn(async () => undefined),
+        navigate: vi.fn(async () => undefined),
+      },
+    };
+    render(<SpotlightWindow store={store} bridge={bridge} />);
+    const spotlight = screen.getByTestId('spotlight-window');
+    act(() => {
+      dataCallback?.({ goals: [{ id: finance.id, name: 'Finance & Admin', color: finance.color }] });
+      dayCallback?.({
+        dateKey: todayKey(),
+        blocks: [
+          {
+            id: 'pushed-block',
+            title: 'Pushed block',
+            startTime: new Date().toISOString(),
+            endTime: new Date(Date.now() + 30 * 60_000).toISOString(),
+            goalColor: null,
+          },
+        ],
+      });
+    });
+    expect(await within(spotlight).findByText('Pushed block')).toBeInTheDocument();
+    fireEvent.change(within(spotlight).getByLabelText('Quick schedule'), { target: { value: 'Plan #fin' } });
+    const listbox = await within(spotlight).findByRole('listbox', { name: 'Goals' });
+    expect(within(listbox).getByText('Finance & Admin')).toBeInTheDocument();
   });
 });

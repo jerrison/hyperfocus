@@ -152,7 +152,7 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
         <button
           type="button"
           disabled={snapshot.status !== 'idle'}
-          onClick={() => void command({ type: 'startBlock', blockId: block.id })}
+          onClick={() => void command({ type: 'startBlock', blockId: block.id, occurrenceDate: occurrence.dateKey })}
           className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border bg-card text-caption font-medium text-foreground transition-colors hover:bg-hover disabled:opacity-50"
         >
           <Play className="size-3.5" aria-hidden="true" />

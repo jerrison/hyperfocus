@@ -12,6 +12,7 @@ import {
 import {
   breakChimeKey,
   buildDesktopSnapshot,
+  dismissSessionSummaryInStore,
   displayedElapsedMs,
   emptyDesktopSnapshot,
   executeFocusCommand,
@@ -179,7 +180,11 @@ export function FocusProvider({ bridge, store, children }: FocusProviderProps) {
         return;
       }
       if (!store) return;
+      const previousSummary = summarySessionRef.current;
       const result = await executeFocusCommand(store, next);
+      if (result.events.some((event) => event.type === 'session-started') && previousSummary) {
+        await dismissSessionSummaryInStore(store, previousSummary);
+      }
       if (result.summarySessionId) summarySessionRef.current = result.summarySessionId;
       if (result.events.some((event) => event.type === 'summary-dismissed')) summarySessionRef.current = null;
       if (result.events.some((event) => event.type === 'session-started')) summarySessionRef.current = null;

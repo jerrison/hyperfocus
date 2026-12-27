@@ -26,6 +26,7 @@ export function ReminderWindow({ bridge, data: initialData = null, onCommand }: 
 
   useEffect(() => {
     const unsubscribe = bridge?.reminder?.onData?.((next) => setData(next));
+    void bridge?.reminder?.ready?.();
     return () => unsubscribe?.();
   }, [bridge]);
 

@@ -1,12 +1,6 @@
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useFocus } from '../focus/FocusContext';
 import { MusicEngine } from './musicEngine';
-
-const MusicEngineContext = createContext<MusicEngine | null>(null);
-
-export function useMusicEngine(): MusicEngine | null {
-  return useContext(MusicEngineContext);
-}
 
 export function MusicProvider({ children }: { children: ReactNode }) {
   const { snapshot, subscribeChime, bridge } = useFocus();
@@ -46,5 +40,5 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     });
   }, [snapshot.music.station, snapshot.music.track, snapshot.music.isPlaying, snapshot.music.volume]);
 
-  return <MusicEngineContext.Provider value={engineRef.current}>{children}</MusicEngineContext.Provider>;
+  return <>{children}</>;
 }

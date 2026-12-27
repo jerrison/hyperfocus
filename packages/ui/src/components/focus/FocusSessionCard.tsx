@@ -29,9 +29,11 @@ export function FocusSessionCard() {
   const liveQuality = computeFocusQuality({
     focusedMs: clock.elapsedMs,
     plannedMs: snapshot.plannedMs,
-    pausedMs: snapshot.pausedMs,
+    pausedMs: snapshot.distractionPausedMs,
   });
-  const todayMs = focusHistory(sessions, toDateKey(new Date())).todayMs + clock.elapsedMs;
+  const todayKey = toDateKey(new Date());
+  const startedToday = snapshot.sessionStartedAt ? toDateKey(new Date(snapshot.sessionStartedAt)) === todayKey : false;
+  const todayMs = focusHistory(sessions, todayKey).todayMs + (startedToday ? clock.elapsedMs : 0);
   const title = snapshot.currentTask?.title ?? 'Focus session';
   const clockText = clock.isBreak ? `Break · ${clock.clock}` : clock.clock;
 

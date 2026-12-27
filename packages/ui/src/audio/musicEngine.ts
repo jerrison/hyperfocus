@@ -85,7 +85,11 @@ export class MusicEngine {
 
   #ensureContext(): AudioContext | null {
     if (!this.#ctx) {
-      this.#ctx = this.#createContext();
+      try {
+        this.#ctx = this.#createContext();
+      } catch {
+        this.#ctx = null;
+      }
       if (!this.#ctx) return null;
       this.#master = this.#ctx.createGain();
       this.#master.gain.setValueAtTime(this.#volume / 100, this.#ctx.currentTime);
