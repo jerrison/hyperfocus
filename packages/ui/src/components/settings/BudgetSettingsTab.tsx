@@ -321,9 +321,10 @@ export function BudgetSettingsTab() {
               defaultValue={selected.limitMinutes}
               onChange={(event) => {
                 const value = Number.parseInt(event.target.value, 10);
-                if (Number.isFinite(value)) {
-                  void patchLimit(selected.id, () => ({ limitMinutes: Math.min(1440, Math.max(1, value)) }));
-                }
+                if (!Number.isFinite(value)) return;
+                const clamped = Math.min(1440, Math.max(1, value));
+                if (String(clamped) !== event.target.value) event.target.value = String(clamped);
+                void patchLimit(selected.id, () => ({ limitMinutes: clamped }));
               }}
               className="h-8 w-24 rounded-lg border border-border bg-card px-2.5 text-right text-body tabular-nums text-foreground outline-none focus-visible:border-focus"
             />

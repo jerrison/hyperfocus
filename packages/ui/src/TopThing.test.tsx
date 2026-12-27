@@ -248,6 +248,23 @@ describe('Top Thing on the Focus page', () => {
     const store = createLocalStore(storage);
     expect(await store.topThingDays.list()).toHaveLength(0);
   });
+
+  it('shows not locking when the Top Thing lock switch is off', async () => {
+    const item = task();
+    const storage = await seedStorage({ task: item });
+    await createLocalStore(storage).topThingSettings.save({
+      id: 'topThing',
+      doneNote: true,
+      keepClosed: false,
+      presetId: null,
+    });
+    renderFocus(storage);
+    const card = await screen.findByRole('region', { name: 'Top Thing' });
+    fireEvent.change(within(card).getByLabelText('Top Thing task'), { target: { value: item.id } });
+    fireEvent.click(within(card).getByRole('button', { name: 'Set as top thing' }));
+    await waitFor(() => expect(within(card).getByText('Write the report')).toBeInTheDocument());
+    expect(within(card).getByText('Not locking distractions')).toBeInTheDocument();
+  });
 });
 
 describe('Blocking and budget card on the Focus page', () => {

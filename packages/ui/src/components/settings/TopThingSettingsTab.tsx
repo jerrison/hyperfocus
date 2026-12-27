@@ -90,7 +90,7 @@ export function TopThingSettingsTab() {
 
   const stateLabel = (day: TopThingDay): string => {
     if (day.state === 'done') return 'Done';
-    if (day.lockOff) return 'Planned · not locking';
+    if (day.lockOff || !settings.keepClosed) return 'Planned · not locking';
     return 'Planned · locking';
   };
 

@@ -240,6 +240,13 @@ function GeneralTab() {
   };
 
   const doStartFresh = async () => {
+    if (bridge?.blocking) {
+      try {
+        await bridge.blocking.removeHosts();
+      } catch {
+        // The hosts file may not be editable; Start fresh still clears local data.
+      }
+    }
     await startFresh(store);
     await queryClient.invalidateQueries();
     setConfirmFresh(false);

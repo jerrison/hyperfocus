@@ -38,7 +38,7 @@ export function BlockingCard() {
   const nowMs = Date.now();
   const activeWindows = blockingState?.activeWindows ?? [];
   const activeStatuses = (budget?.statuses ?? []).filter((status) => status.activeToday);
-  const closedCount = activeStatuses.filter((status) => status.state === 'reached').length;
+  const closedCount = budgetEnabled ? activeStatuses.filter((status) => status.state === 'reached').length : 0;
   const canUnlockEarly = Boolean(bridge?.blocking) && (activeWindows.length > 0 || closedCount > 0);
 
   const unlockEarly = async () => {

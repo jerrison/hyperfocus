@@ -80,7 +80,7 @@ export function TopThingCard() {
   const stateCopy = today
     ? today.state === 'done'
       ? 'Done for today'
-      : today.lockOff
+      : today.lockOff || !settings.keepClosed
         ? 'Not locking distractions'
         : lockedNow
           ? 'Locking distractions until it’s done'

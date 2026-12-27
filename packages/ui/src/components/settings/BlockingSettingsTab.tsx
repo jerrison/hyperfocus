@@ -105,7 +105,9 @@ export function BlockingSettingsTab() {
   if (!settings || !toolkit) return null;
 
   const enabled = toolkit.extensions.distractionBlocking;
-  const activeCount = blockingState?.activeWindows.filter((window) => window.kind !== 'focus').length ?? 0;
+  const activeWindows = blockingState?.activeWindows ?? [];
+  const activeCount = activeWindows.filter((window) => window.kind !== 'focus').length;
+  const focusCount = activeWindows.filter((window) => window.kind === 'focus').length;
   const hostsSupported = platform === 'darwin';
 
   const toggleExtension = async (next: boolean) => {
@@ -114,10 +116,11 @@ export function BlockingSettingsTab() {
     toast(next ? 'Distraction Blocking turned on' : 'Distraction Blocking turned off');
   };
 
-  const setHoldSeconds = async (holdSeconds: HoldSeconds) => {
-    await saveBlockingSettings(store, { holdSeconds });
-    await refresh();
-  };
+  const setHoldSeconds = (holdSeconds: HoldSeconds) =>
+    enqueue(async () => {
+      await saveBlockingSettings(store, { holdSeconds });
+      await refresh();
+    });
 
   const addPreset = () =>
     enqueue(async () => {
@@ -634,7 +637,9 @@ export function BlockingSettingsTab() {
           <p className="text-body text-foreground">
             {activeCount > 0
               ? 'Stuck behind a block? Unblock every app now. Your next locked times block as usual.'
-              : 'Nothing is blocked right now.'}
+              : focusCount > 0
+                ? 'A focus session is locking distractions. Pause the session to unlock them.'
+                : 'Nothing is blocked right now.'}
           </p>
           <p className="text-caption text-muted-foreground">
             This unblocks every app on this computer now and sets your next locked times up again. Focus sessions stay
