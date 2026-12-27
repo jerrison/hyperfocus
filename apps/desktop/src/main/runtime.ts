@@ -9,6 +9,7 @@ import {
   getFocusSettings,
   getReminderSettings,
   newNoticeId,
+  toDateKey,
   saveDesktopSettings,
   saveFocusSettings,
   type CollectionName,
@@ -258,21 +259,11 @@ export class DesktopRuntime {
       app.quit();
       return { changed: false, events: [] };
     }
+    const previousSettings = this.#focusSettings;
     const result = await this.#engine.handleCommand(command);
     if (SETTINGS_COMMANDS.has(command.type)) {
       await this.#refreshSettings();
-      if (command.type === 'toggleWidgetMini') {
-        this.#widget.getWindow()?.webContents.send(IPC.widgetMiniChanged, this.#focusSettings.widgetMini);
-      }
-      if (command.type === 'toggleAutoShow') {
-        if (this.#focusSettings.autoShowWidget && this.#engine.snapshot.status !== 'idle' && !this.#widget.isVisible()) {
-          this.#userHidden = false;
-          this.#widget.show();
-        } else if (!this.#focusSettings.autoShowWidget && this.#widget.isVisible()) {
-          this.#userHidden = true;
-          this.#widget.hide();
-        }
-      }
+      this.#applyFocusSettingsEffects(previousSettings);
       if (
         command.type === 'toggleBlockReminders' ||
         command.type === 'setReminderLead' ||
@@ -285,12 +276,31 @@ export class DesktopRuntime {
     return result;
   }
 
+  #applyFocusSettingsEffects(previous: FocusSettings): void {
+    if (previous.widgetMini !== this.#focusSettings.widgetMini) {
+      this.#widget.getWindow()?.webContents.send(IPC.widgetMiniChanged, this.#focusSettings.widgetMini);
+    }
+    if (previous.autoShowWidget !== this.#focusSettings.autoShowWidget) {
+      if (this.#focusSettings.autoShowWidget && this.#engine.snapshot.status !== 'idle' && !this.#widget.isVisible()) {
+        this.#userHidden = false;
+        this.#widget.show();
+      } else if (!this.#focusSettings.autoShowWidget && this.#widget.isVisible()) {
+        this.#userHidden = true;
+        this.#widget.hide();
+      }
+    }
+  }
+
   async handleReminderCommand(command: ReminderCommand): Promise<void> {
     await this.#scheduler.handleCommand(command);
   }
 
   reminderResize(size: { width: number; height: number }): void {
     this.#reminderWindow.resize(size);
+  }
+
+  reminderReady(): void {
+    this.#reminderWindow.resend();
   }
 
   async setWidgetMini(on: boolean): Promise<void> {
@@ -311,7 +321,9 @@ export class DesktopRuntime {
 
   async onStorageChanged(collection: CollectionName): Promise<void> {
     this.#broadcastStoreChanged([collection]);
-    if (collection === 'goals') await this.#pushSpotlightData();
+    if (collection === 'goals' || collection === 'blocks' || collection === 'tasks') {
+      await this.#pushSpotlightData();
+    }
     if (
       collection === 'focusSessions' ||
       collection === 'blocks' ||
@@ -324,7 +336,9 @@ export class DesktopRuntime {
       collection === 'desktopSettings' ||
       collection === 'notices'
     ) {
+      const previousSettings = this.#focusSettings;
       await this.#refreshSettings();
+      this.#applyFocusSettingsEffects(previousSettings);
       await this.#engine.refresh();
     }
   }
@@ -357,12 +371,18 @@ export class DesktopRuntime {
       goals: goals.map((goal) => ({ id: goal.id, name: goal.name, color: goal.color })),
     };
     this.#spotlight.setData(data);
+    await this.requestSpotlightDayBlocks(toDateKey(new Date()));
   }
 
   async requestSpotlightDayBlocks(dateKey: string): Promise<void> {
     const [blocks, goals] = await Promise.all([this.#store.blocks.list(), this.#store.goals.list()]);
     const goalColor = new Map(goals.map((goal) => [goal.id, goal.color]));
-    const occurrences = expandBlocks([...blocks], dateKey, dateKey);
+    const occurrences = expandBlocks([...blocks], dateKey, dateKey).filter(
+      (occurrence) =>
+        !occurrence.block.isCompleted &&
+        !occurrence.block.isAllDay &&
+        occurrence.block.type !== 'protected',
+    );
     const data: SpotlightDayBlock[] = occurrences.map((occurrence) => ({
       id: occurrence.block.id,
       title: occurrence.block.title,
@@ -374,13 +394,13 @@ export class DesktopRuntime {
   }
 
   sendNavigate(payload: NavigatePayload): void {
-    this.#pendingNavigate = payload;
     const window = showMainWindow();
-    const send = () => {
-      if (!window.isDestroyed()) window.webContents.send(IPC.navigate, payload);
-    };
-    if (window.webContents.isLoading()) window.webContents.once('did-finish-load', send);
-    else send();
+    if (window.webContents.isLoading()) {
+      this.#pendingNavigate = payload;
+      return;
+    }
+    this.#pendingNavigate = null;
+    window.webContents.send(IPC.navigate, payload);
   }
 
   takePendingNavigation(): NavigatePayload | null {

@@ -41,6 +41,7 @@ const storage: StorageBridge = {
 
 const widget: WidgetBridge = {
   move: (x, y) => ipcRenderer.invoke(IPC.widgetMove, x, y).then(() => undefined),
+  getBounds: () => ipcRenderer.invoke(IPC.widgetGetBounds),
   setWidth: (width) => ipcRenderer.invoke(IPC.widgetSetWidth, width).then(() => undefined),
   resize: (height, slack) => ipcRenderer.invoke(IPC.widgetResize, height, slack).then(() => undefined),
   setMinWidth: (width) => ipcRenderer.invoke(IPC.widgetSetMinWidth, width).then(() => undefined),
@@ -71,6 +72,7 @@ const spotlight: SpotlightBridge = {
 
 const reminder: ReminderBridge = {
   resize: (size) => ipcRenderer.invoke(IPC.reminderResize, size).then(() => undefined),
+  ready: () => ipcRenderer.invoke(IPC.reminderReady).then(() => undefined),
   sendCommand: (command: ReminderCommand) => ipcRenderer.invoke(IPC.reminderCommand, command).then(() => undefined),
   onData: (callback) => subscribe<ReminderWindowData>(IPC.reminderData, callback),
 };

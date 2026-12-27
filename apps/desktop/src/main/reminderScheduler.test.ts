@@ -6,6 +6,7 @@ import {
   executeFocusCommand,
   newBlockId,
   newNoticeId,
+  newTaskId,
   reminderDismissKey,
   saveReminderSettings,
   type CollectionName,
@@ -92,6 +93,7 @@ function blockSnapshot(blockId: string, startMs: number): DesktopSnapshot {
         startMs,
         endMs: startMs + 60 * 60_000,
         kind: 'task',
+        occurrenceDate: '2026-12-26',
       },
     ],
   });
@@ -157,7 +159,7 @@ describe('ReminderScheduler', () => {
     await harness.scheduler.start();
 
     await harness.scheduler.handleCommand({ type: 'start', blockId });
-    expect(harness.commands).toContainEqual({ type: 'startBlock', blockId });
+    expect(harness.commands).toContainEqual({ type: 'startBlock', blockId, occurrenceDate: '2026-12-26' });
 
     const secondId = newBlockId();
     harness.setSnapshot(blockSnapshot(secondId, NOW.getTime() + 60_000));
@@ -293,6 +295,74 @@ describe('ReminderScheduler', () => {
       usedMinutes: 40,
     });
     expect(tooEarly).toEqual({ sent: false, message: null });
+  });
+
+  it('shows unread notices that were saved before a restart', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const noticeId = newNoticeId();
+    await store.notices.save({
+      id: noticeId,
+      type: 'budget',
+      title: 'Heads up',
+      body: '4 minutes left on Meetings today',
+      route: '/focus',
+      createdAt: NOW.toISOString(),
+      readAt: null,
+    });
+    const harness = createHarness(store);
+    schedulers.push(harness.scheduler);
+    await harness.scheduler.start();
+    expect(harness.shown).toHaveLength(1);
+    expect(harness.shown[0]).toMatchObject({ kind: 'notice', id: noticeId, title: 'Heads up' });
+  });
+
+  it('keeps reminding about another block of the task in focus', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const harness = createHarness(store);
+    schedulers.push(harness.scheduler);
+    const focusedId = newBlockId();
+    const otherId = newBlockId();
+    const taskId = newTaskId();
+    harness.setSnapshot(
+      makeSnapshot({
+        status: 'active',
+        currentTask: {
+          id: taskId,
+          blockId: focusedId,
+          title: 'Deep work',
+          goalColor: 'blue',
+          notes: '',
+          subtasks: [],
+          hasOtherOpenBlocks: true,
+          finishable: true,
+        },
+        remainingBlocks: [
+          {
+            blockId: focusedId,
+            taskId,
+            taskTitle: 'Deep work',
+            goalColor: 'blue',
+            startMs: NOW.getTime() + 60_000,
+            endMs: NOW.getTime() + 3_600_000,
+            kind: 'task',
+            occurrenceDate: '2026-12-26',
+          },
+          {
+            blockId: otherId,
+            taskId,
+            taskTitle: 'Deep work follow-up',
+            goalColor: 'blue',
+            startMs: NOW.getTime() + 60_000,
+            endMs: NOW.getTime() + 3_600_000,
+            kind: 'task',
+            occurrenceDate: '2026-12-26',
+          },
+        ],
+      }),
+    );
+    await harness.scheduler.start();
+    expect(harness.shown).toHaveLength(1);
+    expect(harness.shown[0]).toMatchObject({ kind: 'block', blockId: otherId });
   });
 
   it('rolls over dismissed keys on a new day', async () => {

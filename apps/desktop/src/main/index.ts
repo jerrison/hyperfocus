@@ -6,7 +6,21 @@ import { IPC } from '../shared/ipc';
 import { isDesktopWindowKind } from '../shared/windows';
 import { DesktopRuntime } from './runtime';
 import { createDesktopStorage } from './storage';
-import { createMainWindow, getMainWindow, openWindow, showMainWindow } from './windows';
+import {
+  assertBoolean,
+  assertBudgetUsage,
+  assertDateKey,
+  assertDesktopCommand,
+  assertFiniteNumber,
+  assertReminderCommand,
+  assertRoute,
+  assertSize,
+  assertSpotlightMode,
+  assertString,
+  isAllowedExternalUrl,
+  isInternalUrl,
+} from './validation';
+import { createMainWindow, getMainWindow, markQuitting, openWindow, showMainWindow } from './windows';
 
 const APP_NAME = 'Superfocus Clone';
 
@@ -31,14 +45,20 @@ function assertId(value: unknown): asserts value is string {
 
 app.on('web-contents-created', (_event, contents) => {
   contents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    if (isAllowedExternalUrl(url)) void shell.openExternal(url);
     return { action: 'deny' };
+  });
+  contents.on('will-navigate', (event, url) => {
+    if (isInternalUrl(url)) return;
+    event.preventDefault();
+    if (isAllowedExternalUrl(url)) void shell.openExternal(url);
   });
 });
 
 let runtime: DesktopRuntime | null = null;
 
 app.on('before-quit', () => {
+  markQuitting();
   runtime?.stop();
 });
 
@@ -79,23 +99,39 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle(IPC.getSnapshot, () => desktopRuntime.snapshot);
-  ipcMain.handle(IPC.command, (_event, command: DesktopCommand) => desktopRuntime.handleCommand(command));
-  ipcMain.handle(IPC.openSpotlight, (_event, mode: SpotlightMode) => desktopRuntime.openSpotlight(mode));
+  ipcMain.handle(IPC.command, (_event, command: DesktopCommand) =>
+    desktopRuntime.handleCommand(assertDesktopCommand(command)),
+  );
+  ipcMain.handle(IPC.openSpotlight, (_event, mode: SpotlightMode) => desktopRuntime.openSpotlight(assertSpotlightMode(mode)));
   ipcMain.handle(
     IPC.notifyBudgetUsage,
     (_event, input: { title: string; limitMinutes: number; usedMinutes: number }) =>
-      desktopRuntime.notifyBudgetUsage(input),
+      desktopRuntime.notifyBudgetUsage(assertBudgetUsage(input)),
   );
   ipcMain.handle(IPC.getTrayState, () => desktopRuntime.getTrayState());
-  ipcMain.handle(IPC.invokeTrayItem, (_event, id: string) => desktopRuntime.invokeTrayItem(id));
+  ipcMain.handle(IPC.invokeTrayItem, (_event, id: string) => desktopRuntime.invokeTrayItem(assertString(id, 'id')));
   ipcMain.handle(IPC.takePendingNavigation, () => desktopRuntime.takePendingNavigation());
 
-  ipcMain.handle(IPC.widgetMove, (_event, x: number, y: number) => desktopRuntime.widget.move(x, y));
-  ipcMain.handle(IPC.widgetSetWidth, (_event, width: number) => desktopRuntime.widget.setWidth(width));
-  ipcMain.handle(IPC.widgetResize, (_event, height: number, slack?: number) => desktopRuntime.widget.resize(height, slack));
-  ipcMain.handle(IPC.widgetSetMinWidth, (_event, width: number) => desktopRuntime.widget.setMinWidth(width));
-  ipcMain.handle(IPC.widgetSetMiniMode, (_event, on: boolean) => desktopRuntime.widget.setMiniMode(on));
-  ipcMain.handle(IPC.widgetSetMini, (_event, on: boolean) => desktopRuntime.setWidgetMini(on));
+  ipcMain.handle(IPC.widgetMove, (_event, x: number, y: number) =>
+    desktopRuntime.widget.move(assertFiniteNumber(x, 'x'), assertFiniteNumber(y, 'y')),
+  );
+  ipcMain.handle(IPC.widgetGetBounds, () => desktopRuntime.widget.getBounds());
+  ipcMain.handle(IPC.widgetSetWidth, (_event, width: number) =>
+    desktopRuntime.widget.setWidth(assertFiniteNumber(width, 'width')),
+  );
+  ipcMain.handle(IPC.widgetResize, (_event, height: number, slack?: number) =>
+    desktopRuntime.widget.resize(
+      assertFiniteNumber(height, 'height'),
+      slack === undefined ? undefined : assertFiniteNumber(slack, 'slack'),
+    ),
+  );
+  ipcMain.handle(IPC.widgetSetMinWidth, (_event, width: number) =>
+    desktopRuntime.widget.setMinWidth(assertFiniteNumber(width, 'width')),
+  );
+  ipcMain.handle(IPC.widgetSetMiniMode, (_event, on: boolean) =>
+    desktopRuntime.widget.setMiniMode(assertBoolean(on, 'miniMode')),
+  );
+  ipcMain.handle(IPC.widgetSetMini, (_event, on: boolean) => desktopRuntime.setWidgetMini(assertBoolean(on, 'mini')));
   ipcMain.handle(IPC.widgetGetMini, async () => {
     const settings = await desktopRuntime.store.focusSettings.get('focus');
     return settings?.widgetMini ?? true;
@@ -105,17 +141,36 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.widgetFocus, () => desktopRuntime.widget.focus());
 
   ipcMain.handle(IPC.spotlightHide, () => desktopRuntime.hideSpotlight());
-  ipcMain.handle(IPC.spotlightResize, (_event, height: number, width?: number) => desktopRuntime.resizeSpotlight(height, width));
-  ipcMain.handle(IPC.spotlightSetPinned, (_event, pinned: boolean) => desktopRuntime.setSpotlightPinned(pinned));
-  ipcMain.handle(IPC.spotlightReady, (_event, openId: number) => desktopRuntime.readySpotlight(openId));
-  ipcMain.handle(IPC.spotlightRequestDayBlocks, (_event, dateKey: string) => desktopRuntime.requestSpotlightDayBlocks(dateKey));
-  ipcMain.handle(IPC.spotlightHandOffCoach, (_event, payload: { prompt: string }) => desktopRuntime.handOffCoach(payload));
-  ipcMain.handle(IPC.spotlightNavigate, (_event, route: string) => desktopRuntime.spotlightNavigate(route));
+  ipcMain.handle(IPC.spotlightResize, (_event, height: number, width?: number) =>
+    desktopRuntime.resizeSpotlight(
+      assertFiniteNumber(height, 'height'),
+      width === undefined ? undefined : assertFiniteNumber(width, 'width'),
+    ),
+  );
+  ipcMain.handle(IPC.spotlightSetPinned, (_event, pinned: boolean) =>
+    desktopRuntime.setSpotlightPinned(assertBoolean(pinned, 'pinned')),
+  );
+  ipcMain.handle(IPC.spotlightReady, (_event, openId: number) =>
+    desktopRuntime.readySpotlight(assertFiniteNumber(openId, 'openId')),
+  );
+  ipcMain.handle(IPC.spotlightRequestDayBlocks, (_event, dateKey: string) =>
+    desktopRuntime.requestSpotlightDayBlocks(assertDateKey(dateKey)),
+  );
+  ipcMain.handle(IPC.spotlightHandOffCoach, (_event, payload: { prompt: string }) => {
+    if (!payload || typeof payload !== 'object') throw new Error('Invalid coach handoff');
+    return desktopRuntime.handOffCoach({ prompt: assertString(payload.prompt, 'prompt', true) });
+  });
+  ipcMain.handle(IPC.spotlightNavigate, (_event, route: string) =>
+    desktopRuntime.spotlightNavigate(assertRoute(route)),
+  );
 
   ipcMain.handle(IPC.reminderResize, (_event, size: { width: number; height: number }) =>
-    desktopRuntime.reminderResize(size),
+    desktopRuntime.reminderResize(assertSize(size, 'reminder size')),
   );
-  ipcMain.handle(IPC.reminderCommand, (_event, command: ReminderCommand) => desktopRuntime.handleReminderCommand(command));
+  ipcMain.handle(IPC.reminderReady, () => desktopRuntime.reminderReady());
+  ipcMain.handle(IPC.reminderCommand, (_event, command: ReminderCommand) =>
+    desktopRuntime.handleReminderCommand(assertReminderCommand(command)),
+  );
 
   const main = createMainWindow();
   main.once('ready-to-show', () => {

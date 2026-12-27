@@ -1,10 +1,20 @@
 import { BrowserWindow, screen, shell } from 'electron';
 import { join } from 'node:path';
 import type { DesktopWindowKind } from '../shared/windows';
+import { isAllowedExternalUrl } from './validation';
 
 const APP_TITLE = 'Superfocus';
 
 const windows = new Map<DesktopWindowKind, BrowserWindow>();
+let quitting = false;
+
+export function markQuitting(): void {
+  quitting = true;
+}
+
+function openExternalSafely(url: string): void {
+  if (isAllowedExternalUrl(url)) void shell.openExternal(url);
+}
 
 function loadRenderer(win: BrowserWindow, entry: string): void {
   const devServerUrl = process.env['ELECTRON_RENDERER_URL'];
@@ -57,7 +67,7 @@ export function createOverlayWindow(entry: string, options: OverlayWindowOptions
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    openExternalSafely(url);
     return { action: 'deny' };
   });
   loadRenderer(win, entry);
@@ -89,11 +99,16 @@ export function createMainWindow(): BrowserWindow {
   window.once('ready-to-show', () => {
     window.show();
   });
+  window.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    window.hide();
+  });
   window.on('closed', () => {
     windows.delete('main');
   });
   window.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    openExternalSafely(url);
     return { action: 'deny' };
   });
   loadRenderer(window, 'index.html');

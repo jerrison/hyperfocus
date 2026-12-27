@@ -64,6 +64,7 @@ export class WidgetController {
       resizable: true,
     });
     window.on('moved', () => this.#saveState());
+    window.on('resized', () => this.#syncBounds());
     window.on('closed', () => {
       this.#window = null;
       this.stopHoverPoll();
@@ -209,10 +210,22 @@ export class WidgetController {
     if (fit.x !== bounds.x || fit.y !== bounds.y) this.#place(fit.x, fit.y);
   }
 
+  #syncBounds(): void {
+    const window = this.getWindow();
+    if (!window) return;
+    const bounds = window.getBounds();
+    const width = clampWidgetWidth(bounds.width);
+    const height = Math.max(COMPACT_HEIGHT, bounds.height);
+    if (width !== this.#size.width || height !== this.#size.height) {
+      this.#size = { width, height };
+    }
+    this.#saveState();
+  }
+
   #saveState(): void {
     const window = this.getWindow();
     if (!window) return;
-    const { x, y } = window.getBounds();
-    saveStateFile({ x, y, width: this.#size.width });
+    const { x, y, width } = window.getBounds();
+    saveStateFile({ x, y, width: clampWidgetWidth(width) });
   }
 }

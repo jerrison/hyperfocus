@@ -63,7 +63,9 @@ export class ReminderScheduler {
   async start(): Promise<void> {
     await this.refreshSettings();
     const notices = await this.#deps.store.notices.list();
-    for (const notice of notices) this.#seenNoticeIds.add(notice.id);
+    for (const notice of notices) {
+      if (notice.readAt !== null) this.#seenNoticeIds.add(notice.id);
+    }
     if (!this.#timer) {
       this.#timer = setInterval(() => void this.evaluate(), 1000);
     }
@@ -100,24 +102,11 @@ export class ReminderScheduler {
     if (currentTask?.blockId) {
       void this.#dismiss(currentTask.blockId);
     }
-    if (currentTask) {
-      for (const block of snapshot.remainingBlocks) {
-        if (block.blockId === currentTask.blockId || (block.taskId && block.taskId === currentTask.id)) {
-          void this.#dismiss(block.blockId);
-        }
-      }
-      if (
-        this.#shown &&
-        (this.#shown.blockId === currentTask.blockId ||
-          snapshot.remainingBlocks.some(
-            (block) => block.blockId === this.#shown?.blockId && block.taskId === currentTask.id,
-          ))
-      ) {
-        this.#shown = null;
-        this.#lastPushKey = '';
-        this.#deps.hideReminder();
-        this.#setBlockReminderShowing(false);
-      }
+    if (currentTask && this.#shown && this.#shown.blockId === currentTask.blockId) {
+      this.#shown = null;
+      this.#lastPushKey = '';
+      this.#deps.hideReminder();
+      this.#setBlockReminderShowing(false);
     }
     void this.evaluate();
   }
@@ -140,7 +129,11 @@ export class ReminderScheduler {
     if (!shown || shown.blockId !== command.blockId) return;
     await this.#dismiss(reminderDismissKey(shown.blockId, shown.startMs));
     if (command.type === 'start') {
-      await this.#deps.onCommand({ type: 'startBlock', blockId: shown.blockId as BlockId });
+      await this.#deps.onCommand({
+        type: 'startBlock',
+        blockId: shown.blockId as BlockId,
+        occurrenceDate: toDateKey(new Date(shown.startMs)),
+      });
     } else if (command.type === 'openSync') {
       this.#deps.onNavigate({
         route: `/?sync=${encodeURIComponent(shown.blockId)}`,
@@ -166,9 +159,7 @@ export class ReminderScheduler {
       const snapshot = this.#deps.getSnapshot();
       const currentTask = snapshot.currentTask;
       const eligibleBlocks = currentTask
-        ? snapshot.remainingBlocks.filter(
-            (block) => block.blockId !== currentTask.blockId && block.taskId !== currentTask.id,
-          )
+        ? snapshot.remainingBlocks.filter((block) => block.blockId !== currentTask.blockId)
         : snapshot.remainingBlocks;
       const candidate =
         settings && settings.enabled
@@ -224,6 +215,14 @@ export class ReminderScheduler {
     limitMinutes: number;
     usedMinutes: number;
   }): Promise<{ sent: boolean; message: string | null }> {
+    if (
+      typeof input?.title !== 'string' ||
+      input.title.trim().length === 0 ||
+      !Number.isFinite(input.limitMinutes) ||
+      !Number.isFinite(input.usedMinutes)
+    ) {
+      return { sent: false, message: null };
+    }
     const nowMs = this.#now();
     const today = toDateKey(new Date(nowMs));
     const desktopSettings = await getDesktopSettings(this.#deps.store);
@@ -306,6 +305,11 @@ export class ReminderScheduler {
   }
 
   async #dismiss(key: string): Promise<void> {
+    const today = toDateKey(new Date(this.#now()));
+    if (today !== this.#dismissedDay) {
+      this.#dismissedDay = today;
+      this.#dismissed = new Set();
+    }
     if (this.#dismissed.has(key)) return;
     this.#dismissed.add(key);
     await saveReminderSettings(this.#deps.store, {

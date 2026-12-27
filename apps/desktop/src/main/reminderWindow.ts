@@ -57,6 +57,13 @@ export class ReminderWindowController {
     if (window?.isVisible()) window.webContents.send(IPC.reminderData, data);
   }
 
+  resend(): void {
+    const window = this.getWindow();
+    if (!window || !this.#latestData) return;
+    if (!this.#pendingShow && !window.isVisible()) return;
+    window.webContents.send(IPC.reminderData, this.#latestData);
+  }
+
   resize(size: { width: number; height: number }): void {
     const window = this.getWindow();
     if (!window) return;

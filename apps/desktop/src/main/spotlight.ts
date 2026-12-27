@@ -22,6 +22,7 @@ export class SpotlightController {
   #pinned = false;
   #awaitingReveal = false;
   #revealTimeout: ReturnType<typeof setTimeout> | null = null;
+  #loadListener: (() => void) | null = null;
   #latestData: { goals: SpotlightGoalData[] } | null = null;
 
   ensure(): BrowserWindow {
@@ -65,7 +66,12 @@ export class SpotlightController {
     this.#openId += 1;
     this.#awaitingReveal = true;
     if (window.webContents.isLoading()) {
-      window.webContents.once('did-finish-load', () => this.#dispatchOpened());
+      if (this.#loadListener) window.webContents.removeListener('did-finish-load', this.#loadListener);
+      this.#loadListener = () => {
+        this.#loadListener = null;
+        this.#dispatchOpened();
+      };
+      window.webContents.once('did-finish-load', this.#loadListener);
     } else {
       this.#dispatchOpened();
     }
@@ -128,7 +134,10 @@ export class SpotlightController {
   destroy(): void {
     this.#awaitingReveal = false;
     this.#clearRevealTimeout();
-    this.getWindow()?.destroy();
+    const window = this.getWindow();
+    if (window && this.#loadListener) window.webContents.removeListener('did-finish-load', this.#loadListener);
+    this.#loadListener = null;
+    window?.destroy();
     this.#window = null;
   }
 

@@ -1,11 +1,14 @@
 import {
   breakChimeKey,
   buildDesktopSnapshot,
+  dismissSessionSummaryInStore,
   emptyDesktopSnapshot,
   executeFocusCommand,
+  getDesktopSettings,
   getFocusSettings,
   getLatestEndedSession,
   getOpenFocusSession,
+  saveDesktopSettings,
   tickFocusInStore,
   type ChimePhase,
   type ChimeStyle,
@@ -89,12 +92,34 @@ export class FocusEngine {
   }
 
   async start(): Promise<void> {
-    const latest = await getLatestEndedSession(this.#deps.store);
-    this.#summarySessionId = latest && latest.summaryDismissedAt === null ? latest.id : null;
+    await this.#migrateSummaries();
+    const [latest, open] = await Promise.all([
+      getLatestEndedSession(this.#deps.store),
+      getOpenFocusSession(this.#deps.store),
+    ]);
+    const settings = await getDesktopSettings(this.#deps.store);
+    this.#summarySessionId = !open && latest && latest.summaryDismissedAt === null ? latest.id : null;
+    this.#summaryOwner = this.#summarySessionId ? (settings.summaryOwner ?? 'main') : null;
+    this.#lastBreakChimeKey = breakChimeKey(open, (this.#deps.now?.() ?? new Date()).getTime());
     await this.refresh();
     if (!this.#timer) {
       this.#timer = setInterval(() => void this.tick(), 1000);
     }
+  }
+
+  async #migrateSummaries(): Promise<void> {
+    const settings = await getDesktopSettings(this.#deps.store);
+    if (settings.summaryMigrationDone) return;
+    const sessions = await this.#deps.store.focusSessions.list();
+    for (const session of sessions) {
+      if (session.status === 'ended' && session.summaryDismissedAt === null) {
+        await this.#deps.store.focusSessions.save({
+          ...session,
+          summaryDismissedAt: session.endedAt ?? new Date().toISOString(),
+        });
+      }
+    }
+    await saveDesktopSettings(this.#deps.store, { summaryMigrationDone: true });
   }
 
   stop(): void {
@@ -108,13 +133,13 @@ export class FocusEngine {
     try {
       const now = this.#deps.now?.() ?? new Date();
       const result = await tickFocusInStore(this.#deps.store, now);
+      const key = breakChimeKey(result.session, now.getTime());
       if (result.transition === 'break-started') {
         const settings = await getFocusSettings(this.#deps.store);
         this.#deps.onChime({ style: settings.chimeStyle, phase: 'focus-end' });
         this.#deps.onStoreChanged(['focusSessions']);
-      }
-      const key = breakChimeKey(result.session, now.getTime());
-      if (key && key !== this.#lastBreakChimeKey) {
+        if (key) this.#lastBreakChimeKey = key;
+      } else if (key && key !== this.#lastBreakChimeKey) {
         this.#lastBreakChimeKey = key;
         const settings = await getFocusSettings(this.#deps.store);
         this.#deps.onChime({ style: settings.chimeStyle, phase: 'break-end' });
@@ -186,22 +211,32 @@ export class FocusEngine {
         break;
     }
 
+    const now = this.#deps.now?.() ?? new Date();
+    const previousSummaryId = this.#summarySessionId;
     if (command.type === 'finish') {
       this.#summaryOwner = this.#deps.resolveSummaryOwner?.(command) ?? 'main';
     }
-    const result = await executeFocusCommand(this.#deps.store, command, { now: this.#deps.now?.() });
-    if (result.summarySessionId) this.#summarySessionId = result.summarySessionId;
-    if (result.events.some((event) => event.type === 'summary-dismissed')) {
+    const result = await executeFocusCommand(this.#deps.store, command, { now });
+    if (result.summarySessionId) {
+      this.#summarySessionId = result.summarySessionId;
+      await saveDesktopSettings(this.#deps.store, { summaryOwner: this.#summaryOwner });
+    }
+    const dismissed = result.events.find((event) => event.type === 'summary-dismissed');
+    if (dismissed && dismissed.type === 'summary-dismissed' && dismissed.sessionId === previousSummaryId) {
       this.#summarySessionId = null;
       this.#summaryOwner = null;
+      await saveDesktopSettings(this.#deps.store, { summaryOwner: null });
     }
     if (result.events.some((event) => event.type === 'session-started')) {
+      if (previousSummaryId) await dismissSessionSummaryInStore(this.#deps.store, previousSummaryId, now);
       this.#summarySessionId = null;
       this.#summaryOwner = null;
+      await saveDesktopSettings(this.#deps.store, { summaryOwner: null });
     }
-    if (command.type === 'dismissSummary') {
+    if (command.type === 'dismissSummary' && command.sessionId === previousSummaryId) {
       this.#summarySessionId = null;
       this.#summaryOwner = null;
+      await saveDesktopSettings(this.#deps.store, { summaryOwner: null });
     }
     const collections = COMMAND_COLLECTIONS[command.type];
     if (result.changed && collections) this.#deps.onStoreChanged(collections);

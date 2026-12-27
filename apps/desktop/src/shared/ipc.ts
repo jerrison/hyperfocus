@@ -12,6 +12,7 @@ export const IPC = {
   navigate: 'desktop:navigate',
   chime: 'desktop:chime',
   widgetMove: 'desktop:widget-move',
+  widgetGetBounds: 'desktop:widget-get-bounds',
   widgetSetWidth: 'desktop:widget-set-width',
   widgetResize: 'desktop:widget-resize',
   widgetSetMinWidth: 'desktop:widget-set-min-width',
@@ -35,6 +36,7 @@ export const IPC = {
   spotlightData: 'spotlight:data',
   spotlightDayBlocks: 'spotlight:day-blocks',
   reminderResize: 'reminder:resize',
+  reminderReady: 'reminder:ready',
   reminderCommand: 'reminder:command',
   reminderData: 'reminder:data',
 } as const;

@@ -58,7 +58,10 @@ interface Harness {
   setWidgetVisible: (visible: boolean) => void;
 }
 
-function createHarness(store = createLocalStore(new MemoryStorageAdapter())): Harness {
+function createHarness(
+  store = createLocalStore(new MemoryStorageAdapter()),
+  resolveSummaryOwner?: (command: DesktopCommand) => 'main' | 'widget',
+): Harness {
   let now = NOW;
   let widgetVisible = false;
   const harness: Harness = {
@@ -95,6 +98,7 @@ function createHarness(store = createLocalStore(new MemoryStorageAdapter())): Ha
     onQuit: () => {
       harness.quit += 1;
     },
+    resolveSummaryOwner,
     now: () => now,
   });
   return harness;
@@ -336,12 +340,146 @@ describe('FocusEngine', () => {
     expect(harness.engine.snapshot.plannedTasks).toEqual([]);
   });
 
-  it('ignores unknown task ids without crashing', async () => {
+  it('ignores unknown task ids without starting an orphan session', async () => {
     const harness = createHarness();
     engines.push(harness.engine);
     await harness.engine.start();
     await harness.engine.handleCommand({ type: 'startTask', taskId: newTaskId() });
-    expect(harness.engine.snapshot.status).toBe('active');
+    expect(harness.engine.snapshot.status).toBe('idle');
     expect(harness.engine.snapshot.currentTask).toBeNull();
+    expect(await harness.store.focusSessions.list()).toEqual([]);
+  });
+
+  it('anchors a delayed pomodoro tick to the end of the work stretch', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const block = makeBlock();
+    await store.blocks.save(block);
+    const harness = createHarness(store);
+    engines.push(harness.engine);
+    await harness.engine.start();
+    await harness.engine.handleCommand({
+      type: 'setPomodoro',
+      pref: { enabled: true, workMinutes: 25, breakMinutes: 5 },
+    });
+    await harness.engine.handleCommand({ type: 'startBlock', blockId: block.id });
+
+    harness.setNow(new Date(NOW.getTime() + 40 * 60_000));
+    await harness.engine.tick();
+    expect(harness.engine.snapshot.status).toBe('paused');
+    expect(harness.engine.snapshot.pomodoro?.phase).toBe('overtime');
+    expect(harness.engine.snapshot.pomodoro?.overtimeMs).toBe(10 * 60_000);
+    expect(harness.engine.snapshot.elapsedMs).toBe(25 * 60_000);
+    expect(harness.chimes).toEqual([{ style: 'chime', phase: 'focus-end' }]);
+  });
+
+  it('does not replay the break-end chime after a restart during overtime', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const block = makeBlock();
+    await store.blocks.save(block);
+    const first = createHarness(store);
+    engines.push(first.engine);
+    await first.engine.start();
+    await first.engine.handleCommand({
+      type: 'setPomodoro',
+      pref: { enabled: true, workMinutes: 25, breakMinutes: 5 },
+    });
+    await first.engine.handleCommand({ type: 'startBlock', blockId: block.id });
+    first.setNow(new Date(NOW.getTime() + 25 * 60_000));
+    await first.engine.tick();
+    first.setNow(new Date(NOW.getTime() + 30 * 60_000));
+    await first.engine.tick();
+    expect(first.chimes.map((chime) => chime.phase)).toEqual(['focus-end', 'break-end']);
+
+    const restarted = createHarness(store);
+    engines.push(restarted.engine);
+    restarted.setNow(new Date(NOW.getTime() + 35 * 60_000));
+    await restarted.engine.start();
+    await restarted.engine.tick();
+    expect(restarted.chimes).toEqual([]);
+  });
+
+  it('does not restore a summary over an active session', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const first = makeBlock({ title: 'First' });
+    const second = makeBlock({ title: 'Second' });
+    await store.blocks.save(first);
+    await store.blocks.save(second);
+    const harness = createHarness(store);
+    engines.push(harness.engine);
+    await harness.engine.start();
+    await harness.engine.handleCommand({ type: 'startBlock', blockId: first.id });
+    harness.setNow(new Date(NOW.getTime() + 5 * 60_000));
+    await harness.engine.handleCommand({ type: 'finish', origin: 'main' });
+    expect(harness.engine.snapshot.summary).toBeTruthy();
+    await harness.engine.handleCommand({ type: 'startBlock', blockId: second.id });
+
+    const restarted = createHarness(store);
+    engines.push(restarted.engine);
+    await restarted.engine.start();
+    expect(restarted.engine.snapshot.status).toBe('active');
+    expect(restarted.engine.snapshot.summary).toBeNull();
+  });
+
+  it('dismisses the previous summary when starting the next session', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const first = makeBlock({ title: 'First' });
+    const second = makeBlock({ title: 'Second' });
+    await store.blocks.save(first);
+    await store.blocks.save(second);
+    const harness = createHarness(store);
+    engines.push(harness.engine);
+    await harness.engine.start();
+    await harness.engine.handleCommand({ type: 'startBlock', blockId: first.id });
+    harness.setNow(new Date(NOW.getTime() + 5 * 60_000));
+    await harness.engine.handleCommand({ type: 'finish', origin: 'main' });
+    const summaryId = harness.engine.snapshot.summary?.sessionId as string;
+    await harness.engine.handleCommand({ type: 'startBlock', blockId: second.id });
+    expect((await store.focusSessions.get(summaryId as never))?.summaryDismissedAt).not.toBeNull();
+    expect(harness.engine.snapshot.summary).toBeNull();
+  });
+
+  it('persists the summary owner across a restart', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const block = makeBlock();
+    await store.blocks.save(block);
+    const harness = createHarness(store, () => 'widget');
+    engines.push(harness.engine);
+    await harness.engine.start();
+    await harness.engine.handleCommand({ type: 'startBlock', blockId: block.id });
+    harness.setNow(new Date(NOW.getTime() + 5 * 60_000));
+    await harness.engine.handleCommand({ type: 'finish', origin: 'widget' });
+    expect(harness.engine.snapshot.summaryOwner).toBe('widget');
+
+    const restarted = createHarness(store);
+    engines.push(restarted.engine);
+    await restarted.engine.start();
+    expect(restarted.engine.snapshot.summaryOwner).toBe('widget');
+  });
+
+  it('migrates old ended sessions so they do not open a summary on first launch', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const block = makeBlock();
+    await store.blocks.save(block);
+    const harness = createHarness(store);
+    engines.push(harness.engine);
+    await harness.engine.start();
+    await harness.engine.handleCommand({ type: 'startBlock', blockId: block.id });
+    harness.setNow(new Date(NOW.getTime() + 5 * 60_000));
+    await harness.engine.handleCommand({ type: 'finish', origin: 'main' });
+    const ended = await store.focusSessions.list();
+    await store.focusSessions.save({ ...ended[0]!, summaryDismissedAt: null });
+    await store.desktopSettings.save({
+      id: 'desktop',
+      notificationPermissionPrimed: true,
+      budgetHeadsUp: { day: '1970-01-01', keys: [] },
+      summaryOwner: null,
+      summaryMigrationDone: false,
+    });
+
+    const upgraded = createHarness(store);
+    engines.push(upgraded.engine);
+    await upgraded.engine.start();
+    expect(upgraded.engine.snapshot.summary).toBeNull();
+    expect((await store.focusSessions.get(ended[0]!.id))?.summaryDismissedAt).not.toBeNull();
   });
 });

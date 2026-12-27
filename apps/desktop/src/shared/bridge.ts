@@ -28,6 +28,7 @@ export type ReminderCommand =
 
 export interface WidgetBridge {
   move(x: number, y: number): Promise<void>;
+  getBounds(): Promise<{ x: number; y: number; width: number; height: number } | null>;
   setWidth(width: number): Promise<void>;
   resize(height: number, slack?: number): Promise<void>;
   setMinWidth(width: number): Promise<void>;
@@ -57,6 +58,7 @@ export interface SpotlightBridge {
 
 export interface ReminderBridge {
   resize(size: { width: number; height: number }): Promise<void>;
+  ready(): Promise<void>;
   sendCommand(command: ReminderCommand): Promise<void>;
   onData(callback: (data: ReminderWindowData) => void): () => void;
 }
