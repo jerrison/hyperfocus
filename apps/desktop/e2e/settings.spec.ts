@@ -428,4 +428,8 @@ test('starts fresh from settings and returns to onboarding', async () => {
     return Boolean(app?.onboarding?.completedAt) && app?.onboarding?.sampleDataChoice === 'sample';
   });
   await expect(page.getByRole('region', { name: 'Calendar', exact: true })).toBeVisible();
+  await waitForStore(session, (value) => {
+    const ids = Object.values(value.collections.coachSyncs ?? {}).map((sync) => sync.id);
+    return ids.includes('daily') && ids.includes('weekly');
+  });
 });

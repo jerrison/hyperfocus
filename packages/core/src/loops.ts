@@ -320,7 +320,9 @@ export async function runLoopInStore(
       threadId: thread.id,
     });
     await store.loopRuns.save(run);
-    const updatedLoop = await saveLoop(store, { ...loop, lastRunAt: now.toISOString() }, now);
+    const latest = await store.loops.get(loopId);
+    if (!latest) return { run, loop, thread, message };
+    const updatedLoop = await saveLoop(store, { ...latest, lastRunAt: now.toISOString() }, now);
     return { run, loop: updatedLoop, thread, message };
   } catch (error) {
     const failed = loopRunSchema.parse({
@@ -330,7 +332,9 @@ export async function runLoopInStore(
       summary: error instanceof Error ? error.message : 'Loop failed',
     });
     await store.loopRuns.save(failed);
-    const updatedLoop = await saveLoop(store, { ...loop, lastRunAt: now.toISOString() }, now);
+    const latest = await store.loops.get(loopId);
+    if (!latest) return { run: failed, loop, thread: null, message: null };
+    const updatedLoop = await saveLoop(store, { ...latest, lastRunAt: now.toISOString() }, now);
     return { run: failed, loop: updatedLoop, thread: null, message: null };
   }
 }

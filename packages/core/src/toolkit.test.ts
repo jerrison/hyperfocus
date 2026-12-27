@@ -180,4 +180,26 @@ describe('toolkit', () => {
     expect(blocks).toHaveLength(1);
     expect(blocks[0]?.title).toBe('Second copy moved');
   });
+
+  it('keeps event notes when a nested alarm has its own description', () => {
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:alarm@example.test',
+      'DTSTART:20261228T170000Z',
+      'DTEND:20261228T180000Z',
+      'SUMMARY:Team sync',
+      'DESCRIPTION:Event notes',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'TRIGGER:-PT10M',
+      'DESCRIPTION:Alarm reminder text',
+      'END:VALARM',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+    const events = parseIcs(ics);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.notes).toBe('Event notes');
+  });
 });

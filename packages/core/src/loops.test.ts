@@ -151,4 +151,31 @@ describe('loops', () => {
     expect(await store.coachThreads.list()).toEqual([]);
     expect(await store.coachMessages.list()).toEqual([]);
   });
+
+  it('does not resurrect a deleted loop or overwrite edits made during a run', async () => {
+    const store = await seeded();
+    const loop = createLoopFromTemplate('morning-brief', NOW);
+    await store.loops.save(loop);
+    const originalSave = store.coachThreads.save.bind(store.coachThreads);
+    const spy = vi.spyOn(store.coachThreads, 'save').mockImplementation(async (thread) => {
+      await store.loops.delete(loop.id);
+      await originalSave(thread);
+    });
+    const deleted = await runLoopInStore(store, loop.id, { now: NOW });
+    expect(deleted.run.status).toBe('ok');
+    expect(await store.loops.get(loop.id)).toBeNull();
+    spy.mockRestore();
+
+    const edited = createLoopFromTemplate('morning-brief', NOW);
+    await store.loops.save(edited);
+    const editSpy = vi.spyOn(store.coachThreads, 'save').mockImplementation(async (thread) => {
+      await store.loops.save({ ...edited, name: 'Renamed during run' });
+      await originalSave(thread);
+    });
+    const result = await runLoopInStore(store, edited.id, { now: NOW });
+    expect(result.loop.name).toBe('Renamed during run');
+    expect((await store.loops.get(edited.id))?.name).toBe('Renamed during run');
+    expect((await store.loops.get(edited.id))?.lastRunAt).toBe(NOW.toISOString());
+    editSpy.mockRestore();
+  });
 });

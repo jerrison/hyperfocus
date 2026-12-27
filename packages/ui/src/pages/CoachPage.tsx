@@ -14,6 +14,7 @@ import {
   coachUnderstanding,
   computeCoachRead,
   deleteCoachThread,
+  ensureCoachSyncs,
   startSync,
   toDateKey,
   type Block,
@@ -196,6 +197,17 @@ export function CoachPage() {
   );
   const read = useMemo(() => computeCoachRead(context), [context]);
   const understanding = useMemo(() => coachUnderstanding(memory), [memory]);
+
+  useEffect(() => {
+    if (syncs.length > 0) return;
+    let cancelled = false;
+    void ensureCoachSyncs(store).then(() => {
+      if (!cancelled) void queryClient.invalidateQueries({ queryKey: ['coachSyncs'] });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [syncs.length, store, queryClient]);
 
   useEffect(() => {
     if (coachHandoff) setInput(coachHandoff);

@@ -99,6 +99,10 @@ describe('Onboarding flow', () => {
     });
     expect(await storage.list('seasons')).toHaveLength(0);
     expect(await storage.list('tasks')).toHaveLength(0);
+    await waitFor(async () => {
+      const syncs = (await storage.list('coachSyncs')) as unknown as { id: string }[];
+      expect(syncs.map((sync) => sync.id).sort()).toEqual(['daily', 'weekly']);
+    });
   });
 
   it('can go back from the profile step and skip onboarding', async () => {

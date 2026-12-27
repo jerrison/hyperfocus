@@ -5,6 +5,7 @@ import { BookOpen, Calendar, Check, Compass, Sparkles, Wrench } from 'lucide-rea
 import {
   clearUserData,
   completeOnboarding,
+  ensureCoachSyncs,
   saveOnboardingState,
   saveProfileSettings,
   seedSampleData,
@@ -116,6 +117,7 @@ export function OnboardingFlow() {
     setBusy(true);
     try {
       await completeOnboarding(store, choice, new Date());
+      await ensureCoachSyncs(store);
       await refresh();
       if (options.planNow) {
         void navigate({ to: '/season' });
@@ -134,6 +136,7 @@ export function OnboardingFlow() {
       const existingChoice = current?.onboarding.sampleDataChoice;
       const finalChoice = existingChoice === 'fresh' ? 'fresh' : 'sample';
       await completeOnboarding(store, finalChoice, new Date());
+      await ensureCoachSyncs(store);
       await refresh();
     } finally {
       setBusy(false);

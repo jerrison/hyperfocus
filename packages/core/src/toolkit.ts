@@ -253,6 +253,7 @@ export function parseIcs(contents: string): ParsedIcsEvent[] {
   const lines = unfoldIcs(contents);
   const events: ParsedIcsEvent[] = [];
   let current: Record<string, { value: string; params: string }> | null = null;
+  let inAlarm = false;
   const flush = () => {
     if (!current) return;
     if (current.STATUS?.value.trim().toUpperCase() === 'CANCELLED') {
@@ -296,13 +297,23 @@ export function parseIcs(contents: string): ParsedIcsEvent[] {
     const trimmed = line.trim();
     if (trimmed === 'BEGIN:VEVENT') {
       current = {};
+      inAlarm = false;
       continue;
     }
     if (trimmed === 'END:VEVENT') {
       flush();
+      inAlarm = false;
       continue;
     }
-    if (!current) continue;
+    if (trimmed === 'BEGIN:VALARM') {
+      inAlarm = true;
+      continue;
+    }
+    if (trimmed === 'END:VALARM') {
+      inAlarm = false;
+      continue;
+    }
+    if (!current || inAlarm) continue;
     const colon = line.indexOf(':');
     if (colon < 0) continue;
     const keyPart = line.slice(0, colon);

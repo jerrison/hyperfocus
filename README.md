@@ -209,10 +209,10 @@ $ pnpm test
 ✓ |core| src/desktop.test.ts (25 tests)
 ✓ |core| src/settings.test.ts (13 tests)
 ✓ |core| src/spotlight.test.ts (25 tests)
-✓ |core| src/loops.test.ts (11 tests)
+✓ |core| src/loops.test.ts (12 tests)
 ✓ |core| src/tasks.test.ts (21 tests)
 ✓ |core| src/music.test.ts (6 tests)
-✓ |core| src/toolkit.test.ts (8 tests)
+✓ |core| src/toolkit.test.ts (9 tests)
 ✓ |core| src/adapters.test.ts (8 tests)
 ✓ |core| src/seasons.test.ts (14 tests)
 ✓ |core| src/focusStore.test.ts (29 tests)
@@ -239,7 +239,7 @@ $ pnpm test
 ✓ |ui| src/SettingsModal.test.tsx (17 tests)
 ✓ |ui| src/TasksPage.test.tsx (18 tests)
 Test Files  38 passed (38)
-Tests       507 passed (507)
+Tests       509 passed (509)
 
 $ pnpm test:e2e
 $ pnpm build && pnpm --filter @superfocus/desktop test:e2e
