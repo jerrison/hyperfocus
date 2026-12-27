@@ -129,9 +129,6 @@ test('matches the calendar, shell and focus geometry', async () => {
     [5, 7],
     [4, 6],
     [3, 5],
-    [2, 4],
-    [1, 3],
-    [0, 2],
   ];
   const [baseHour, protectedHour] =
     freePairs.find(([hour, protectedAt]) => Math.abs(hour - nowHour) > 2 && Math.abs(protectedAt - nowHour) > 2) ??
