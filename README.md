@@ -230,7 +230,7 @@ out/main/index.js
 out/preload/index.js
 out/renderer/index.html + mini/ + reminder/ + shield/ + spotlight/
 Running 70 tests using 1 worker
-  70 passed (3.9m)
+  70 passed (4.0m)
 ```
 
 What the E2E suite (`apps/desktop/e2e`, Playwright `_electron` against the built app, isolated `SUPERFOCUS_USER_DATA_DIR` per test) covers:
