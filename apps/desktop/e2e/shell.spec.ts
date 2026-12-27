@@ -283,15 +283,20 @@ test('toggles the theme from the user menu and shows toasts from shell controls'
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Chat with Coach /', exact: true }).click();
-  await expectToast(page, 'The coach lands in GTD-283.');
+  await expect(page.getByRole('region', { name: 'Coach', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Coach', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Talk to Coach', exact: true }).click();
-  await expectToast(page, 'Voice coach lands in GTD-283.');
+  await expectToast(page, "Voice input isn't available in the local-first clone yet.");
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expectToast(page, 'Settings lands in GTD-283.');
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await expect(settings).toBeVisible();
+  await expect(settings.getByRole('heading', { name: 'General settings' })).toBeVisible();
+  await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await expect(settings).toBeHidden();
 });
 
-test('navigates to Season, Tasks, and placeholder surfaces and back to the calendar', async () => {
+test('navigates to Season, Toolkit, Tasks and Journal and back to the calendar', async () => {
   session = await launchApp();
   const { page } = session;
 
