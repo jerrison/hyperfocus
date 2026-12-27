@@ -2,7 +2,7 @@
 
 A private, local-first clone of [Superfocus](https://www.superfocus.me/) for macOS, Windows, Android, and iOS. Every screen, flow, and mechanic is reproduced; all data stays on the device. There are no Superfocus servers and no login.
 
-This repository is the shared foundation (GTD-274) plus the first feature slice (GTD-284): the local store with sample data, the main app shell (top bar, resizable navigation rail, right panel, coach bar, toasts), and the Day / Week / Month calendar. Feature screens and platform builds land in GTD-275–279 and GTD-282–286.
+This repository is the shared foundation (GTD-274) plus the first two feature slices: the local store with sample data, the main app shell (top bar, resizable navigation rail, right panel, coach bar, toasts), and the Day / Week / Month calendar (GTD-284); and the Tasks page, goals/support areas/Inbox, milestones (including the calendar all-day row), and the Season lifecycle with planning, wrap, and restart (GTD-285). Feature screens and platform builds land in GTD-275–279 and GTD-282–286.
 
 ## Stack
 
@@ -22,9 +22,11 @@ This repository is the shared foundation (GTD-274) plus the first feature slice 
 │   ├── core/                   # domain model + local data layer
 │   │   └── src/
 │   │       ├── ids.ts          # branded UUID schemas + factories
-│   │       ├── domain.ts       # Season, Goal, Task, Subtask, Block, FocusSession, JournalEntry, CalendarSettings
+│   │       ├── domain.ts       # Season, Goal, Task, Subtask, Milestone, SeasonPlan, Block, FocusSession, JournalEntry, CalendarSettings
 │   │       ├── date.ts         # date keys, week/month math, minute helpers
-│   │       ├── recurrence.ts   # RRULE subset (daily/weekly/weekdays/weekends) + exceptions
+│   │       ├── recurrence.ts   # RRULE subset (daily/weekly/weekdays/weekends) + exceptions, counts, descriptions
+│   │       ├── tasks.ts        # task factories, ordering, goal progress, complete/reopen/move/delete, Stack helpers, goal duplicate/delete
+│   │       ├── seasons.ts      # season naming/day info, plan drafts, follow-ups, manifesto, apply plan/handoff, recap
 │   │       ├── focusScore.ts   # focus score formula from the original
 │   │       ├── seed.ts         # sample data (Winter 2026 season) + ensureSampleData
 │   │       ├── storage.ts      # StorageAdapter interface + MemoryStorageAdapter
@@ -39,11 +41,14 @@ This repository is the shared foundation (GTD-274) plus the first feature slice 
 │           ├── assets/fonts/   # fonts extracted from Superfocus 1.11.2
 │           ├── components/
 │           │   ├── shell/      # TopBar, NavRail, RightPanel, CoachBar, Toaster, popovers
-│           │   ├── calendar/   # CalendarPanel, TimeGrid, MonthGrid, BlockCard, BlockDetail, FocusScoreCard
-│           │   └── ui/         # IconButton, Popover, ProgressBar, ToggleRow
+│           │   ├── calendar/   # CalendarPanel, TimeGrid, MonthGrid, AllDayRow, BlockCard, BlockDetail, FocusScoreCard
+│           │   ├── goals/      # GoalDialog, Duplicate/Delete dialogs, GoalMenu, useGoalActions
+│           │   ├── tasks/      # TaskDetail, StackSection, MilestoneList
+│           │   ├── season/     # PlanSeasonFlow, SeasonWrapFlow, RestartSeasonDialog
+│           │   └── ui/         # IconButton, Popover, ProgressBar, ToggleRow, Modal
 │           ├── data/           # TanStack Query hooks over the local store
-│           ├── lib/            # calendar layout math, goal colors, icons, bridge storage, block actions
-│           ├── state/          # persisted UI store (view, date, rail, theme, filters)
+│           ├── lib/            # calendar layout math, goal colors, icons, bridge storage, block actions, formatting
+│           ├── state/          # persisted UI store (view, date, rail, theme, filters, task/season UI state)
 │           ├── pages/          # Calendar, Season, Tasks, Focus, Journal, Coach, Toolkit, Design
 │           ├── router.tsx      # TanStack Router route tree
 │           └── App.tsx         # QueryClient + LocalStore + sample-data bootstrap
@@ -51,7 +56,7 @@ This repository is the shared foundation (GTD-274) plus the first feature slice 
 │   ├── desktop/                # Electron shell (5 renderer windows)
 │   │   ├── electron.vite.config.ts
 │   │   ├── electron-builder.yml
-│   │   ├── e2e/                # Playwright _electron suite (shell, calendar, persistence)
+│   │   ├── e2e/                # Playwright _electron suite (shell, calendar, tasks, season, persistence)
 │   │   └── src/
 │   │       ├── main/           # app lifecycle, window specs, storage IPC, JSON store
 │   │       ├── preload/        # contextBridge: window.superfocus (incl. storage)
@@ -118,7 +123,7 @@ The mobile app is a companion to the desktop client, not the full client: Calend
 
 ## Local data layer
 
-`packages/core` defines the domain model with zod schemas and branded IDs: `Season`, `Goal` (season, support, inbox), `Task`, `Subtask`, `Block`, `FocusSession`, `JournalEntry`, and `CalendarSettings`. `StorageAdapter` is the persistence boundary (`get`, `put`, `delete`, `list`, `clear` over named collections: `seasons`, `goals`, `tasks`, `subtasks`, `blocks`, `focusSessions`, `journalEntries`, `settings`). `createLocalStore(adapter)` returns schema-validated collections.
+`packages/core` defines the domain model with zod schemas and branded IDs: `Season`, `Goal` (season, support, inbox), `Task`, `Subtask`, `Milestone`, `SeasonPlan`, `Block`, `FocusSession`, `JournalEntry`, and `CalendarSettings`. `StorageAdapter` is the persistence boundary (`get`, `put`, `delete`, `list`, `clear` over named collections: `seasons`, `goals`, `milestones`, `tasks`, `subtasks`, `seasonPlans`, `blocks`, `focusSessions`, `journalEntries`, `settings`). `createLocalStore(adapter)` returns schema-validated collections.
 
 Three adapters ship today:
 
@@ -126,9 +131,9 @@ Three adapters ship today:
 - `LocalStorageAdapter` (web/mobile): one JSON document under `superfocus-clone:store:v1`.
 - `MemoryStorageAdapter`: used by unit and component tests.
 
-On first launch `ensureSampleData(store, today)` seeds the Winter 2026 sample season (7 goals, 9 tasks, 4 subtasks, 11 blocks, 1 focus session, 1 journal entry) relative to today's week. It is idempotent: a store that already has a season is left alone, so restarts never duplicate data.
+On first launch `ensureSampleData(store, today)` seeds the Winter 2026 sample season (7 goals, 4 milestones, 9 tasks, 4 subtasks, 11 blocks, 1 focus session, 1 journal entry) relative to today's week. It is idempotent: a store that already has a season is left alone, so restarts never duplicate data.
 
-## What works today (GTD-284)
+## What works today (GTD-284 + GTD-285)
 
 - **Main shell**: 44 px top bar (collapse-rail button, Day/Week/Month switch, "Kick off your Season", Help, Download mobile app, Focus score popover), resizable and collapsible navigation rail (224 px default, 180–360 px drag, 56 px collapsed; season goals, support areas, inline add, goal filter, user menu with theme toggle, Help, Settings), right panel (focus score card + block detail in Day view), 38 px coach bar, sonner toasts.
 - **Calendar**: Day / Week / Month views matching the original's layout — 64 px time column, 72 px hour height, 24-hour grid, sleep shading, today tint, now line with time pill, all-day row (collapsible), reality lane in Day view (planned task chips above the now line, placeholder below), overlapping blocks in 25% lanes, protected time drawn full-width behind blocks with dashed border and hatching, month grid with block counts.
@@ -137,9 +142,13 @@ On first launch `ensureSampleData(store, today)` seeds the Winter 2026 sample se
 - **Focus score**: the original's formula (completed minutes ÷ planned minutes over counted blocks and planned tasks, excluding protected, all-day, and excluded blocks) shown in the right panel, the top-bar popover, and updated live as blocks and planned tasks are completed.
 - **Persistence**: blocks, tasks, goals, calendar settings, and the UI state (view, theme, rail width, right panel) survive a restart; sample data is not reseeded.
 - **Keyboard shortcuts**: `D` / `W` / `M` switch views, `T` jumps to today, `←` / `→` move by day/week/month, `Esc` clears the selection, `Cmd/Ctrl+B` toggles the right panel.
-- **Placeholders**: Season, Toolkit, Tasks, Journal routes render placeholder cards; the top-bar pills, coach bar, settings gear, and sync button show toasts for their follow-up tickets.
+- **Tasks page**: tasks grouped by season goal, support area, and Inbox with open-task counts and milestone progress; inline add task per group; task rows with complete/reopen, habit badge, recurrence badge, estimate, deadline, milestone, and subtask progress; Show completed filter; multi-select bulk actions (complete, reopen, add/remove Stack, move to goal, delete); today's Stack with reorder, complete, and remove; Task detail panel with title, complete/reopen, goal, milestone, estimate, deadline, recurrence presets and custom rule (interval, unit, weekdays, occurrences), habit toggle, Add/Remove Stack, notes, subtasks (add, rename, complete/reopen, reorder, delete), and delete task. Non-habit recurring tasks stay open ("Repeats — recurring tasks stay open"); habits stay visible when done today and are excluded from the focus score.
+- **Goals, support areas, and Inbox**: create, edit (name, kind, color, icon), duplicate (optionally with milestones and incomplete tasks/subtasks), reorder (Move up/down), archive, and delete goals from the Tasks and Season pages; deleting a goal moves its tasks to Inbox and deletes its milestones; archived goals can be restored or deleted from the Season page's "Show archived" section.
+- **Milestones**: per-goal milestone list with inline add, rename, due date, complete/reopen, reorder, and delete; open milestones appear in the calendar all-day row (Day view up to 4, Week view up to 2 plus "+N") and clicking one completes it.
+- **Season page**: active season header with name, date range, Day X of Y progress, manifesto (signed by/at), season goals and support areas with task/milestone progress and goal actions, archived goals, and past seasons. Wrap season walks through five recap cards (manifesto, time by goal, tasks/blocks/focus sessions closed, focus minutes/best day/time of day, goal recap) and marks the season completed with a wrapped date. Restart season lets you mark goals completed, keep/retarget/archive each goal, and choose whether the coach keeps what it knows, then continues into planning. Plan season is a seven-step flow (intro, duration 12/4/custom weeks, select existing goals and add new ones, ramble, follow-up questions, review/edit drafts and kinds, manifesto with signer name) that creates the active season and demotes unselected season goals to support areas. The top-bar "Kick off your Season" opens the Season page and starts planning when there is no active season. Planning uses deterministic local rules for follow-up questions, goal drafts, and the manifesto draft (no server LLM).
+- **Placeholders**: Toolkit and Journal routes render placeholder cards; the top-bar pills, coach bar, settings gear, and sync button show toasts for their follow-up tickets.
 
-Not in this slice: Tasks page, season planning, focus timer/floating timer/tray/spotlight, shield/blocking, journal, coach, toolkit, settings, onboarding, mobile screens, and packaging (GTD-275–279, GTD-282–286).
+Not in this slice: focus timer/floating timer/tray/spotlight, shield/blocking, journal, coach, toolkit, settings, onboarding, mobile screens, and packaging (GTD-275–279, GTD-282–286).
 
 ## Verification on this Mac (2026-12-26)
 
@@ -159,33 +168,41 @@ $ eslint .
 
 $ pnpm test
 ✓ |core| src/ids.test.ts (2 tests)
-✓ |core| src/store.test.ts (5 tests)
-✓ |core| src/adapters.test.ts (7 tests)
+✓ |core| src/store.test.ts (6 tests)
+✓ |core| src/recurrence.test.ts (3 tests)
+✓ |core| src/adapters.test.ts (8 tests)
+✓ |core| src/tasks.test.ts (18 tests)
+✓ |core| src/seasons.test.ts (14 tests)
 ✓ |core| src/calendar.test.ts (16 tests)
+✓ |ui| src/lib/format.test.ts (4 tests)
 ✓ |ui| src/lib/calendar.test.ts (10 tests)
-✓ |ui| src/App.test.tsx (10 tests)
-Test Files  6 passed (6)
-Tests       50 passed (50)
+✓ |ui| src/App.test.tsx (12 tests)
+✓ |ui| src/SeasonPage.test.tsx (7 tests)
+✓ |ui| src/TasksPage.test.tsx (13 tests)
+Test Files  12 passed (12)
+Tests       113 passed (113)
 
 $ pnpm test:e2e
 $ pnpm build && pnpm --filter @superfocus/desktop test:e2e
-dist/web/index.html + assets (705.87 kB JS, 44.58 kB CSS)
+dist/web/index.html + assets (813.34 kB JS, 40.01 kB CSS)
 out/main/index.js  182.72 kB
 out/preload/index.js 0.93 kB
 out/renderer/index.html + mini/ + reminder/ + shield/ + spotlight/
-Running 26 tests using 1 worker
-  26 passed (1.0m)
+Running 35 tests using 1 worker
+  35 passed (1.5m)
 ```
 
 What the E2E suite (`apps/desktop/e2e`, Playwright `_electron` against the built app, isolated `SUPERFOCUS_USER_DATA_DIR` per test) covers:
 
-- **Shell** (`shell.spec.ts`): launch + sample-data seed to disk, Day/Week/Month switch, prev/next + Today in all three views, keyboard shortcuts (`D`/`W`/`M`/`T`/arrows/`Esc`/`Cmd-Ctrl+B`), rail collapse/expand/resize/reset, goal filter, new season goal and support area, theme toggle, top-bar/coach/settings toasts and popovers, placeholder routes.
+- **Shell** (`shell.spec.ts`): launch + sample-data seed to disk, Day/Week/Month switch, prev/next + Today in all three views, keyboard shortcuts (`D`/`W`/`M`/`T`/arrows/`Esc`/`Cmd-Ctrl+B`), rail collapse/expand/resize/reset, goal filter, new season goal and support area, theme toggle, top-bar/coach/settings toasts and popovers, Season/Tasks routes and placeholder routes.
 - **Calendar** (`calendar.spec.ts`): create by double-click, Block detail edits (title, type, goal, start/end, notes, completed, all-day, delete), drag move with 0.25 h snapping and 5 px threshold, resize with 15-minute minimum (including resizing a 15-minute block back up), complete/reopen blocks and planned tasks with focus-score updates, completing a scheduled task block together with its task (and keeping scheduled tasks out of the reality lane), recurring occurrence complete/delete and series delete, cross-day drag in Week view, overlap lanes, protected-time drag moving contained blocks (and the setting off), protected-time and reality-lane toggles, display density and 12/24-hour clock, all-day row deadlines/blocks/collapse, Month cell → Day, goal filter.
+- **Tasks** (`tasks.spec.ts`): add a task inline, edit title/goal/milestone/estimate/deadline/recurrence (preset and custom rule)/habit/notes, add, complete, and reorder subtasks, add to Stack, and verify everything survives a restart; complete/reopen, Show completed, bulk complete/reopen/move/add to Stack, Stack reorder and remove, bulk delete with subtask cascade; create/edit/duplicate/archive/delete/reorder goals and add/rename/complete/reopen/reorder/delete milestones; complete and reopen milestones from the calendar all-day row.
+- **Season** (`season.spec.ts`): active season view and wrap flow through all five cards to the empty state; plan flow from the empty state (duration, goal selection and new goal, ramble, follow-ups, review edits, manifesto, sign, ready dialog) creating season 2 with the expected goals and no leftover plan; restart flow with completed/retargeted/archived goals and coach memory off; wrap → "Plan my next season" with current goals preselected; top-bar kickoff when there is no active season.
 - **Persistence** (`persistence.spec.ts`): block, goal, theme, density, clock, and view survive a restart with the same user data dir and the sample data is not reseeded; the store is written inside the configured user data directory.
 
-What is not covered by automated tests: real OS-level window tiling/positioning, the original app's live data (never touched), Windows/Android/iOS builds and runtime (CI builds them; only macOS runs the E2E suite), and the placeholder surfaces' future behavior.
+What is not covered by automated tests: real OS-level window tiling/positioning, the original app's live data (never touched), Windows/Android/iOS builds and runtime (CI builds them; only macOS runs the E2E suite), drag-and-drop reordering (goal, milestone, subtask, and Stack order use Move up/down controls instead), and the placeholder surfaces' future behavior.
 
-Screenshots of the running app (Day, Week, Month, dark Day, Day after restart) are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-284/`.
+Screenshots of the running app (Day, Week, Month, dark Day, Day after restart) are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-284/`; Tasks, Task detail, Season, wrap, and plan-flow screenshots are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-285/`.
 
 ## CI
 
@@ -195,7 +212,7 @@ Screenshots of the running app (Day, Week, Month, dark Day, Day after restart) a
 | --- | --- | --- | --- |
 | `quality` | ubuntu-latest | `pnpm install --frozen-lockfile`, typecheck, lint, test, web build. | — |
 | `desktop-macos` | macos-latest | Desktop build + unsigned `electron-builder --mac --dir`. | Apple Developer ID certificate + notarization secrets (GTD-275). |
-| `e2e` | macos-latest | `pnpm test:e2e`: build the desktop app and run the Playwright `_electron` suite (26 tests). | — |
+| `e2e` | macos-latest | `pnpm test:e2e`: build the desktop app and run the Playwright `_electron` suite (35 tests). | — |
 | `desktop-windows` | windows-latest | Desktop build + unsigned `electron-builder --win --dir`. | Windows code-signing certificate (GTD-277). |
 | `android` | ubuntu-latest | Web build, `cap add android`, `cap sync android`, `./gradlew assembleDebug`. | Android SDK + JDK 21 on the runner; upload keystore secrets for release (GTD-278). |
 | `ios` | macos-latest | Web build, `cap add ios`, `cap sync ios`, unsigned simulator `xcodebuild`. | Xcode on the runner; Apple team, certificates, provisioning profiles for device/TestFlight (GTD-276). |
@@ -215,7 +232,7 @@ Screenshots of the running app (Day, Week, Month, dark Day, Day after restart) a
 ## Follow-ups
 
 - GTD-275 macOS build, GTD-276 iOS build, GTD-277 Windows build, GTD-278 Android build, GTD-279 verification.
-- GTD-282–286: focus timer and desktop windows, coach, settings, tasks/season planning, and the remaining screens.
+- GTD-282–286: focus timer and desktop windows, coach, settings, and the remaining screens (Toolkit, Journal).
 - Install full Xcode and Android SDK/JDK on the build machine (not installed on Jerrison's Mac yet).
 - SQLite / IndexedDB adapters if the JSON file and localStorage adapters stop being enough.
 - Recurring-block edits currently change the whole series except complete/move/resize/delete-this-occurrence; a per-field scope prompt is follow-up work.

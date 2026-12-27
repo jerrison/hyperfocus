@@ -41,7 +41,8 @@ async function subtasksIn(storage: MemoryStorageAdapter): Promise<Subtask[]> {
 }
 
 async function openTask(title: string) {
-  fireEvent.click(await screen.findByRole('button', { name: title, exact: true }));
+  const buttons = await screen.findAllByRole('button', { name: title });
+  fireEvent.click(buttons[0] as HTMLElement);
   return await screen.findByRole('complementary', { name: 'Task detail' });
 }
 
@@ -119,7 +120,7 @@ describe('Tasks page', () => {
     expect(titleInput).toHaveValue('Backtest PMT strategy v3');
     fireEvent.change(titleInput, { target: { value: 'Backtest v3 final' } });
     fireEvent.blur(titleInput);
-    expect(await screen.findByRole('button', { name: 'Backtest v3 final' })).toBeInTheDocument();
+    expect((await screen.findAllByRole('button', { name: 'Backtest v3 final' })).length).toBeGreaterThan(0);
 
     const notes = within(detail).getByLabelText('Task notes');
     fireEvent.change(notes, { target: { value: 'Use the cleaned dataset.' } });
@@ -262,7 +263,7 @@ describe('Tasks page', () => {
     expect(screen.queryByRole('button', { name: 'Weekly review' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Show completed' }));
-    expect(await screen.findByRole('button', { name: 'Weekly review' })).toBeInTheDocument();
+    expect((await screen.findAllByRole('button', { name: 'Weekly review' })).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Draft the season plan' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reopen Weekly review' }));

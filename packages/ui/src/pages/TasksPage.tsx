@@ -367,13 +367,18 @@ function GoalGroup({
   );
 }
 
+const EMPTY_GOALS: Goal[] = [];
+const EMPTY_TASKS: Task[] = [];
+const EMPTY_MILESTONES: Milestone[] = [];
+const EMPTY_SUBTASKS: Subtask[] = [];
+
 export function TasksPage() {
   const store = useLocalStore();
   const queryClient = useQueryClient();
-  const goals = useGoals().data ?? [];
-  const tasks = useTasks().data ?? [];
-  const milestones = useMilestones().data ?? [];
-  const subtasks = useSubtasks().data ?? [];
+  const goals = useGoals().data ?? EMPTY_GOALS;
+  const tasks = useTasks().data ?? EMPTY_TASKS;
+  const milestones = useMilestones().data ?? EMPTY_MILESTONES;
+  const subtasks = useSubtasks().data ?? EMPTY_SUBTASKS;
   const saveTask = useSaveTask();
   const saveTasks = useSaveTasks();
   const {

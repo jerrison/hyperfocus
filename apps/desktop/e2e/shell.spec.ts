@@ -261,7 +261,10 @@ test('toggles the theme from the user menu and shows toasts from shell controls'
   await expect(page.locator('html')).not.toHaveClass(/dark/);
 
   await page.getByRole('button', { name: 'Kick off your Season', exact: true }).click();
-  await expectToast(page, 'Season planning lands in GTD-285.');
+  await expect(page.getByRole('region', { name: 'Season', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Season', level: 1 })).toBeVisible();
+  await setView(page, 'Day');
+  await expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible();
 
   await page.getByRole('banner').getByRole('button', { name: 'Help us improve', exact: true }).click();
   await page.getByRole('button', { name: 'Request a feature', exact: true }).click();
@@ -288,7 +291,7 @@ test('toggles the theme from the user menu and shows toasts from shell controls'
   await expectToast(page, 'Settings lands in GTD-283.');
 });
 
-test('navigates to placeholder surfaces and back to the calendar', async () => {
+test('navigates to Season, Tasks, and placeholder surfaces and back to the calendar', async () => {
   session = await launchApp();
   const { page } = session;
 
@@ -297,6 +300,13 @@ test('navigates to placeholder surfaces and back to the calendar', async () => {
     await expect(page.getByRole('heading', { name, level: 1 })).toHaveText(name);
     await expect(navRail(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'page');
   }
+
+  await navRail(page).getByRole('button', { name: 'Season', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Your manifesto, signed' })).toBeVisible();
+  await expect(page.getByText('Day ', { exact: false }).first()).toBeVisible();
+  await navRail(page).getByRole('button', { name: 'Tasks', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Season goals' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Support areas' })).toBeVisible();
 
   await navRail(page).getByRole('button', { name: 'Inbox', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible();
