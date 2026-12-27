@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MemoryStorageAdapter, computeFocusScore, createSampleData, toDateKey } from '@superfocus/core';
+import { MemoryStorageAdapter, addDays, computeFocusScore, createSampleData, startOfWeek, toDateKey } from '@superfocus/core';
 import { App } from './App';
 import { createAppRouter } from './router';
 import { useUiStore } from './state/uiStore';
@@ -34,6 +34,10 @@ beforeEach(() => {
     selectedOccurrenceDate: null,
     selectedGoalId: null,
     allDayCollapsed: false,
+    selectedTaskId: null,
+    tasksShowCompleted: false,
+    showArchivedGoals: false,
+    seasonFlow: null,
   });
   document.documentElement.classList.remove('dark');
   document.documentElement.removeAttribute('data-theme');
@@ -203,6 +207,35 @@ describe('App shell', () => {
       | { isCompleted: boolean }
       | undefined;
     expect(block?.isCompleted).toBe(true);
+  });
+
+  it('shows open milestones in the all-day row and completes them', async () => {
+    const storage = new MemoryStorageAdapter();
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const fridayKey = addDays(startOfWeek(todayKey()), 4);
+    act(() => useUiStore.setState({ currentDate: fridayKey }));
+
+    const row = await screen.findByTestId('all-day-row');
+    const milestoneButton = await within(row).findByRole('button', { name: /PMT trial approved/ });
+    expect(within(row).getByRole('button', { name: /Submit PMT trial paperwork/ })).toBeInTheDocument();
+    fireEvent.click(milestoneButton);
+
+    await waitFor(() =>
+      expect(within(row).queryByRole('button', { name: /PMT trial approved/ })).not.toBeInTheDocument(),
+    );
+    await waitFor(async () => {
+      const milestones = (await storage.list('milestones')) as unknown as { title: string; completedAt: string | null }[];
+      expect(milestones.find((milestone) => milestone.title === 'PMT trial approved')?.completedAt).not.toBeNull();
+    });
+  });
+
+  it('opens the Season page from the top bar', async () => {
+    renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Kick off your Season' }));
+    expect(await screen.findByRole('region', { name: 'Season' })).toBeInTheDocument();
+    expect(await screen.findByText('Your manifesto, signed')).toBeInTheDocument();
   });
 
   it('persists created blocks to the storage adapter', async () => {

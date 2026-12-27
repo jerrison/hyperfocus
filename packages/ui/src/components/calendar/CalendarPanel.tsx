@@ -13,14 +13,17 @@ import {
   type DateKey,
   type Goal,
   type GoalId,
+  type Milestone,
   type Task,
 } from '@superfocus/core';
 import {
   useBlocks,
   useCalendarSettings,
   useGoals,
+  useMilestones,
   useSaveBlock,
   useSaveCalendarSettings,
+  useSaveMilestone,
   useSaveTask,
   useTasks,
 } from '../../data/queries';
@@ -37,6 +40,7 @@ import type { AllDayItem, DayBlock } from './types';
 const EMPTY_BLOCKS: Block[] = [];
 const EMPTY_TASKS: Task[] = [];
 const EMPTY_GOALS: Goal[] = [];
+const EMPTY_MILESTONES: Milestone[] = [];
 
 function dayDelta(from: DateKey, to: DateKey): number {
   const a = fromDateKey(from);
@@ -65,15 +69,18 @@ export function CalendarPanel() {
   const blocksQuery = useBlocks();
   const tasksQuery = useTasks();
   const goalsQuery = useGoals();
+  const milestonesQuery = useMilestones();
   const settingsQuery = useCalendarSettings();
   const saveBlock = useSaveBlock();
   const saveTask = useSaveTask();
+  const saveMilestone = useSaveMilestone();
   const saveSettings = useSaveCalendarSettings();
 
   const settings = settingsQuery.data ?? defaultCalendarSettings;
   const blocks = blocksQuery.data ?? EMPTY_BLOCKS;
   const tasks = tasksQuery.data ?? EMPTY_TASKS;
   const goals = goalsQuery.data ?? EMPTY_GOALS;
+  const milestones = milestonesQuery.data ?? EMPTY_MILESTONES;
   const todayKey = toDateKey(new Date());
   const isDark = theme === 'dark';
 
@@ -159,10 +166,25 @@ export function CalendarPanel() {
           });
         }
       }
+      for (const milestone of milestones) {
+        if (
+          milestone.dueDate === dateKey &&
+          milestone.completedAt === null &&
+          (!selectedGoalId || milestone.goalId === selectedGoalId)
+        ) {
+          items.push({
+            id: `milestone:${milestone.id}`,
+            kind: 'milestone',
+            title: milestone.title,
+            goalId: milestone.goalId,
+            milestone,
+          });
+        }
+      }
       if (items.length > 0) map.set(dateKey, items);
     }
     return map;
-  }, [dates, filtered, tasks, selectedGoalId]);
+  }, [dates, filtered, tasks, milestones, selectedGoalId]);
 
   const stackByDate = useMemo(() => {
     const map = new Map<DateKey, Task[]>();
@@ -314,6 +336,13 @@ export function CalendarPanel() {
     }
   };
 
+  const toggleMilestoneComplete = (milestone: Milestone) => {
+    saveMilestone.mutate({
+      ...milestone,
+      completedAt: milestone.completedAt ? null : new Date().toISOString(),
+    });
+  };
+
   const toggleTaskComplete = (task: Task) => {
     const completed = task.completedAt === null;
     void setTaskCompleted(task, completed, saveTask);
@@ -448,6 +477,7 @@ export function CalendarPanel() {
             void toggleBlockComplete(block, occurrenceDate);
           }}
           onToggleTaskComplete={toggleTaskComplete}
+          onToggleMilestoneComplete={toggleMilestoneComplete}
         />
       )}
       <CoachBar />

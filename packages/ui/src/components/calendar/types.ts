@@ -1,4 +1,4 @@
-import type { Block, BlockOccurrence, DateKey, GoalId, Task } from '@superfocus/core';
+import type { Block, BlockOccurrence, DateKey, GoalId, Milestone, Task } from '@superfocus/core';
 import type { SlotLayout } from '../../lib/calendar';
 
 export interface DayBlock {
@@ -10,11 +10,12 @@ export interface DayBlock {
 
 export interface AllDayItem {
   id: string;
-  kind: 'block' | 'deadline';
+  kind: 'block' | 'deadline' | 'milestone';
   title: string;
   goalId: GoalId | null;
   block?: Block;
   task?: Task;
+  milestone?: Milestone;
   occurrenceDate?: DateKey;
 }
 
