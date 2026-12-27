@@ -395,9 +395,16 @@ test('moves contained blocks with protected time and respects the setting', asyn
   let store = await waitForStore(session, (value) => {
     const blocks = Object.values(value.collections.blocks ?? {});
     const contained = blocks.find((block) => block.title === 'New block');
-    if (!contained) return false;
+    const protectedSingle = blocks.find((block) => block.title === 'Deep work' && block.recurrence === null);
+    if (!contained || !protectedSingle) return false;
     const start = new Date(String(contained.startTime));
-    return start.getHours() === 10 && start.getMinutes() === 30;
+    const protectedStart = new Date(String(protectedSingle.startTime));
+    return (
+      start.getHours() === 10 &&
+      start.getMinutes() === 30 &&
+      protectedStart.getHours() === 10 &&
+      protectedStart.getMinutes() === 0
+    );
   });
   const protectedSingle = Object.values(store.collections.blocks ?? {}).find(
     (block) => block.title === 'Deep work' && block.recurrence === null,

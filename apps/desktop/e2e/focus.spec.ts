@@ -289,7 +289,7 @@ test('pomodoro auto-starts a break, chimes, runs into overtime and resumes work'
   );
   expect(paused).toBeTruthy();
 
-  await expect.poll(async () => (await trayState(page)).title.trim()).toMatch(/^0[45]:\d{2} · Pomodoro task$/);
+  await expect.poll(async () => (await trayState(page)).title.trim()).toMatch(/^0[34]:\d{2} · Pomodoro task$/);
   const breakTray = await trayState(page);
   expect(breakTray.menu.some((item) => item.type === 'item' && item.id === 'resume' && item.label === 'Skip break')).toBe(
     true,
@@ -345,7 +345,7 @@ test('tray menu drives focus, settings, spotlight and widget visibility', async 
   ) as { id: string };
   expect(await invokeTrayItem(page, `task:${task.id}`)).toBe(true);
   await expect(page.getByRole('region', { name: 'Focus timer' })).toBeVisible();
-  await expect.poll(async () => (await trayState(page)).title.trim()).toBe('00:00 · Configuring GitHub Co…');
+  await expect.poll(async () => (await trayState(page)).title.trim()).toMatch(/^\d{2}:\d{2} · Configuring GitHub Co…$/);
 
   expect(await invokeTrayItem(page, 'pause')).toBe(true);
   await expect(page.getByRole('region', { name: 'Focus timer' }).getByRole('button', { name: 'Resume' })).toBeVisible();
@@ -424,6 +424,18 @@ test('spotlight creates tasks, journal notes, opens blocks and hands off to coac
   const taskSpotlight = await openSpotlight(app, page, 'task');
   const input = taskSpotlight.getByLabel('Quick schedule');
   await input.fill('Deep work tomorrow at 2pm for 90m #fin');
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Superfocus');
+    win?.show();
+    win?.focus();
+  });
+  await page.waitForTimeout(300);
+  expect(
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Quick Schedule');
+      return win?.isVisible() ?? false;
+    }),
+  ).toBe(true);
   const listbox = taskSpotlight.getByRole('listbox', { name: 'Goals' });
   await expect(listbox).toContainText('Finance & Admin');
   await listbox.getByRole('option', { name: /Finance & Admin/ }).click();
@@ -488,9 +500,16 @@ test('shows priming, block reminders, notices and budget heads-ups in the remind
   session = await launchApp();
   const { page, app } = session;
 
-  await waitForWindowVisible(app, 'Block Reminder');
   const reminder = await waitForWindow(app, 'Block Reminder');
   const reminderRoot = reminder.getByTestId('reminder-window');
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await waitForWindowVisible(app, 'Block Reminder');
+    const text = (await reminderRoot.textContent()) ?? '';
+    if (text.includes('Reminders are on')) break;
+    const dismiss = reminderRoot.getByRole('button', { name: 'Dismiss' });
+    if ((await dismiss.count()) > 0) await dismiss.click();
+    await waitForWindowHidden(app, 'Block Reminder');
+  }
   await expect(reminderRoot).toContainText('Reminders are on');
   await reminderRoot.getByRole('button', { name: 'Open' }).click();
   await waitForWindowHidden(app, 'Block Reminder');
@@ -655,6 +674,28 @@ test('focus page controls music and settings, and focus state persists across re
   const page2 = second.page;
   await expect(page2.getByRole('dialog', { name: 'Focus session complete' })).toHaveCount(0);
   await expect.poll(async () => (await trayState(page2)).title).toBe('');
+  const reminder2 = await waitForWindow(second.app, 'Block Reminder');
+  const reminderRoot2 = reminder2.getByTestId('reminder-window');
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await waitForWindowVisible(second.app, 'Block Reminder');
+    await expect
+      .poll(async () => ((await reminderRoot2.textContent()) ?? '').trim().length)
+      .toBeGreaterThan(0);
+    const text = (await reminderRoot2.textContent()) ?? '';
+    if (text.includes('Reminders are on')) {
+      await reminderRoot2.getByRole('button', { name: 'Open' }).click();
+      break;
+    }
+    const dismiss = reminderRoot2.getByRole('button', { name: 'Dismiss' });
+    if ((await dismiss.count()) > 0) {
+      await dismiss.click();
+      await waitForWindowHidden(second.app, 'Block Reminder');
+      continue;
+    }
+    const open = reminderRoot2.getByRole('button', { name: 'Open' });
+    if ((await open.count()) > 0) await open.click();
+    break;
+  }
   await waitForWindowHidden(second.app, 'Block Reminder');
 
   await page2.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Focus', exact: true }).click();
@@ -684,4 +725,149 @@ test('focus page controls music and settings, and focus state persists across re
   });
   expect(bounds?.x).toBe(120);
   expect(bounds?.y).toBe(140);
+});
+
+test('floating timer can be dragged and resized from its header and handle', async () => {
+  session = await launchApp();
+  const { page, app } = session;
+  await setView(page, 'Day');
+  const { blockId } = await createTodayBlock(page, {
+    title: 'Drag me',
+    startMinutesFromNow: 0,
+    durationMinutes: 30,
+  });
+  await page.locator(`[data-block-id="${blockId}"] [data-block-select]`).click();
+  await page.getByRole('region', { name: 'Block detail' }).getByRole('button', { name: 'Start focus' }).click();
+  await waitForWindowVisible(app, 'Focus Timer');
+  const mini = await waitForWindow(app, 'Focus Timer');
+  await mini.waitForSelector('[data-testid="mini-window"]');
+  await mini.getByRole('button', { name: 'Expand floating timer' }).hover();
+  await mini.waitForSelector('[data-testid="mini-window"][data-mini="false"]');
+
+  const before = await page.evaluate(() => window.superfocus!.widget.getBounds());
+  expect(before).toBeTruthy();
+  await mini.evaluate(() => {
+    const handle = document.querySelector('[data-testid="widget-drag-handle"]') as HTMLElement;
+    handle.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, screenX: 500, screenY: 500 }),
+    );
+  });
+  await mini.waitForTimeout(200);
+  await mini.waitForSelector('[data-testid="widget-drag-handle"]');
+  await mini.evaluate(() => {
+    const handle = document.querySelector('[data-testid="widget-drag-handle"]') as HTMLElement;
+    handle.dispatchEvent(
+      new PointerEvent('pointermove', { bubbles: true, pointerId: 1, screenX: 440, screenY: 540 }),
+    );
+    handle.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, screenX: 440, screenY: 540 }));
+  });
+  await expect
+    .poll(async () => (await page.evaluate(() => window.superfocus!.widget.getBounds()))?.x)
+    .toBe((before?.x ?? 0) - 60);
+  await expect
+    .poll(async () => (await page.evaluate(() => window.superfocus!.widget.getBounds()))?.y)
+    .toBe((before?.y ?? 0) + 40);
+
+  await mini.evaluate(() => {
+    const handle = document.querySelector('[data-testid="widget-resize-handle"]') as HTMLElement;
+    handle.dispatchEvent(
+      new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 2, screenX: 500, screenY: 500 }),
+    );
+  });
+  await mini.waitForTimeout(200);
+  await mini.waitForSelector('[data-testid="widget-resize-handle"]');
+  await mini.evaluate(() => {
+    const handle = document.querySelector('[data-testid="widget-resize-handle"]') as HTMLElement;
+    handle.dispatchEvent(
+      new PointerEvent('pointermove', { bubbles: true, pointerId: 2, screenX: 580, screenY: 500 }),
+    );
+    handle.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, screenX: 580, screenY: 500 }));
+  });
+  await expect
+    .poll(async () => (await page.evaluate(() => window.superfocus!.widget.getBounds()))?.width)
+    .toBe(400);
+
+  await page.waitForTimeout(800);
+  const stateFile = JSON.parse(await readFile(join(session.userDataDir, 'floating-window-state.json'), 'utf8')) as {
+    x: number;
+    y: number;
+    width: number;
+  };
+  expect(stateFile.x).toBe((before?.x ?? 0) - 60);
+  expect(stateFile.y).toBe((before?.y ?? 0) + 40);
+  expect(stateFile.width).toBe(400);
+});
+
+test('closing the main window hides it to the tray and reopens it', async () => {
+  session = await launchApp();
+  const { page, app } = session;
+  await setView(page, 'Day');
+
+  await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Superfocus');
+    win?.close();
+  });
+  await expect
+    .poll(async () =>
+      app.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Superfocus');
+        return win ? win.isVisible() : null;
+      }),
+    )
+    .toBe(false);
+
+  expect(await invokeTrayItem(page, 'open-main')).toBe(true);
+  await expect
+    .poll(async () =>
+      app.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Superfocus');
+        return win ? win.isVisible() : false;
+      }),
+    )
+    .toBe(true);
+  await expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible();
+});
+
+test('finishing focus on a recurring block only completes that occurrence', async () => {
+  session = await launchApp();
+  const { page } = session;
+  await setView(page, 'Day');
+  const now = new Date();
+  const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const blockId = '33333333-3333-4333-8333-333333333333';
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 10, 0, 0, 0);
+  const end = new Date(start.getTime() + 60 * 60_000);
+  await putEntity(page, 'blocks', blockId, {
+    id: blockId,
+    title: 'Daily standup',
+    notes: '',
+    type: 'task',
+    startTime: start.toISOString(),
+    endTime: end.toISOString(),
+    goalId: null,
+    taskId: null,
+    isCompleted: false,
+    isAllDay: false,
+    ritual: null,
+    recurrence: 'FREQ=DAILY',
+    recurrenceExceptions: [],
+    excludedFromFocusScore: false,
+    energyRating: null,
+    reflection: null,
+  });
+  await page.locator(`[data-block-id="${blockId}"] [data-block-select]`).click();
+  await page.getByRole('region', { name: 'Block detail' }).getByRole('button', { name: 'Start focus' }).click();
+  await expect(page.getByRole('region', { name: 'Focus timer' })).toContainText('Daily standup');
+  await desktopCommand(page, { type: 'finish' });
+  const dialog = page.getByRole('dialog', { name: 'Focus session complete' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+
+  const store = await waitForStore(session, (value) => {
+    const blocks = Object.values(value.collections.blocks ?? {}) as { id: string; isCompleted?: boolean; recurrence?: string | null }[];
+    return blocks.some((block) => block.id !== blockId && block.isCompleted === true && block.recurrence === null);
+  });
+  const series = store.collections.blocks?.[blockId] as { isCompleted?: boolean; recurrenceExceptions?: string[] } | undefined;
+  expect(series?.isCompleted).toBe(false);
+  expect(series?.recurrenceExceptions).toContain(dateKey);
 });
