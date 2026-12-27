@@ -1,4 +1,4 @@
-import { expandBlocks, newBlockId, timestampFor, type Block, type DateKey, type Task } from '@superfocus/core';
+import { splitBlockOccurrence, type Block, type DateKey, type Task } from '@superfocus/core';
 
 export interface BlockSaver {
   mutateAsync: (block: Block) => Promise<unknown>;
@@ -25,22 +25,10 @@ export async function setBlockOccurrenceCompleted(
     await save.mutateAsync(updated);
     return updated;
   }
-  const occurrence = expandBlocks([block], occurrenceDate, occurrenceDate).find((item) => item.block.id === block.id);
-  if (!occurrence) return block;
-  const series: Block = {
-    ...block,
-    recurrenceExceptions: [...new Set([...block.recurrenceExceptions, occurrenceDate])],
-  };
-  const single: Block = {
-    ...block,
-    id: newBlockId(),
-    startTime: timestampFor(occurrenceDate, occurrence.startMinutes),
-    endTime: timestampFor(occurrenceDate, occurrence.endMinutes),
-    isCompleted: completed,
-    recurrence: null,
-    recurrenceExceptions: [],
-  };
-  await save.mutateAsync(series);
+  const split = splitBlockOccurrence(block, occurrenceDate);
+  if (!split) return block;
+  const single: Block = { ...split.single, isCompleted: completed };
+  await save.mutateAsync(split.series);
   await save.mutateAsync(single);
   return single;
 }

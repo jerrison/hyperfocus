@@ -5,6 +5,7 @@ import {
   goalIdSchema,
   journalEntryIdSchema,
   milestoneIdSchema,
+  noticeIdSchema,
   seasonIdSchema,
   seasonPlanIdSchema,
   subtaskIdSchema,
@@ -141,6 +142,9 @@ export type BlockType = z.infer<typeof blockTypeSchema>;
 export const ritualSchema = z.enum(['dailySync', 'weeklySync']);
 export type Ritual = z.infer<typeof ritualSchema>;
 
+export const energyRatingSchema = z.enum(['energizing', 'draining']);
+export type EnergyRating = z.infer<typeof energyRatingSchema>;
+
 export const blockSchema = z.object({
   id: blockIdSchema,
   title: z.string().min(1),
@@ -156,6 +160,8 @@ export const blockSchema = z.object({
   recurrence: z.string().nullable(),
   recurrenceExceptions: z.array(dateKeySchema).default([]),
   excludedFromFocusScore: z.boolean().default(false),
+  energyRating: energyRatingSchema.nullable().default(null),
+  reflection: z.string().nullable().default(null),
 });
 export type Block = z.infer<typeof blockSchema>;
 
@@ -177,6 +183,25 @@ export const defaultCalendarSettings: CalendarSettings = calendarSettingsSchema.
 export const focusSessionStatusSchema = z.enum(['active', 'paused', 'ended']);
 export type FocusSessionStatus = z.infer<typeof focusSessionStatusSchema>;
 
+export const pomodoroSchema = z.object({
+  workMinutes: z.number().int().min(1).max(240),
+  breakMinutes: z.number().int().min(1).max(120),
+});
+export type Pomodoro = z.infer<typeof pomodoroSchema>;
+
+export const pomodoroPreferenceSchema = pomodoroSchema.extend({
+  enabled: z.boolean(),
+});
+export type PomodoroPreference = z.infer<typeof pomodoroPreferenceSchema>;
+
+export const defaultPomodoroPreference: PomodoroPreference = { enabled: false, workMinutes: 25, breakMinutes: 5 };
+
+export const focusAssessmentSchema = z.object({
+  rating: z.enum(['up', 'down']),
+  feedback: z.string().nullable(),
+});
+export type FocusAssessment = z.infer<typeof focusAssessmentSchema>;
+
 export const focusPauseSchema = z.object({
   pausedAt: timestampSchema,
   resumedAt: timestampSchema.nullable(),
@@ -195,8 +220,97 @@ export const focusSessionSchema = z.object({
   pauses: z.array(focusPauseSchema),
   endedAt: timestampSchema.nullable(),
   actualFocusDurationMs: z.number().int().nonnegative().nullable(),
+  pomodoro: pomodoroSchema.nullable().default(null),
+  durationOffsetMs: z.number().int().default(0),
+  focusQuality: z.number().int().min(0).max(100).nullable().default(null),
+  label: z.string().nullable().default(null),
+  assessment: focusAssessmentSchema.nullable().default(null),
+  energyRating: energyRatingSchema.nullable().default(null),
+  reflection: z.string().nullable().default(null),
+  taskFinished: z.boolean().nullable().default(null),
+  summaryDismissedAt: timestampSchema.nullable().default(null),
+  blockEndDismissed: z.boolean().default(false),
+  occurrenceDate: dateKeySchema.nullable().default(null),
 });
 export type FocusSession = z.infer<typeof focusSessionSchema>;
+
+export const chimeStyleSchema = z.enum(['off', 'chime', 'bowl', 'wood', 'kalimba', 'glass', 'digital']);
+export type ChimeStyle = z.infer<typeof chimeStyleSchema>;
+
+export const focusSettingsSchema = z.object({
+  id: z.literal('focus'),
+  pomodoro: pomodoroPreferenceSchema.default(defaultPomodoroPreference),
+  updateBlockTimes: z.boolean().default(true),
+  autoShowWidget: z.boolean().default(true),
+  widgetMini: z.boolean().default(true),
+  chimeStyle: chimeStyleSchema.default('chime'),
+});
+export type FocusSettings = z.infer<typeof focusSettingsSchema>;
+
+export const defaultFocusSettings: FocusSettings = focusSettingsSchema.parse({ id: 'focus' });
+
+export const dismissedKeysSchema = z.object({
+  day: dateKeySchema,
+  keys: z.array(z.string()),
+});
+export type DismissedKeys = z.infer<typeof dismissedKeysSchema>;
+
+export const reminderSettingsSchema = z.object({
+  id: z.literal('reminders'),
+  enabled: z.boolean().default(true),
+  leadSeconds: z.number().int().min(0).max(3600).default(120),
+  dismissed: dismissedKeysSchema.default({ day: '1970-01-01', keys: [] }),
+});
+export type ReminderSettings = z.infer<typeof reminderSettingsSchema>;
+
+export const defaultReminderSettings: ReminderSettings = reminderSettingsSchema.parse({ id: 'reminders' });
+
+export const musicStationIdSchema = z.enum([
+  'lofi',
+  'electronic',
+  'synthwave',
+  'cinematic',
+  'ambient',
+  'office',
+  'deep-focus',
+]);
+export type MusicStationId = z.infer<typeof musicStationIdSchema>;
+
+export const musicSettingsSchema = z.object({
+  id: z.literal('music'),
+  volume: z.number().int().min(0).max(100).default(30),
+  station: musicStationIdSchema.nullable().default(null),
+  track: z.string().nullable().default(null),
+  playing: z.boolean().default(false),
+});
+export type MusicSettings = z.infer<typeof musicSettingsSchema>;
+
+export const defaultMusicSettings: MusicSettings = musicSettingsSchema.parse({ id: 'music' });
+
+export const desktopSettingsSchema = z.object({
+  id: z.literal('desktop'),
+  notificationPermissionPrimed: z.boolean().default(false),
+  budgetHeadsUp: dismissedKeysSchema.default({ day: '1970-01-01', keys: [] }),
+  summaryOwner: z.enum(['main', 'widget']).nullable().default(null),
+  summaryMigrationDone: z.boolean().default(false),
+});
+export type DesktopSettings = z.infer<typeof desktopSettingsSchema>;
+
+export const defaultDesktopSettings: DesktopSettings = desktopSettingsSchema.parse({ id: 'desktop' });
+
+export const noticeTypeSchema = z.enum(['meeting_report', 'writing_report', 'coach_reminder', 'budget', 'system']);
+export type NoticeType = z.infer<typeof noticeTypeSchema>;
+
+export const noticeSchema = z.object({
+  id: noticeIdSchema,
+  type: noticeTypeSchema,
+  title: z.string().min(1),
+  body: z.string(),
+  route: z.string().nullable().default(null),
+  createdAt: timestampSchema,
+  readAt: timestampSchema.nullable().default(null),
+});
+export type Notice = z.infer<typeof noticeSchema>;
 
 export const journalEntryKindSchema = z.enum(['note', 'reflection', 'unlockReason', 'imported']);
 export type JournalEntryKind = z.infer<typeof journalEntryKindSchema>;

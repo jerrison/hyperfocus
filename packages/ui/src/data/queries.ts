@@ -1,10 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   defaultCalendarSettings,
+  defaultDesktopSettings,
+  defaultFocusSettings,
+  defaultMusicSettings,
+  defaultReminderSettings,
   type Block,
   type CalendarSettings,
+  type DesktopSettings,
+  type FocusSettings,
   type Goal,
   type Milestone,
+  type MusicSettings,
+  type Notice,
+  type ReminderSettings,
   type Season,
   type SeasonPlan,
   type Subtask,
@@ -23,6 +32,11 @@ export const queryKeys = {
   focusSessions: ['focusSessions'] as const,
   journalEntries: ['journalEntries'] as const,
   settings: ['settings'] as const,
+  focusSettings: ['focusSettings'] as const,
+  reminderSettings: ['reminderSettings'] as const,
+  musicSettings: ['musicSettings'] as const,
+  desktopSettings: ['desktopSettings'] as const,
+  notices: ['notices'] as const,
 };
 
 export function useSeasons() {
@@ -71,6 +85,85 @@ export function useCalendarSettings() {
     queryKey: queryKeys.settings,
     queryFn: async () => (await store.settings.get('calendar')) ?? defaultCalendarSettings,
   });
+}
+
+export function useFocusSettings() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.focusSettings,
+    queryFn: async () => (await store.focusSettings.get('focus')) ?? defaultFocusSettings,
+  });
+}
+
+export function useReminderSettings() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.reminderSettings,
+    queryFn: async () => (await store.reminderSettings.get('reminders')) ?? defaultReminderSettings,
+  });
+}
+
+export function useMusicSettings() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.musicSettings,
+    queryFn: async () => (await store.musicSettings.get('music')) ?? defaultMusicSettings,
+  });
+}
+
+export function useDesktopSettings() {
+  const store = useLocalStore();
+  return useQuery({
+    queryKey: queryKeys.desktopSettings,
+    queryFn: async () => (await store.desktopSettings.get('desktop')) ?? defaultDesktopSettings,
+  });
+}
+
+export function useNotices() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.notices, queryFn: () => store.notices.list() });
+}
+
+function useSaveSingleton<T extends { id: string }>(queryKey: readonly unknown[], persist: (entity: T) => Promise<void>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: persist,
+    onMutate: (entity) => {
+      queryClient.setQueryData<T>(queryKey, entity);
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey });
+    },
+  });
+}
+
+export function useSaveFocusSettings() {
+  const store = useLocalStore();
+  return useSaveSingleton<FocusSettings>(queryKeys.focusSettings, (settings) => store.focusSettings.save(settings));
+}
+
+export function useSaveReminderSettings() {
+  const store = useLocalStore();
+  return useSaveSingleton<ReminderSettings>(queryKeys.reminderSettings, (settings) =>
+    store.reminderSettings.save(settings),
+  );
+}
+
+export function useSaveMusicSettings() {
+  const store = useLocalStore();
+  return useSaveSingleton<MusicSettings>(queryKeys.musicSettings, (settings) => store.musicSettings.save(settings));
+}
+
+export function useSaveDesktopSettings() {
+  const store = useLocalStore();
+  return useSaveSingleton<DesktopSettings>(queryKeys.desktopSettings, (settings) =>
+    store.desktopSettings.save(settings),
+  );
+}
+
+export function useSaveNotice() {
+  const store = useLocalStore();
+  return useSaveEntity<Notice>(queryKeys.notices, (notice) => store.notices.save(notice));
 }
 
 function upsertEntity<T extends { id: string }>(current: T[] | undefined, entity: T): T[] | undefined {

@@ -9,6 +9,7 @@ import {
   Settings01Icon,
   Sun,
   Task01Icon,
+  Timer01Icon,
   ToolboxIcon,
 } from '@hugeicons/core-free-icons';
 import { createGoal, nextOrder, sortGoals, type Goal, type GoalKind } from '@superfocus/core';
@@ -22,11 +23,12 @@ import { IconButton } from '../ui/IconButton';
 import { Popover, PopoverHeading, PopoverItem } from '../ui/Popover';
 import { HelpPopover } from './popovers';
 
-const NAV_ITEMS: readonly { to: '/season' | '/toolkit' | '/tasks' | '/journal'; label: string; icon: IconSvgElement }[] = [
+const NAV_ITEMS: readonly { to: '/season' | '/toolkit' | '/tasks' | '/journal' | '/focus'; label: string; icon: IconSvgElement }[] = [
   { to: '/season', label: 'Season', icon: Compass },
   { to: '/toolkit', label: 'Toolkit', icon: ToolboxIcon },
   { to: '/tasks', label: 'Tasks', icon: Task01Icon },
   { to: '/journal', label: 'Journal', icon: BookOpen },
+  { to: '/focus', label: 'Focus', icon: Timer01Icon },
 ];
 
 const NEW_GOAL_COLORS = ['blue', 'green', 'teal', 'purple', 'pink', 'orange', 'indigo', 'yellow', 'red'];

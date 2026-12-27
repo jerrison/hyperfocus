@@ -271,6 +271,8 @@ export function CalendarPanel() {
       recurrence: null,
       recurrenceExceptions: [],
       excludedFromFocusScore: false,
+      energyRating: null,
+      reflection: null,
     };
     saveBlock.mutate(block);
     selectBlock(block.id, dateKey);

@@ -3,6 +3,7 @@ import { useBlocks } from '../../data/queries';
 import { useUiStore } from '../../state/uiStore';
 import { BlockDetail } from '../calendar/BlockDetail';
 import { FocusScoreCard } from '../calendar/FocusScoreCard';
+import { FocusSessionCard } from '../focus/FocusSessionCard';
 
 export function RightPanel() {
   const currentDate = useUiStore((state) => state.currentDate);
@@ -20,6 +21,7 @@ export function RightPanel() {
 
   return (
     <aside aria-label="Right panel" className="flex w-[364px] shrink-0 flex-col gap-2 overflow-y-auto">
+      <FocusSessionCard />
       <FocusScoreCard dateKey={currentDate} />
       {selectedBlock && occurrence ? <BlockDetail block={selectedBlock} occurrence={occurrence} /> : null}
     </aside>

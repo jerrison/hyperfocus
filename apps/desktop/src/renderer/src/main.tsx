@@ -1,12 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App, createBridgeStorageAdapter, type DesktopBridge } from '@superfocus/ui';
+import { App, createBridgeStorageAdapter } from '@superfocus/ui';
 import '@superfocus/ui/styles.css';
+import { desktopBridgeFromPreload } from '../bridge';
 
 const preload = window.superfocus;
-const bridge: DesktopBridge | undefined = preload
-  ? { platform: preload.platform, openWindow: (kind) => preload.openWindow(kind) }
-  : undefined;
+const bridge = desktopBridgeFromPreload(preload);
 const storage = preload ? createBridgeStorageAdapter(preload.storage) : undefined;
 
 const container = document.getElementById('root');

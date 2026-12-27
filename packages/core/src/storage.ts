@@ -9,6 +9,11 @@ export const collectionNames = [
   'focusSessions',
   'journalEntries',
   'settings',
+  'focusSettings',
+  'reminderSettings',
+  'musicSettings',
+  'desktopSettings',
+  'notices',
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];

@@ -312,3 +312,148 @@ export function localTime(dateKey: string, hours: number, minutes = 0): Date {
 export function minutesOf(date: Date): number {
   return date.getHours() * 60 + date.getMinutes();
 }
+
+export async function waitForWindow(app: ElectronApplication, title: string, timeout = 10000): Promise<Page> {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    for (const page of app.windows()) {
+      try {
+        if ((await page.title()) === title) return page;
+      } catch {
+        // The window may still be loading or closing.
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`Window "${title}" not found within ${timeout}ms`);
+}
+
+export async function windowByTitle(app: ElectronApplication, title: string): Promise<Page | null> {
+  for (const page of app.windows()) {
+    try {
+      if ((await page.title()) === title) return page;
+    } catch {
+      // Ignore windows that are closing.
+    }
+  }
+  return null;
+}
+
+export async function waitForWindowVisible(app: ElectronApplication, title: string, timeout = 8000): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    const visible = await app.evaluate(({ BrowserWindow }, windowTitle) => {
+      const win = BrowserWindow.getAllWindows().find((item) => item.getTitle() === windowTitle);
+      return win ? win.isVisible() : false;
+    }, title);
+    if (visible) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`Window "${title}" did not become visible within ${timeout}ms`);
+}
+
+export async function waitForWindowHidden(app: ElectronApplication, title: string, timeout = 8000): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    const visible = await app.evaluate(({ BrowserWindow }, windowTitle) => {
+      const win = BrowserWindow.getAllWindows().find((item) => item.getTitle() === windowTitle);
+      return win ? win.isVisible() : false;
+    }, title);
+    if (!visible) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`Window "${title}" stayed visible after ${timeout}ms`);
+}
+
+export async function trayState(page: Page) {
+  return page.evaluate(() => window.superfocus!.getTrayState());
+}
+
+export async function invokeTrayItem(page: Page, id: string): Promise<boolean> {
+  return page.evaluate((itemId) => window.superfocus!.invokeTrayItem(itemId), id);
+}
+
+export async function desktopCommand(page: Page, command: Parameters<NonNullable<Window['superfocus']>['command']>[0]): Promise<void> {
+  await page.evaluate((cmd) => window.superfocus!.command(cmd), command);
+}
+
+export async function openSpotlight(app: ElectronApplication, page: Page, mode: 'task' | 'journal' | 'coach'): Promise<Page> {
+  await page.evaluate((nextMode) => window.superfocus!.openSpotlight(nextMode), mode);
+  const spotlight = await waitForWindow(app, 'Quick Schedule');
+  await spotlight.waitForSelector('[data-testid="spotlight-window"]');
+  return spotlight;
+}
+
+export interface TodayBlockOptions {
+  title: string;
+  startMinutesFromNow: number;
+  durationMinutes: number;
+  taskTitle?: string;
+  goalId?: string | null;
+}
+
+export async function createTodayBlock(
+  page: Page,
+  options: TodayBlockOptions,
+): Promise<{ blockId: string; taskId: string | null }> {
+  return page.evaluate(async (opts) => {
+    const now = new Date();
+    const start = new Date(now.getTime() + opts.startMinutesFromNow * 60_000);
+    start.setSeconds(0, 0);
+    const end = new Date(start.getTime() + opts.durationMinutes * 60_000);
+    const blockId = crypto.randomUUID();
+    let taskId: string | null = null;
+    if (opts.taskTitle) {
+      taskId = crypto.randomUUID();
+      await window.superfocus!.storage.put('tasks', taskId, {
+        id: taskId,
+        title: opts.taskTitle,
+        notes: '',
+        goalId: opts.goalId ?? null,
+        milestoneId: null,
+        estimatedMinutes: opts.durationMinutes,
+        deadline: null,
+        plannedFor: null,
+        plannedOrder: null,
+        isHabit: false,
+        recurrence: null,
+        completedAt: null,
+        order: 0,
+        createdAt: now.toISOString(),
+      });
+    }
+    await window.superfocus!.storage.put('blocks', blockId, {
+      id: blockId,
+      title: opts.title,
+      notes: '',
+      type: 'task',
+      startTime: start.toISOString(),
+      endTime: end.toISOString(),
+      goalId: opts.goalId ?? null,
+      taskId,
+      isCompleted: false,
+      isAllDay: false,
+      ritual: null,
+      recurrence: null,
+      recurrenceExceptions: [],
+      excludedFromFocusScore: false,
+      energyRating: null,
+      reflection: null,
+    });
+    return { blockId, taskId };
+  }, options);
+}
+
+export async function putEntity(page: Page, collection: string, id: string, value: unknown): Promise<void> {
+  await page.evaluate(
+    ({ collectionName, entityId, entityValue }) =>
+      window.superfocus!.storage.put(collectionName as never, entityId, entityValue),
+    { collectionName: collection, entityId: id, entityValue: value },
+  );
+}
+
+export async function patchSession(page: Page, sessionId: string, patch: Record<string, unknown>): Promise<void> {
+  const session = await page.evaluate((id) => window.superfocus!.storage.get('focusSessions', id), sessionId);
+  if (!session) throw new Error(`Session ${sessionId} not found`);
+  await putEntity(page, 'focusSessions', sessionId, { ...(session as Record<string, unknown>), ...patch });
+}

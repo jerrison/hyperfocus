@@ -4,7 +4,9 @@ import {
   Cancel01Icon,
   CheckIcon,
 } from '@hugeicons/core-free-icons';
+import { Play } from 'lucide-react';
 import { canCompleteTask, isTaskCompletedOn, stackTasks, type DateKey, type Goal, type Task } from '@superfocus/core';
+import { useFocus } from '../../focus/FocusContext';
 import { cn } from '../../lib/cn';
 import { formatEstimate, formatLongDate } from '../../lib/format';
 import { resolveGoalColors } from '../../lib/goalColors';
@@ -33,6 +35,7 @@ export function StackSection({
 }: StackSectionProps) {
   const theme = useUiStore((state) => state.theme);
   const isDark = theme === 'dark';
+  const { snapshot, command } = useFocus();
   const archivedGoalIds = new Set(goals.filter((goal) => goal.archived).map((goal) => goal.id));
   const items = stackTasks(tasks, todayKey).filter((task) => !task.goalId || !archivedGoalIds.has(task.goalId));
 
@@ -72,6 +75,14 @@ export function StackSection({
                   {task.title}
                 </button>
                 {estimate ? <span className="shrink-0 text-caption text-muted-foreground">{estimate}</span> : null}
+                <IconButton
+                  label={`Start focus on ${task.title}`}
+                  size="sm"
+                  disabled={snapshot.status !== 'idle'}
+                  onClick={() => void command({ type: 'startTask', taskId: task.id })}
+                >
+                  <Play className="size-3" aria-hidden="true" />
+                </IconButton>
                 {finishable ? (
                   <button
                     type="button"

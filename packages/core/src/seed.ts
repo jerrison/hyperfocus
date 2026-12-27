@@ -42,8 +42,8 @@ export interface SampleData {
   journalEntries: JournalEntry[];
 }
 
-type BlockInput = Omit<Block, 'recurrenceExceptions' | 'excludedFromFocusScore'> &
-  Partial<Pick<Block, 'recurrenceExceptions' | 'excludedFromFocusScore'>>;
+type BlockInput = Omit<Block, 'recurrenceExceptions' | 'excludedFromFocusScore' | 'energyRating' | 'reflection'> &
+  Partial<Pick<Block, 'recurrenceExceptions' | 'excludedFromFocusScore' | 'energyRating' | 'reflection'>>;
 
 function makeBlock(input: BlockInput): Block {
   return blockSchema.parse(input);
@@ -402,6 +402,9 @@ export function createSampleData(todayKey: DateKey, now: Date = new Date()): Sam
       pauses: [],
       endedAt: timestampFor(tuesday, 14 * 60 + 50),
       actualFocusDurationMs: 50 * 60_000,
+      focusQuality: 83,
+      label: 'Draft the season plan',
+      summaryDismissedAt: timestampFor(tuesday, 14 * 60 + 50),
     }),
   ];
 

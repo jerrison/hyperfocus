@@ -8,6 +8,7 @@ import {
   Plus,
 } from '@hugeicons/core-free-icons';
 import { useQueryClient } from '@tanstack/react-query';
+import { Play } from 'lucide-react';
 import {
   addTasksToStack,
   buildRecurrence,
@@ -45,6 +46,7 @@ import {
   useTasks,
 } from '../../data/queries';
 import { useLocalStore } from '../../data/LocalStoreContext';
+import { useFocus } from '../../focus/FocusContext';
 import { cn } from '../../lib/cn';
 import { formatEstimate, formatLongDate } from '../../lib/format';
 import { Icon } from '../../lib/icons';
@@ -167,6 +169,7 @@ function SubtaskRow({
 
 export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void }) {
   const store = useLocalStore();
+  const { snapshot, command } = useFocus();
   const queryClient = useQueryClient();
   const goals = useGoals().data ?? [];
   const milestones = useMilestones().data ?? [];
@@ -368,6 +371,19 @@ export function TaskDetail({ task, onClose }: { task: Task; onClose: () => void 
           Repeats — recurring tasks stay open.
         </p>
       )}
+
+      {!doneToday && task.completedAt === null ? (
+        <button
+          type="button"
+          aria-label={`Start focus on ${task.title}`}
+          disabled={snapshot.status !== 'idle'}
+          onClick={() => void command({ type: 'startTask', taskId: task.id })}
+          className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-border bg-card text-caption font-medium text-foreground transition-colors hover:bg-hover disabled:opacity-50"
+        >
+          <Play className="size-3.5" aria-hidden="true" />
+          {snapshot.status === 'idle' ? 'Start focus' : 'Focus in progress'}
+        </button>
+      ) : null}
 
       <label className="flex flex-col gap-1 text-caption text-muted-foreground">
         Goal

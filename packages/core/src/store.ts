@@ -2,10 +2,15 @@ import { createCollection } from './collection';
 import {
   blockSchema,
   calendarSettingsSchema,
+  desktopSettingsSchema,
   focusSessionSchema,
+  focusSettingsSchema,
   goalSchema,
   journalEntrySchema,
   milestoneSchema,
+  musicSettingsSchema,
+  noticeSchema,
+  reminderSettingsSchema,
   seasonPlanSchema,
   seasonSchema,
   subtaskSchema,
@@ -25,6 +30,11 @@ export function createLocalStore(adapter: StorageAdapter) {
     focusSessions: createCollection({ adapter, name: 'focusSessions', schema: focusSessionSchema }),
     journalEntries: createCollection({ adapter, name: 'journalEntries', schema: journalEntrySchema }),
     settings: createCollection({ adapter, name: 'settings', schema: calendarSettingsSchema }),
+    focusSettings: createCollection({ adapter, name: 'focusSettings', schema: focusSettingsSchema }),
+    reminderSettings: createCollection({ adapter, name: 'reminderSettings', schema: reminderSettingsSchema }),
+    musicSettings: createCollection({ adapter, name: 'musicSettings', schema: musicSettingsSchema }),
+    desktopSettings: createCollection({ adapter, name: 'desktopSettings', schema: desktopSettingsSchema }),
+    notices: createCollection({ adapter, name: 'notices', schema: noticeSchema }),
   };
 }
 
