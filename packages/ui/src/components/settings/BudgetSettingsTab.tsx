@@ -13,11 +13,14 @@ import {
   forceUnlockBudgetToday,
   formatBudgetMinutes,
   getAttentionBudgetDay,
+  getAttentionBudgetSettings,
   normalizeWebsite,
   saveAttentionBudgetDay,
+  toDateKey,
   updateBudgetLimit,
   type AttentionBudgetItem,
   type AttentionBudgetLimit,
+  type AttentionBudgetLimitId,
   type InstalledAppInfo,
 } from '@superfocus/core';
 import { useLocalStore } from '../../data/LocalStoreContext';
@@ -57,7 +60,7 @@ export function BudgetSettingsTab() {
   const snapshot = useBudgetSnapshot().data;
   const toolkit = useToolkitSettings().data;
   const saveToolkit = useSaveToolkitSettings();
-  const todayKey = snapshot?.dateKey ?? '';
+  const todayKey = snapshot?.dateKey ?? toDateKey(new Date());
   const day = useAttentionBudgetDay(todayKey).data ?? snapshot?.day ?? null;
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -114,9 +117,15 @@ export function BudgetSettingsTab() {
       await refresh();
     });
 
-  const patchLimit = (limit: AttentionBudgetLimit, patch: Partial<Omit<AttentionBudgetLimit, 'id' | 'createdAt'>>) =>
+  const patchLimit = (
+    limitId: AttentionBudgetLimitId,
+    update: (current: AttentionBudgetLimit) => Partial<Omit<AttentionBudgetLimit, 'id' | 'createdAt'>>,
+  ) =>
     enqueue(async () => {
-      await updateBudgetLimit(store, limit.id, patch, new Date());
+      const currentSettings = await getAttentionBudgetSettings(store);
+      const current = currentSettings.limits.find((limit) => limit.id === limitId);
+      if (!current) return;
+      await updateBudgetLimit(store, limitId, update(current), new Date());
       await refresh();
     });
 
@@ -129,10 +138,11 @@ export function BudgetSettingsTab() {
     });
 
   const toggleWeekday = async (limit: AttentionBudgetLimit, weekday: number) => {
-    const weekdays = limit.weekdays.includes(weekday)
-      ? limit.weekdays.filter((dayValue) => dayValue !== weekday)
-      : [...limit.weekdays, weekday].sort((a, b) => a - b);
-    await patchLimit(limit, { weekdays });
+    await patchLimit(limit.id, (current) => ({
+      weekdays: current.weekdays.includes(weekday)
+        ? current.weekdays.filter((dayValue) => dayValue !== weekday)
+        : [...current.weekdays, weekday].sort((a, b) => a - b),
+    }));
   };
 
   const addWebsite = async () => {
@@ -146,15 +156,19 @@ export function BudgetSettingsTab() {
       setWebsiteInput('');
       return;
     }
-    await patchLimit(selected, { items: [...selected.items, { kind: 'website', urlPattern: normalized }] });
+    await patchLimit(selected.id, (current) => ({
+      items: current.items.some((item) => item.kind === 'website' && item.urlPattern === normalized)
+        ? current.items
+        : [...current.items, { kind: 'website', urlPattern: normalized }],
+    }));
     setWebsiteInput('');
   };
 
   const removeWebsite = async (website: string) => {
     if (!selected) return;
-    await patchLimit(selected, {
-      items: selected.items.filter((item) => !(item.kind === 'website' && item.urlPattern === website)),
-    });
+    await patchLimit(selected.id, (current) => ({
+      items: current.items.filter((item) => !(item.kind === 'website' && item.urlPattern === website)),
+    }));
   };
 
   const addDesktopApp = async () => {
@@ -168,7 +182,14 @@ export function BudgetSettingsTab() {
     }
     if (budgetLimitApps(selected).some((app) => app.bundleId.toLowerCase() === bundleId.toLowerCase())) return;
     const item: AttentionBudgetItem = { kind: 'desktop_app', bundleId, name, icon: fromList?.icon ?? null };
-    await patchLimit(selected, { items: [...selected.items, item] });
+    await patchLimit(selected.id, (current) => ({
+      items: [
+        ...current.items.filter(
+          (existing) => !(existing.kind === 'desktop_app' && existing.bundleId.toLowerCase() === bundleId.toLowerCase()),
+        ),
+        item,
+      ],
+    }));
     setAppSelection('');
     setManualAppName('');
     setManualBundleId('');
@@ -176,18 +197,20 @@ export function BudgetSettingsTab() {
 
   const removeDesktopApp = async (bundleId: string) => {
     if (!selected) return;
-    await patchLimit(selected, {
-      items: selected.items.filter((item) => !(item.kind === 'desktop_app' && item.bundleId === bundleId)),
-    });
+    await patchLimit(selected.id, (current) => ({
+      items: current.items.filter((item) => !(item.kind === 'desktop_app' && item.bundleId === bundleId)),
+    }));
   };
 
-  const forceUnlock = async () => {
-    const currentDay = await getAttentionBudgetDay(store, snapshot.dateKey);
-    const next = forceUnlockBudgetToday(settings, currentDay, snapshot.dateKey, new Date());
-    await saveAttentionBudgetDay(store, next);
-    await refresh();
-    toast('Your closed apps and sites open again for the rest of today.');
-  };
+  const forceUnlock = () =>
+    enqueue(async () => {
+      const currentSettings = await getAttentionBudgetSettings(store);
+      const currentDay = await getAttentionBudgetDay(store, snapshot.dateKey);
+      const next = forceUnlockBudgetToday(currentSettings, currentDay, snapshot.dateKey, new Date());
+      await saveAttentionBudgetDay(store, next);
+      await refresh();
+      toast('Your closed apps and sites open again for the rest of today.');
+    });
 
   return (
     <div className="flex flex-col gap-5">
@@ -248,7 +271,7 @@ export function BudgetSettingsTab() {
                       <Switch
                         label={`Enable ${budgetLimitTitle(limit)}`}
                         checked={limit.enabled}
-                        onChange={(next) => void patchLimit(limit, { enabled: next })}
+                        onChange={(next) => void patchLimit(limit.id, () => ({ enabled: next }))}
                       />
                       <button
                         type="button"
@@ -274,11 +297,12 @@ export function BudgetSettingsTab() {
               Name
             </label>
             <input
+              key={selected.id}
               id="budget-limit-name"
               aria-label="Limit name"
-              value={selected.name}
+              defaultValue={selected.name}
               placeholder="e.g. Social"
-              onChange={(event) => void patchLimit(selected, { name: event.target.value })}
+              onChange={(event) => void patchLimit(selected.id, () => ({ name: event.target.value }))}
               className="h-8 rounded-lg border border-border bg-card px-2.5 text-body text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-focus"
             />
           </div>
@@ -288,15 +312,18 @@ export function BudgetSettingsTab() {
               Minutes per day
             </label>
             <input
+              key={selected.id}
               id="budget-limit-minutes"
               aria-label="Minutes per day"
               type="number"
               min={1}
               max={1440}
-              value={selected.limitMinutes}
+              defaultValue={selected.limitMinutes}
               onChange={(event) => {
                 const value = Number.parseInt(event.target.value, 10);
-                if (Number.isFinite(value)) void patchLimit(selected, { limitMinutes: Math.min(1440, Math.max(1, value)) });
+                if (Number.isFinite(value)) {
+                  void patchLimit(selected.id, () => ({ limitMinutes: Math.min(1440, Math.max(1, value)) }));
+                }
               }}
               className="h-8 w-24 rounded-lg border border-border bg-card px-2.5 text-right text-body tabular-nums text-foreground outline-none focus-visible:border-focus"
             />

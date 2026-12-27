@@ -135,7 +135,7 @@ export function TopThingSettingsTab() {
             </>
           ) : (
             <p className="text-caption text-muted-foreground">
-              No top thing yet. Right-click a block or task to set it as the top thing, or pick one on the Focus page.
+              No top thing yet. Pick one on the Focus page.
             </p>
           )}
         </div>

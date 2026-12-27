@@ -17,7 +17,9 @@ import {
   updateBlockingPreset,
   type BlockingLocksDuring,
   type BlockingPreset,
+  type BlockingPresetId,
   type BlockingPresetMode,
+  type BlockingStatusInfo,
   type HoldSeconds,
   type InstalledAppInfo,
   type WebsiteBlockerStatus,
@@ -44,7 +46,7 @@ const LOCK_DURING_OPTIONS: readonly { key: keyof BlockingLocksDuring; label: str
 export function BlockingSettingsTab() {
   const store = useLocalStore();
   const queryClient = useQueryClient();
-  const { bridge } = useAppEnvironment();
+  const { bridge, platform } = useAppEnvironment();
   const presets = useBlockingPresets().data ?? [];
   const settings = useBlockingSettings().data;
   const blockingState = useBlockingState().data;
@@ -58,6 +60,7 @@ export function BlockingSettingsTab() {
   const [manualAppName, setManualAppName] = useState('');
   const [manualBundleId, setManualBundleId] = useState('');
   const [websiteStatus, setWebsiteStatus] = useState<WebsiteBlockerStatus | null>(null);
+  const [blockingStatus, setBlockingStatus] = useState<BlockingStatusInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const queue = useRef<Promise<void>>(Promise.resolve());
 
@@ -88,6 +91,12 @@ export function BlockingSettingsTab() {
         if (!cancelled) setWebsiteStatus(status);
       })
       .catch(() => undefined);
+    void bridge.blocking
+      .getStatus()
+      .then((status) => {
+        if (!cancelled) setBlockingStatus(status);
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -96,7 +105,8 @@ export function BlockingSettingsTab() {
   if (!settings || !toolkit) return null;
 
   const enabled = toolkit.extensions.distractionBlocking;
-  const activeCount = blockingState?.activeWindows.length ?? 0;
+  const activeCount = blockingState?.activeWindows.filter((window) => window.kind !== 'focus').length ?? 0;
+  const hostsSupported = platform === 'darwin';
 
   const toggleExtension = async (next: boolean) => {
     const current = queryClient.getQueryData<typeof toolkit>(['toolkitSettings']) ?? toolkit;
@@ -116,9 +126,14 @@ export function BlockingSettingsTab() {
       await refresh();
     });
 
-  const patchPreset = (preset: BlockingPreset, patch: Partial<Omit<BlockingPreset, 'id' | 'createdAt'>>) =>
+  const patchPreset = (
+    presetId: BlockingPresetId,
+    update: (current: BlockingPreset) => Partial<Omit<BlockingPreset, 'id' | 'createdAt'>>,
+  ) =>
     enqueue(async () => {
-      await updateBlockingPreset(store, preset.id, patch, new Date());
+      const current = await store.blockingPresets.get(presetId);
+      if (!current) return;
+      await updateBlockingPreset(store, presetId, update(current), new Date());
       await refresh();
     });
 
@@ -149,13 +164,17 @@ export function BlockingSettingsTab() {
       setWebsiteInput('');
       return;
     }
-    await patchPreset(selected, { websites: [...selected.websites, normalized] });
+    await patchPreset(selected.id, (current) => ({
+      websites: current.websites.includes(normalized) ? current.websites : [...current.websites, normalized],
+    }));
     setWebsiteInput('');
   };
 
   const removeWebsite = async (website: string) => {
     if (!selected) return;
-    await patchPreset(selected, { websites: selected.websites.filter((item) => item !== website) });
+    await patchPreset(selected.id, (current) => ({
+      websites: current.websites.filter((item) => item !== website),
+    }));
   };
 
   const addDesktopApp = async () => {
@@ -168,9 +187,12 @@ export function BlockingSettingsTab() {
       return;
     }
     if (selected.desktopApps.some((app) => app.bundleId.toLowerCase() === bundleId.toLowerCase())) return;
-    await patchPreset(selected, {
-      desktopApps: [...selected.desktopApps, { bundleId, name, icon: fromList?.icon ?? null }],
-    });
+    await patchPreset(selected.id, (current) => ({
+      desktopApps: [
+        ...current.desktopApps.filter((app) => app.bundleId.toLowerCase() !== bundleId.toLowerCase()),
+        { bundleId, name, icon: fromList?.icon ?? null },
+      ],
+    }));
     setAppSelection('');
     setManualAppName('');
     setManualBundleId('');
@@ -178,19 +200,21 @@ export function BlockingSettingsTab() {
 
   const removeDesktopApp = async (bundleId: string) => {
     if (!selected) return;
-    await patchPreset(selected, {
-      desktopApps: selected.desktopApps.filter((app) => app.bundleId !== bundleId),
-    });
+    await patchPreset(selected.id, (current) => ({
+      desktopApps: current.desktopApps.filter((app) => app.bundleId !== bundleId),
+    }));
   };
 
   const toggleLockDuring = async (key: keyof BlockingLocksDuring, value: boolean) => {
     if (!selected) return;
-    await patchPreset(selected, { locksDuring: { ...selected.locksDuring, [key]: value } });
+    await patchPreset(selected.id, (current) => ({
+      locksDuring: { ...current.locksDuring, [key]: value },
+    }));
   };
 
   const setMode = async (mode: BlockingPresetMode) => {
     if (!selected) return;
-    await patchPreset(selected, { mode });
+    await patchPreset(selected.id, () => ({ mode }));
   };
 
   const applyHosts = async () => {
@@ -264,6 +288,13 @@ export function BlockingSettingsTab() {
         </div>
         <Switch label="Turn on Distraction Blocking" checked={enabled} onChange={(next) => void toggleExtension(next)} />
       </div>
+
+      {blockingStatus && !blockingStatus.helperAvailable ? (
+        <p className="rounded-xl border border-border bg-card px-4 py-3 text-caption text-muted-foreground">
+          App blocking needs the macOS helper, which is not available on this computer. Presets can still block
+          websites through the browser extension.
+        </p>
+      ) : null}
 
       <div className="flex flex-col gap-2">
         <h3 className="text-body font-semibold text-foreground">Hold for</h3>
@@ -367,10 +398,13 @@ export function BlockingSettingsTab() {
               Preset name
             </label>
             <input
+              key={selected.id}
               id="blocking-preset-name"
               aria-label="Preset name"
-              value={selected.name}
-              onChange={(event) => void patchPreset(selected, { name: event.target.value || 'Untitled preset' })}
+              defaultValue={selected.name}
+              onChange={(event) =>
+                void patchPreset(selected.id, () => ({ name: event.target.value || 'Untitled preset' }))
+              }
               className="h-8 rounded-lg border border-border bg-card px-2.5 text-body text-foreground outline-none focus-visible:border-focus"
             />
           </div>
@@ -545,6 +579,11 @@ export function BlockingSettingsTab() {
               ? `Websites are blocked in ${websiteStatus.hostsFilePath} until you remove them.`
               : "Websites aren't closed yet."}
           </p>
+          {!hostsSupported ? (
+            <p className="text-caption text-muted-foreground">
+              Hosts file blocking is available on macOS. On this computer, use the browser extension.
+            </p>
+          ) : null}
           <p className="text-caption text-muted-foreground">
             Apps running as administrator may stay open during a lock. Website blocking is best effort: the hosts file
             blocks listed sites until you remove it, and the browser extension follows your current locks and budget.
@@ -560,7 +599,7 @@ export function BlockingSettingsTab() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={!bridge?.blocking || busy}
+              disabled={!bridge?.blocking || busy || !hostsSupported}
               onClick={() => void applyHosts()}
               className="h-8 rounded-full bg-foreground px-3 text-caption font-medium text-background hover:opacity-90 disabled:opacity-40"
             >
@@ -568,7 +607,7 @@ export function BlockingSettingsTab() {
             </button>
             <button
               type="button"
-              disabled={!bridge?.blocking || busy || !websiteStatus?.hostsApplied}
+              disabled={!bridge?.blocking || busy || !hostsSupported || !websiteStatus?.hostsApplied}
               onClick={() => void removeHosts()}
               className="h-8 rounded-full border border-border bg-card px-3 text-caption font-medium text-foreground hover:bg-hover disabled:opacity-40"
             >
@@ -598,7 +637,8 @@ export function BlockingSettingsTab() {
               : 'Nothing is blocked right now.'}
           </p>
           <p className="text-caption text-muted-foreground">
-            This unblocks every app on this computer now and sets your next locked times up again.
+            This unblocks every app on this computer now and sets your next locked times up again. Focus sessions stay
+            locked; pause the session to unlock them.
           </p>
           <div>
             <button

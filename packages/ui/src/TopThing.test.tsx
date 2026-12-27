@@ -172,9 +172,7 @@ describe('Top Thing on the Focus page', () => {
 
     const card = await screen.findByRole('region', { name: 'Top Thing' });
     expect(within(card).getByText('No top thing yet')).toBeInTheDocument();
-    expect(
-      within(card).getByText('Right-click a block or task to set it as the top thing, or pick one here.'),
-    ).toBeInTheDocument();
+    expect(within(card).getByText('Pick one task to be your one thing for today.')).toBeInTheDocument();
 
     fireEvent.change(within(card).getByLabelText('Top Thing task'), { target: { value: item.id } });
     fireEvent.click(within(card).getByRole('button', { name: 'Set as top thing' }));

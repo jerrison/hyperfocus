@@ -589,6 +589,7 @@ export function useAttentionBudgetDay(dateKey: DateKey) {
   return useQuery({
     queryKey: [...queryKeys.attentionBudgetDays, dateKey],
     queryFn: () => getAttentionBudgetDay(store, dateKey),
+    enabled: dateKey.length > 0,
   });
 }
 

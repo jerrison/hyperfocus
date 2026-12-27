@@ -48,10 +48,12 @@ export function TopThingCard() {
   const setTop = async () => {
     if (!selectedTaskId) return;
     const now = new Date();
-    const day = await setTopThing(store, { date: todayKey, taskId: selectedTaskId as TaskId, now });
-    if (!lockUntilDone) {
-      await store.topThingDays.save({ ...day, lockOff: true, updatedAt: now.toISOString() });
-    }
+    await setTopThing(store, {
+      date: todayKey,
+      taskId: selectedTaskId as TaskId,
+      lockOff: !lockUntilDone,
+      now,
+    });
     setSelectedTaskId('');
     await refresh();
     toast('Top Thing set');
@@ -134,7 +136,7 @@ export function TopThingCard() {
           <div>
             <p className="text-body text-foreground">No top thing yet</p>
             <p className="text-caption text-muted-foreground">
-              Right-click a block or task to set it as the top thing, or pick one here.
+              Pick one task to be your one thing for today.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

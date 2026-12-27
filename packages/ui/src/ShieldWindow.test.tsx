@@ -203,6 +203,38 @@ describe('ShieldWindow', () => {
     expect(onCommand).toHaveBeenLastCalledWith({ type: 'dismiss' });
   });
 
+  it('caps the unlock reason at 500 characters', () => {
+    renderShield(LOCK, vi.fn());
+    fireEvent.pointerDown(screen.getByTestId('shield-hold-button'));
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(screen.getByLabelText('What came up?')).toHaveAttribute('maxlength', '500');
+  });
+
+  it('starts at hold to unlock again when the same window is shown fresh', () => {
+    const onCommand = vi.fn();
+    const { emit } = renderShield(LOCK, onCommand);
+    fireEvent.pointerDown(screen.getByTestId('shield-hold-button'));
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    fireEvent.change(screen.getByLabelText('What came up?'), { target: { value: 'Urgent' } });
+    expect(screen.getByLabelText('What came up?')).toBeInTheDocument();
+
+    act(() => emit({ ...LOCK, unlockState: 'idle' }));
+    expect(screen.queryByLabelText('What came up?')).not.toBeInTheDocument();
+    expect(screen.getByTestId('shield-hold-button')).toHaveAccessibleName('Hold to unlock');
+  });
+
+  it('clears the offline state when the window is shown fresh again', () => {
+    const { emit } = renderShield({ ...LOCK, unlockState: 'offline' }, vi.fn());
+    expect(screen.getByText('Could not unlock')).toBeInTheDocument();
+    act(() => emit({ ...LOCK, unlockState: 'idle' }));
+    expect(screen.queryByText('Could not unlock')).not.toBeInTheDocument();
+    expect(screen.getByTestId('shield-hold-button')).toBeInTheDocument();
+  });
+
   it('sends commands through the bridge when no handler is given and applies the theme', () => {
     const { shield } = renderShield({ ...LOCK, theme: 'dark' });
     expect(document.documentElement).toHaveClass('dark');

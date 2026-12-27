@@ -14,11 +14,11 @@ import { createAppRouter } from './router';
 import { useUiStore, type SettingsTab } from './state/uiStore';
 import { seedCompletedOnboarding } from './test/helpers';
 
-function renderSettings() {
+function renderSettings(platform = 'darwin') {
   const storage = new MemoryStorageAdapter();
   seedCompletedOnboarding(storage);
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: ['/'] }) });
-  render(<App router={router} storage={storage} environment={{ platform: 'darwin' }} />);
+  render(<App router={router} storage={storage} environment={{ platform }} />);
   return { storage };
 }
 
@@ -109,6 +109,19 @@ describe('Distraction Blocking settings', () => {
     expect(within(dialog).getByRole('button', { name: 'Unlock everything now' })).toBeDisabled();
     expect(within(dialog).getByText('Nothing is blocked right now.')).toBeInTheDocument();
     expect(within(dialog).getByText("Websites aren't closed yet.")).toBeInTheDocument();
+  });
+
+  it('points Windows users to the browser extension instead of the hosts file', async () => {
+    renderSettings('win32');
+    await screen.findByRole('region', { name: 'Calendar' });
+    const dialog = await openTab('blocking');
+    expect(
+      await within(dialog).findByText(
+        'Hosts file blocking is available on macOS. On this computer, use the browser extension.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Block websites in hosts file' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Remove from hosts file' })).toBeDisabled();
   });
 });
 

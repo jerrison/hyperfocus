@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Shield, Timer } from 'lucide-react';
 import {
+  REASON_MAX_LENGTH,
   SHIELD_COPY,
   formatUnlockUntil,
   shieldMinutesLeft,
@@ -19,11 +20,6 @@ export interface ShieldWindowProps {
 }
 
 type Stage = 'locked' | 'reason' | 'offline';
-
-function identityOf(data: ShieldWindowData | null): string | null {
-  if (!data) return null;
-  return data.kind === 'lock' ? `lock:${data.window.id}` : `budget:${data.budget.id}:${data.budget.localDate}`;
-}
 
 function lockTitle(data: ShieldLockData): string {
   if (data.window.kind === 'top-thing') return SHIELD_COPY.topThingTitle(data.window.title);
@@ -51,17 +47,33 @@ export function ShieldWindow({ bridge, data: initialData = null, onCommand }: Sh
   const holdTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const holdStartedAt = useRef<number | null>(null);
   const lastCommand = useRef<ShieldCommand | null>(null);
-  const identity = identityOf(data);
+
+  const resetFor = useCallback((next: ShieldWindowData | null) => {
+    if (holdTimer.current) clearInterval(holdTimer.current);
+    holdTimer.current = null;
+    holdStartedAt.current = null;
+    setData(next);
+    setReason('');
+    setHoldProgress(0);
+    setHoldRemaining(0);
+    setAnnouncement('');
+    if (next?.unlockState === 'offline' || next?.unlockState === 'failed') {
+      setStage('offline');
+    } else {
+      setStage('locked');
+      lastCommand.current = null;
+    }
+  }, []);
 
   useEffect(() => {
-    if (initialData !== undefined) setData(initialData);
-  }, [initialData]);
+    if (initialData !== undefined) resetFor(initialData);
+  }, [initialData, resetFor]);
 
   useEffect(() => {
-    const unsubscribe = bridge?.shield?.onData?.((next) => setData(next));
+    const unsubscribe = bridge?.shield?.onData?.((next) => resetFor(next));
     void bridge?.shield?.ready?.();
     return () => unsubscribe?.();
-  }, [bridge]);
+  }, [bridge, resetFor]);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 1000);
@@ -76,19 +88,6 @@ export function ShieldWindow({ bridge, data: initialData = null, onCommand }: Sh
       root.style.colorScheme = data.theme;
     }
   }, [data?.theme]);
-
-  useEffect(() => {
-    setStage('locked');
-    setReason('');
-    setHoldProgress(0);
-    setHoldRemaining(0);
-    setAnnouncement('');
-    lastCommand.current = null;
-  }, [identity]);
-
-  useEffect(() => {
-    if (data?.unlockState === 'offline' || data?.unlockState === 'failed') setStage('offline');
-  }, [data?.unlockState]);
 
   const stopHold = useCallback(() => {
     if (holdTimer.current) clearInterval(holdTimer.current);
@@ -263,6 +262,7 @@ export function ShieldWindow({ bridge, data: initialData = null, onCommand }: Sh
             onChange={(event) => setReason(event.target.value)}
             placeholder={kind === 'lock' ? SHIELD_COPY.reasonPlaceholder : SHIELD_COPY.budgetReasonPlaceholder}
             rows={3}
+            maxLength={REASON_MAX_LENGTH}
             className="w-full resize-none rounded-xl border border-border bg-card px-3 py-2 text-body text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-focus"
           />
         </label>
