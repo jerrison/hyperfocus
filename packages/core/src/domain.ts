@@ -230,6 +230,7 @@ export const focusSessionSchema = z.object({
   taskFinished: z.boolean().nullable().default(null),
   summaryDismissedAt: timestampSchema.nullable().default(null),
   blockEndDismissed: z.boolean().default(false),
+  occurrenceDate: dateKeySchema.nullable().default(null),
 });
 export type FocusSession = z.infer<typeof focusSessionSchema>;
 
@@ -290,6 +291,8 @@ export const desktopSettingsSchema = z.object({
   id: z.literal('desktop'),
   notificationPermissionPrimed: z.boolean().default(false),
   budgetHeadsUp: dismissedKeysSchema.default({ day: '1970-01-01', keys: [] }),
+  summaryOwner: z.enum(['main', 'widget']).nullable().default(null),
+  summaryMigrationDone: z.boolean().default(false),
 });
 export type DesktopSettings = z.infer<typeof desktopSettingsSchema>;
 

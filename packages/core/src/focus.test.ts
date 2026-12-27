@@ -5,6 +5,7 @@ import {
   computeFocusQuality,
   createFocusSession,
   desktopPomodoro,
+  distractionPausedMs,
   finishFocusSession,
   focusHistory,
   focusQualityBand,
@@ -307,6 +308,28 @@ describe('session lifecycle', () => {
     expect(phase.phaseRemainingMs).toBe(4 * 60_000);
   });
 
+  it('anchors a delayed auto-break to the end of the work stretch', () => {
+    const active = session({ pomodoro: { workMinutes: 25, breakMinutes: 5 } });
+    const { session: onBreak, transition } = applyAutoBreak(active, at(40));
+    expect(transition).toBe('break-started');
+    expect(onBreak.pauses[0]).toMatchObject({
+      pausedAt: at(25).toISOString(),
+      resumedAt: null,
+      reason: 'break',
+      breakEndsAt: at(30).toISOString(),
+    });
+    const phase = pomodoroPhase({
+      startTime: onBreak.startedAt,
+      pauses: onBreak.pauses,
+      pomodoro: { workMinutes: 25, breakMinutes: 5 },
+      status: onBreak.status,
+      now: at(40).getTime(),
+    });
+    expect(phase.phase).toBe('overtime');
+    expect(phase.overtimeMs).toBe(10 * 60_000);
+    expect(focusedMsFromSession(onBreak, at(40).getTime())).toBe(25 * 60_000);
+  });
+
   it('does not auto-break without a pomodoro or when already paused', () => {
     expect(applyAutoBreak(session(), at(60)).transition).toBeNull();
     const paused = session({ status: 'paused', pomodoro: { workMinutes: 25, breakMinutes: 5 } });
@@ -364,6 +387,28 @@ describe('focus quality', () => {
     expect(computeFocusQuality({ focusedMs: 30 * 60_000, plannedMs: 25 * 60_000, pausedMs: 0 })).toBe(100);
     expect(computeFocusQuality({ focusedMs: 20 * 60_000, plannedMs: null, pausedMs: 5 * 60_000 })).toBe(80);
     expect(computeFocusQuality({ focusedMs: 0, plannedMs: 60 * 60_000, pausedMs: 0 })).toBe(0);
+  });
+
+  it('excludes scheduled break pauses from focus quality and distraction time', () => {
+    const onBreak = session({
+      status: 'paused',
+      plannedDurationMs: 25 * 60_000,
+      pomodoro: { workMinutes: 25, breakMinutes: 5 },
+      pauses: [{ pausedAt: at(25).toISOString(), resumedAt: null, reason: 'break', breakEndsAt: at(30).toISOString() }],
+    });
+    expect(distractionPausedMs(onBreak, at(30).getTime())).toBe(0);
+    const { session: ended } = finishFocusSession(onBreak, { now: at(30) });
+    expect(ended.actualFocusDurationMs).toBe(25 * 60_000);
+    expect(ended.focusQuality).toBe(100);
+    expect(sessionFocusQuality(ended)).toBe(100);
+
+    const manual = session({
+      status: 'paused',
+      plannedDurationMs: 25 * 60_000,
+      pauses: [{ pausedAt: at(25).toISOString(), resumedAt: null, reason: 'manual', breakEndsAt: null }],
+    });
+    expect(distractionPausedMs(manual, at(30).getTime())).toBe(5 * 60_000);
+    expect(finishFocusSession(manual, { now: at(30) }).session.focusQuality).toBe(83);
   });
 
   it('falls back to computing quality for sessions without a stored score', () => {

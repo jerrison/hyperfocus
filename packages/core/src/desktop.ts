@@ -1,6 +1,7 @@
 import { toDateKey } from './date';
 import type {
   Block,
+  DateKey,
   EnergyRating,
   FocusAssessment,
   FocusSession,
@@ -14,6 +15,7 @@ import type {
 } from './domain';
 import {
   desktopPomodoro,
+  distractionPausedMs,
   focusQualityCopy,
   focusedMsFromSession,
   formatClock,
@@ -26,6 +28,7 @@ import {
   type DesktopPomodoroState,
 } from './focus';
 import { expandBlocks } from './recurrence';
+import { isTaskCompletedOn } from './tasks';
 import type { ReminderBlockKind } from './reminders';
 import type { SpotlightMode } from './spotlight';
 import type { BlockId, FocusSessionId, TaskId } from './ids';
@@ -84,6 +87,7 @@ export interface DesktopRemainingBlock {
   startMs: number;
   endMs: number;
   kind: DesktopBlockKind;
+  occurrenceDate: DateKey;
 }
 
 export interface DesktopPlannedTask {
@@ -121,6 +125,8 @@ export interface DesktopSnapshot {
   theme: DesktopTheme;
   elapsedMs: number;
   pausedMs: number;
+  distractionPausedMs: number;
+  sessionStartedAt: string | null;
   pomodoro: DesktopPomodoroState | null;
   plannedMs: number | null;
   scheduleStartMs: number | null;
@@ -163,11 +169,9 @@ function buildSummary(
 ): DesktopSummary | null {
   if (!summarySession || summarySession.status !== 'ended' || summarySession.summaryDismissedAt !== null) return null;
   const block = summarySession.blockId ? (blocks.find((item) => item.id === summarySession.blockId) ?? null) : null;
-  const task = summarySession.taskId
-    ? (tasks.find((item) => item.id === summarySession.taskId) ?? null)
-    : block?.taskId
-      ? (tasks.find((item) => item.id === block.taskId) ?? null)
-      : null;
+  let task: Task | null = null;
+  if (summarySession.taskId) task = tasks.find((item) => item.id === summarySession.taskId) ?? null;
+  if (!task && block?.taskId) task = tasks.find((item) => item.id === block.taskId) ?? null;
   const endedAtMs = summarySession.endedAt ? new Date(summarySession.endedAt).getTime() : Date.now();
   const quality = sessionFocusQuality(summarySession, endedAtMs);
   const finishable = task ? !task.recurrence && !task.isHabit && block?.type !== 'event' : false;
@@ -225,6 +229,7 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
       startMs: new Date(occurrence.startTime).getTime(),
       endMs: new Date(occurrence.endTime).getTime(),
       kind: blockKind(occurrence.block),
+      occurrenceDate: occurrence.dateKey,
     }));
 
   const activeBlock = session?.blockId ? (blocks.find((block) => block.id === session.blockId) ?? null) : null;
@@ -234,7 +239,7 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
   const plannedTasks: DesktopPlannedTask[] = tasks
     .filter(
       (task) =>
-        task.completedAt === null &&
+        (task.isHabit ? !isTaskCompletedOn(task, todayKey) : task.completedAt === null) &&
         task.plannedFor === todayKey &&
         task.id !== activeTaskId &&
         !remainingBlocks.some((block) => block.taskId === task.id),
@@ -253,7 +258,7 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     }));
 
   const status = toDesktopStatus(session?.status);
-  const summary = buildSummary(input.summarySession, blocks, tasks);
+  const summary = session ? null : buildSummary(input.summarySession, blocks, tasks);
   const summaryOwner = summary ? (input.summaryOwner ?? 'main') : null;
   const widgetVisible = input.widgetVisible ?? false;
 
@@ -263,6 +268,8 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
       theme,
       elapsedMs: 0,
       pausedMs: 0,
+      distractionPausedMs: 0,
+      sessionStartedAt: null,
       pomodoro: null,
       plannedMs: null,
       scheduleStartMs: null,
@@ -354,6 +361,8 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     theme,
     elapsedMs: focusedMsFromSession(session, nowMs),
     pausedMs: totalPausedMs(session, nowMs),
+    distractionPausedMs: distractionPausedMs(session, nowMs),
+    sessionStartedAt: session.startedAt,
     pomodoro,
     plannedMs,
     scheduleStartMs,
@@ -377,6 +386,8 @@ export function emptyDesktopSnapshot(theme: DesktopTheme = 'light'): DesktopSnap
     theme,
     elapsedMs: 0,
     pausedMs: 0,
+    distractionPausedMs: 0,
+    sessionStartedAt: null,
     pomodoro: null,
     plannedMs: null,
     scheduleStartMs: null,
@@ -422,7 +433,7 @@ export interface NoticeReminderData {
 export type ReminderWindowData = BlockReminderData | NoticeReminderData;
 
 export interface SpotlightGoalData {
-  id: string;
+  id: Goal['id'];
   name: string;
   color: string;
 }
@@ -568,7 +579,7 @@ export interface TrayMenuState {
 }
 
 export type DesktopCommand =
-  | { type: 'startBlock'; blockId: BlockId }
+  | { type: 'startBlock'; blockId: BlockId; occurrenceDate?: DateKey }
   | { type: 'startTask'; taskId: TaskId }
   | { type: 'pause' }
   | { type: 'resume' }
@@ -637,7 +648,7 @@ export function buildTrayMenuTemplate(snapshot: DesktopSnapshot, state: TrayMenu
           type: 'item',
           id: `block:${block.blockId}`,
           label: truncateTrayTitle(block.taskTitle),
-          command: { type: 'startBlock', blockId: block.blockId },
+          command: { type: 'startBlock', blockId: block.blockId, occurrenceDate: block.occurrenceDate },
         })),
         ...snapshot.plannedTasks.map<TrayMenuItem>((task) => ({
           type: 'item',
@@ -794,6 +805,8 @@ export function reminderWindowPosition(workArea: Rect, size: { width: number; he
   const candidate: Rect = { x, y, width: size.width, height: size.height };
   if (timerBounds && rectsIntersect(candidate, timerBounds)) {
     y = timerBounds.y + timerBounds.height + REMINDER_TIMER_GAP;
+    const maxY = workArea.y + workArea.height - size.height;
+    if (y > maxY) y = Math.max(workArea.y, maxY);
   }
   return { x: Math.round(x), y: Math.round(y) };
 }

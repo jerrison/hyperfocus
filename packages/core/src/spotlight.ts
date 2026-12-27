@@ -269,6 +269,13 @@ interface DateMatch {
   explicitTime?: { hours: number; minutes: number };
 }
 
+function makeValidDate(year: number, month: number, day: number): Date | null {
+  const date = new Date(year, month, day, 0, 0, 0, 0);
+  if (Number.isNaN(date.getTime())) return null;
+  if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day) return null;
+  return date;
+}
+
 function parseDate(input: string, now: Date): DateMatch | null {
   const today = startOfDay(now);
   const candidates: DateMatch[] = [];
@@ -277,11 +284,12 @@ function parseDate(input: string, now: Date): DateMatch | null {
   if (relative && relative.index !== undefined) {
     const word = (relative[1] ?? '').toLowerCase();
     if (word === 'tonight') {
+      const tonight = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 20, 0, 0, 0);
       candidates.push({
         index: relative.index,
         length: relative[0].length,
         text: relative[0],
-        date: today,
+        date: now.getTime() >= tonight.getTime() ? addDaysDate(today, 1) : today,
         explicitTime: { hours: 20, minutes: 0 },
       });
     } else {
@@ -324,8 +332,8 @@ function parseDate(input: string, now: Date): DateMatch | null {
     const year = Number.parseInt(iso[1] ?? '0', 10);
     const month = Number.parseInt(iso[2] ?? '1', 10) - 1;
     const day = Number.parseInt(iso[3] ?? '1', 10);
-    const date = new Date(year, month, day, 0, 0, 0, 0);
-    if (!Number.isNaN(date.getTime())) {
+    const date = makeValidDate(year, month, day);
+    if (date) {
       candidates.push({ index: iso.index, length: iso[0].length, text: iso[0], date });
     }
   }
@@ -335,9 +343,9 @@ function parseDate(input: string, now: Date): DateMatch | null {
     const month = MONTHS[(monthDay[1] ?? '').toLowerCase()];
     const day = Number.parseInt(monthDay[2] ?? '1', 10);
     if (month !== undefined && day >= 1 && day <= 31) {
-      let date = new Date(today.getFullYear(), month, day, 0, 0, 0, 0);
-      if (date.getTime() < today.getTime()) date = new Date(today.getFullYear() + 1, month, day, 0, 0, 0, 0);
-      candidates.push({ index: monthDay.index, length: monthDay[0].length, text: monthDay[0], date });
+      let date = makeValidDate(today.getFullYear(), month, day);
+      if (date && date.getTime() < today.getTime()) date = makeValidDate(today.getFullYear() + 1, month, day);
+      if (date) candidates.push({ index: monthDay.index, length: monthDay[0].length, text: monthDay[0], date });
     }
   }
 
@@ -346,9 +354,9 @@ function parseDate(input: string, now: Date): DateMatch | null {
     const day = Number.parseInt(dayMonth[1] ?? '1', 10);
     const month = MONTHS[(dayMonth[2] ?? '').toLowerCase()];
     if (month !== undefined && day >= 1 && day <= 31) {
-      let date = new Date(today.getFullYear(), month, day, 0, 0, 0, 0);
-      if (date.getTime() < today.getTime()) date = new Date(today.getFullYear() + 1, month, day, 0, 0, 0, 0);
-      candidates.push({ index: dayMonth.index, length: dayMonth[0].length, text: dayMonth[0], date });
+      let date = makeValidDate(today.getFullYear(), month, day);
+      if (date && date.getTime() < today.getTime()) date = makeValidDate(today.getFullYear() + 1, month, day);
+      if (date) candidates.push({ index: dayMonth.index, length: dayMonth[0].length, text: dayMonth[0], date });
     }
   }
 
@@ -359,9 +367,9 @@ function parseDate(input: string, now: Date): DateMatch | null {
     const yearRaw = slash[3] ? Number.parseInt(slash[3], 10) : today.getFullYear();
     const year = yearRaw < 100 ? 2000 + yearRaw : yearRaw;
     if (month >= 0 && month <= 11 && day >= 1 && day <= 31) {
-      let date = new Date(year, month, day, 0, 0, 0, 0);
-      if (!slash[3] && date.getTime() < today.getTime()) date = new Date(year + 1, month, day, 0, 0, 0, 0);
-      candidates.push({ index: slash.index, length: slash[0].length, text: slash[0], date });
+      let date = makeValidDate(year, month, day);
+      if (!slash[3] && date && date.getTime() < today.getTime()) date = makeValidDate(year + 1, month, day);
+      if (date) candidates.push({ index: slash.index, length: slash[0].length, text: slash[0], date });
     }
   }
 
@@ -411,8 +419,8 @@ function combineDateAndTime(input: string, dateMatch: DateMatch | null, timeMatc
     const timeStart = timeMatch.index;
     const timeEnd = timeMatch.index + timeMatch.length;
     const between = (from: number, to: number) => input.slice(from, to);
-    const adjacentAfter = timeStart >= dateEnd && /^[\s,]*(at\s+)?$/i.test(between(dateEnd, timeStart));
-    const adjacentBefore = dateStart >= timeEnd && /^[\s,]*(at\s+)?$/i.test(between(timeEnd, dateStart));
+    const adjacentAfter = timeStart >= dateEnd && /^[\s,]*((at|on|by)\s+)?$/i.test(between(dateEnd, timeStart));
+    const adjacentBefore = dateStart >= timeEnd && /^[\s,]*((at|on|by)\s+)?$/i.test(between(timeEnd, dateStart));
     if (adjacentAfter || adjacentBefore) {
       const start = Math.min(dateStart, timeStart);
       const end = Math.max(dateEnd, timeEnd);
@@ -500,7 +508,9 @@ export function parseQuickTask(input: string, options: ParseQuickTaskOptions = {
   }
 
   if (combined.date && combined.hasExplicitTime) {
-    const explicit = dateMatch?.explicitTime ?? (timeMatch ? { hours: timeMatch.hours, minutes: timeMatch.minutes } : null);
+    const explicit = timeMatch
+      ? { hours: timeMatch.hours, minutes: timeMatch.minutes }
+      : (dateMatch?.explicitTime ?? null);
     if (explicit) {
       startTime = atTime(combined.date, explicit.hours, explicit.minutes);
       const minutes = durationMinutes ?? defaultDuration;

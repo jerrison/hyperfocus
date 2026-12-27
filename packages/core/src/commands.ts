@@ -56,12 +56,24 @@ export async function executeFocusCommand(
   const now = options.now ?? new Date();
   switch (command.type) {
     case 'startBlock': {
-      const session = await startFocusInStore(store, { blockId: command.blockId, now });
-      return { changed: true, events: [{ type: 'session-started', sessionId: session.id }], session };
+      try {
+        const session = await startFocusInStore(store, {
+          blockId: command.blockId,
+          occurrenceDate: command.occurrenceDate ?? null,
+          now,
+        });
+        return { changed: true, events: [{ type: 'session-started', sessionId: session.id }], session };
+      } catch {
+        return { changed: false, events: [] };
+      }
     }
     case 'startTask': {
-      const session = await startFocusInStore(store, { taskId: command.taskId, now });
-      return { changed: true, events: [{ type: 'session-started', sessionId: session.id }], session };
+      try {
+        const session = await startFocusInStore(store, { taskId: command.taskId, now });
+        return { changed: true, events: [{ type: 'session-started', sessionId: session.id }], session };
+      } catch {
+        return { changed: false, events: [] };
+      }
     }
     case 'pause': {
       const session = await pauseFocusInStore(store, now);

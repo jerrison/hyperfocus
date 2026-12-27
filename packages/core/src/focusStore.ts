@@ -6,6 +6,7 @@ import {
   defaultReminderSettings,
   type Block,
   type ChimeStyle,
+  type DateKey,
   type DesktopSettings,
   type EnergyRating,
   type FocusAssessment,
@@ -28,6 +29,7 @@ import {
   sessionLabel,
 } from './focus';
 import { newNoticeId, newSubtaskId, type BlockId, type FocusSessionId, type NoticeId, type SubtaskId, type TaskId } from './ids';
+import { splitBlockOccurrence } from './recurrence';
 import type { LocalStore } from './store';
 import { canCompleteTask } from './tasks';
 import type { Notice, NoticeType } from './domain';
@@ -105,12 +107,27 @@ export async function getLatestEndedSession(store: LocalStore): Promise<FocusSes
 export interface StartFocusInput {
   blockId?: BlockId | null;
   taskId?: TaskId | null;
+  occurrenceDate?: DateKey | null;
   now?: Date;
   pomodoro?: Pomodoro | null;
 }
 
 export async function startFocusInStore(store: LocalStore, input: StartFocusInput = {}): Promise<FocusSession> {
   const now = input.now ?? new Date();
+  let block: Block | null = null;
+  let task: Task | null = null;
+  if (input.blockId) {
+    block = await store.blocks.get(input.blockId);
+    if (!block) throw new Error(`Unknown block: ${input.blockId}`);
+    if (block.isAllDay || block.type === 'protected') throw new Error('Block cannot be focused');
+    if (block.taskId) task = await store.tasks.get(block.taskId);
+  }
+  if (input.taskId) {
+    task = await store.tasks.get(input.taskId);
+    if (!task) throw new Error(`Unknown task: ${input.taskId}`);
+  }
+  if (!input.blockId && !input.taskId) throw new Error('A block or task is required to start focus');
+
   const existing = await getOpenFocusSession(store);
   if (existing) await finishFocusInStore(store, { now });
   const settings = await getFocusSettings(store);
@@ -121,19 +138,12 @@ export async function startFocusInStore(store: LocalStore, input: StartFocusInpu
         ? { workMinutes: settings.pomodoro.workMinutes, breakMinutes: settings.pomodoro.breakMinutes }
         : null;
 
-  let block: Block | null = null;
-  let task: Task | null = null;
-  if (input.blockId) {
-    block = await store.blocks.get(input.blockId);
-    if (block?.taskId) task = await store.tasks.get(block.taskId);
-  }
-  if (input.taskId) task = await store.tasks.get(input.taskId);
-
   let plannedDurationMs: number | null = null;
   if (block && !block.isAllDay) {
     const ms = new Date(block.endTime).getTime() - new Date(block.startTime).getTime();
     if (Number.isFinite(ms) && ms > 0) plannedDurationMs = ms;
-  } else if (task?.estimatedMinutes) {
+  }
+  if (plannedDurationMs === null && task?.estimatedMinutes) {
     plannedDurationMs = task.estimatedMinutes * 60_000;
   }
 
@@ -142,6 +152,7 @@ export async function startFocusInStore(store: LocalStore, input: StartFocusInpu
     taskId: input.taskId ?? block?.taskId ?? null,
     pomodoro,
     plannedDurationMs,
+    occurrenceDate: input.occurrenceDate ?? null,
     now,
   });
   await store.focusSessions.save(session);
@@ -189,12 +200,21 @@ export async function finishFocusInStore(
   const session = await getOpenFocusSession(store);
   if (!session) return null;
   const now = options.now ?? new Date();
-  const block = session.blockId ? await store.blocks.get(session.blockId) : null;
+  const storedBlock = session.blockId ? await store.blocks.get(session.blockId) : null;
   const task = session.taskId
     ? await store.tasks.get(session.taskId)
-    : block?.taskId
-      ? await store.tasks.get(block.taskId)
+    : storedBlock?.taskId
+      ? await store.tasks.get(storedBlock.taskId)
       : null;
+  let block = storedBlock;
+  let series: Block | null = null;
+  if (storedBlock?.recurrence && session.occurrenceDate) {
+    const split = splitBlockOccurrence(storedBlock, session.occurrenceDate);
+    if (split) {
+      series = split.series;
+      block = split.single;
+    }
+  }
   const settings = await getFocusSettings(store);
   const { session: ended, block: updatedBlock } = finishFocusSession(session, {
     now,
@@ -202,6 +222,7 @@ export async function finishFocusInStore(
     block,
     updateBlockTimes: settings.updateBlockTimes,
   });
+  if (series) await store.blocks.save(series);
   await store.focusSessions.save(ended);
   if (updatedBlock) await store.blocks.save(updatedBlock);
   return { session: ended, block: updatedBlock };
@@ -250,7 +271,7 @@ export async function setTaskFinishedInStore(
   const taskId = session.taskId ?? block?.taskId ?? null;
   if (taskId) {
     const task = await store.tasks.get(taskId);
-    if (task && canCompleteTask(task)) {
+    if (task && canCompleteTask(task) && !task.isHabit) {
       await store.tasks.save({ ...task, completedAt: finished ? now.toISOString() : null });
     }
   }

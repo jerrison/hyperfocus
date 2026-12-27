@@ -420,3 +420,83 @@ describe('executeFocusCommand', () => {
     expect(unknownGoal).toBeTruthy();
   });
 });
+
+describe('focus session edge cases', () => {
+  it('finishes only the focused occurrence of a recurring block', async () => {
+    const series = makeBlock({ title: 'Daily standup', recurrence: 'FREQ=DAILY' });
+    await store.blocks.save(series);
+    const started = await startFocusInStore(store, {
+      blockId: series.id,
+      occurrenceDate: '2026-12-26',
+      now: T0,
+    });
+    expect(started.occurrenceDate).toBe('2026-12-26');
+    const result = await finishFocusInStore(store, { now: at(30) });
+    expect(result?.block?.id).not.toBe(series.id);
+    expect(result?.block).toMatchObject({
+      isCompleted: true,
+      recurrence: null,
+      startTime: T0.toISOString(),
+      endTime: at(30).toISOString(),
+    });
+    const storedSeries = await store.blocks.get(series.id);
+    expect(storedSeries?.isCompleted).toBe(false);
+    expect(storedSeries?.recurrenceExceptions).toEqual(['2026-12-26']);
+    expect(storedSeries?.startTime).toBe(series.startTime);
+    const blocks = await store.blocks.list();
+    expect(blocks).toHaveLength(2);
+  });
+
+  it('keeps the series untouched when updateBlockTimes is off', async () => {
+    const series = makeBlock({ title: 'Daily standup', recurrence: 'FREQ=DAILY' });
+    await store.blocks.save(series);
+    await setUpdateBlockTimesInStore(store, false);
+    await startFocusInStore(store, { blockId: series.id, occurrenceDate: '2026-12-26', now: T0 });
+    const result = await finishFocusInStore(store, { now: at(30) });
+    expect(result?.block).toMatchObject({
+      isCompleted: true,
+      startTime: series.startTime,
+      endTime: series.endTime,
+    });
+    expect((await store.blocks.get(series.id))?.recurrenceExceptions).toEqual(['2026-12-26']);
+  });
+
+  it('rejects unknown, all-day and protected blocks without touching the open session', async () => {
+    const block = makeBlock();
+    await store.blocks.save(block);
+    const open = await startFocusInStore(store, { blockId: block.id, now: T0 });
+    await expect(startFocusInStore(store, { blockId: newBlockId(), now: at(5) })).rejects.toThrow('Unknown block');
+    await expect(startFocusInStore(store, { taskId: newTaskId(), now: at(5) })).rejects.toThrow('Unknown task');
+    const allDay = makeBlock({ isAllDay: true, startTime: '2026-12-26T00:00:00.000Z', endTime: '2026-12-27T00:00:00.000Z' });
+    const protectedBlock = makeBlock({ type: 'protected' });
+    await store.blocks.save(allDay);
+    await store.blocks.save(protectedBlock);
+    await expect(startFocusInStore(store, { blockId: allDay.id, now: at(5) })).rejects.toThrow('Block cannot be focused');
+    await expect(startFocusInStore(store, { blockId: protectedBlock.id, now: at(5) })).rejects.toThrow(
+      'Block cannot be focused',
+    );
+    expect((await getOpenFocusSession(store))?.id).toBe(open.id);
+    const command = await executeFocusCommand(store, { type: 'startBlock', blockId: newBlockId() }, { now: at(5) });
+    expect(command).toEqual({ changed: false, events: [] });
+    expect((await getOpenFocusSession(store))?.id).toBe(open.id);
+  });
+
+  it('falls back to the task estimate when a block has no positive duration', async () => {
+    const task = makeTask({ title: 'Write', estimatedMinutes: 45 });
+    const block = makeBlock({ taskId: task.id, startTime: '2026-12-26T10:00:00.000Z', endTime: '2026-12-26T10:00:00.000Z' });
+    await store.tasks.save(task);
+    await store.blocks.save(block);
+    const session = await startFocusInStore(store, { blockId: block.id, now: T0 });
+    expect(session.plannedDurationMs).toBe(45 * 60_000);
+  });
+
+  it('does not complete a habit through the focus summary command', async () => {
+    const task = makeTask({ title: 'Meditate', isHabit: true, recurrence: 'FREQ=DAILY' });
+    await store.tasks.save(task);
+    const started = await startFocusInStore(store, { taskId: task.id, now: T0 });
+    await finishFocusInStore(store, { now: at(10) });
+    await setTaskFinishedInStore(store, started.id, true, at(11));
+    expect((await store.tasks.get(task.id))?.completedAt).toBeNull();
+    expect((await store.focusSessions.get(started.id))?.taskFinished).toBe(true);
+  });
+});

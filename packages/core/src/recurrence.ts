@@ -1,5 +1,6 @@
 import { addDays, fromDateKey, minutesBetween, minutesOfDay, startOfWeek, timestampFor, toDateKey } from './date';
 import type { Block, DateKey } from './domain';
+import { newBlockId } from './ids';
 
 export interface BlockOccurrence {
   block: Block;
@@ -129,6 +130,31 @@ export function expandBlocks(blocks: Block[], rangeStart: DateKey, rangeEnd: Dat
   return blocks
     .flatMap((block) => expandBlock(block, rangeStart, rangeEnd))
     .sort((a, b) => a.startTime.localeCompare(b.startTime) || a.block.id.localeCompare(b.block.id));
+}
+
+export interface SplitBlockOccurrenceResult {
+  series: Block;
+  single: Block;
+}
+
+export function splitBlockOccurrence(block: Block, occurrenceDate: DateKey): SplitBlockOccurrenceResult | null {
+  if (!block.recurrence) return null;
+  const occurrence = expandBlock(block, occurrenceDate, occurrenceDate).find((item) => item.block.id === block.id);
+  if (!occurrence) return null;
+  const series: Block = {
+    ...block,
+    recurrenceExceptions: [...new Set([...block.recurrenceExceptions, occurrenceDate])],
+  };
+  const single: Block = {
+    ...block,
+    id: newBlockId(),
+    startTime: timestampFor(occurrenceDate, occurrence.startMinutes),
+    endTime: timestampFor(occurrenceDate, occurrence.endMinutes),
+    isCompleted: false,
+    recurrence: null,
+    recurrenceExceptions: [],
+  };
+  return { series, single };
 }
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

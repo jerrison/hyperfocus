@@ -165,6 +165,103 @@ describe('buildDesktopSnapshot', () => {
     expect(snapshot.summary).toBeNull();
   });
 
+  it('keeps a habit planned for today after it was completed yesterday', () => {
+    const habit = task({
+      title: 'Meditate',
+      isHabit: true,
+      recurrence: 'FREQ=DAILY',
+      plannedFor: '2026-12-26',
+      completedAt: '2026-12-25T08:00:00.000Z',
+    });
+    const doneToday = task({
+      title: 'Done habit',
+      isHabit: true,
+      recurrence: 'FREQ=DAILY',
+      plannedFor: '2026-12-26',
+      completedAt: at(-30),
+    });
+    const snapshot = buildDesktopSnapshot({
+      ...baseInput,
+      session: null,
+      blocks: [],
+      tasks: [habit, doneToday],
+      subtasks: [],
+      goals: [],
+    });
+    expect(snapshot.plannedTasks.map((item) => item.taskTitle)).toEqual(['Meditate']);
+  });
+
+  it('falls back to the block task when the summary session task was deleted', () => {
+    const blockTask = task({ title: 'Block task' });
+    const summaryBlock = block({ title: 'Block task', taskId: blockTask.id });
+    const ended = session({
+      status: 'ended',
+      blockId: summaryBlock.id,
+      taskId: newTaskId(),
+      startedAt: at(-30),
+      endedAt: at(0),
+      actualFocusDurationMs: 30 * 60_000,
+      focusQuality: 100,
+    });
+    const snapshot = buildDesktopSnapshot({
+      ...baseInput,
+      session: null,
+      summarySession: ended,
+      blocks: [summaryBlock],
+      tasks: [blockTask],
+      subtasks: [],
+      goals: [],
+    });
+    expect(snapshot.summary?.taskId).toBe(blockTask.id);
+    expect(snapshot.summary?.taskTitle).toBe('Block task');
+    expect(snapshot.summary?.finishable).toBe(true);
+  });
+
+  it('does not show a summary while a session is active', () => {
+    const activeBlock = block({ startTime: at(-10), endTime: at(50) });
+    const active = session({ blockId: activeBlock.id, startedAt: at(-10) });
+    const ended = session({
+      status: 'ended',
+      startedAt: at(-60),
+      endedAt: at(-30),
+      actualFocusDurationMs: 30 * 60_000,
+      focusQuality: 100,
+    });
+    const snapshot = buildDesktopSnapshot({
+      ...baseInput,
+      session: active,
+      summarySession: ended,
+      blocks: [activeBlock],
+      tasks: [],
+      subtasks: [],
+      goals: [],
+    });
+    expect(snapshot.summary).toBeNull();
+    expect(snapshot.summaryOwner).toBeNull();
+  });
+
+  it('reports distraction pause time separately from break pauses', () => {
+    const active = session({
+      startedAt: at(-30),
+      pomodoro: { workMinutes: 25, breakMinutes: 5 },
+      pauses: [
+        { pausedAt: at(-20), resumedAt: at(-15), reason: 'manual', breakEndsAt: null },
+        { pausedAt: at(-5), resumedAt: null, reason: 'break', breakEndsAt: at(0) },
+      ],
+    });
+    const snapshot = buildDesktopSnapshot({
+      ...baseInput,
+      session: active,
+      blocks: [],
+      tasks: [],
+      subtasks: [],
+      goals: [],
+    });
+    expect(snapshot.pausedMs).toBe(10 * 60_000);
+    expect(snapshot.distractionPausedMs).toBe(5 * 60_000);
+    expect(snapshot.sessionStartedAt).toBe(at(-30));
+  });
+
   it('describes an active session with task, subtasks, schedule and pomodoro', () => {
     const research = goal();
     const activeTask = task({ title: 'Deep work', notes: 'Notes', goalId: research.id });
@@ -339,6 +436,8 @@ describe('tray title, clock and tooltip', () => {
     theme: 'light',
     elapsedMs: 65_000,
     pausedMs: 0,
+    distractionPausedMs: 0,
+    sessionStartedAt: NOW.toISOString(),
     pomodoro: null,
     plannedMs: null,
     scheduleStartMs: null,
@@ -442,6 +541,8 @@ describe('buildTrayMenuTemplate', () => {
     theme: 'light',
     elapsedMs: 0,
     pausedMs: 0,
+    distractionPausedMs: 0,
+    sessionStartedAt: null,
     pomodoro: null,
     plannedMs: null,
     scheduleStartMs: null,
@@ -449,7 +550,16 @@ describe('buildTrayMenuTemplate', () => {
     startedOverTime: false,
     currentTask: null,
     remainingBlocks: [
-      { blockId: newBlockId(), taskId: null, taskTitle: 'Deep work', goalColor: null, startMs: 0, endMs: 1, kind: 'task' },
+      {
+        blockId: newBlockId(),
+        taskId: null,
+        taskTitle: 'Deep work',
+        goalColor: null,
+        startMs: 0,
+        endMs: 1,
+        kind: 'task',
+        occurrenceDate: '2026-12-26',
+      },
     ],
     plannedTasks: [{ taskId: newTaskId(), taskTitle: 'Plan the week', goalColor: null }],
     music: { isPlaying: false, station: null, track: null, volume: 30 },
@@ -588,6 +698,10 @@ describe('window geometry', () => {
     });
     const farTimer = { x: 0, y: 400, width: 360, height: 96 };
     expect(reminderWindowPosition(workArea, size, farTimer)).toEqual({ x: 1440 - 380 - REMINDER_MARGIN, y: 25 + REMINDER_MARGIN });
+    const tallTimer = { x: 1000, y: 40, width: 320, height: 800 };
+    const clamped = reminderWindowPosition(workArea, size, tallTimer);
+    expect(clamped.y).toBe(workArea.y + workArea.height - size.height);
+    expect(clamped.y + size.height).toBeLessThanOrEqual(workArea.y + workArea.height);
   });
 
   it('positions and clamps the spotlight window', () => {

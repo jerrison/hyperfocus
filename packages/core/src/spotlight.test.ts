@@ -181,6 +181,35 @@ describe('parseQuickTask', () => {
     expect(parse('Review on 2027-01-05').title).toBe('Review');
     expect(parse('Deep work at 2pm').title).toBe('Deep work');
   });
+
+  it('combines a time and a weekday separated by on or by', () => {
+    const onFriday = parse('Deep work at 2pm on friday');
+    expect(onFriday.title).toBe('Deep work');
+    expect(onFriday.startTime).toEqual(new Date(2027, 0, 1, 14, 0, 0, 0));
+    expect(onFriday.endTime).toEqual(new Date(2027, 0, 1, 14, 30, 0, 0));
+    expect(onFriday.isAllDay).toBe(false);
+
+    const byFriday = parse('Deep work friday by 2pm');
+    expect(byFriday.title).toBe('Deep work');
+    expect(byFriday.startTime).toEqual(new Date(2027, 0, 1, 14, 0, 0, 0));
+    expect(byFriday.isAllDay).toBe(false);
+  });
+
+  it('rolls tonight to tomorrow once 8pm has passed', () => {
+    const evening = parse('Deep work tonight', new Date(2026, 11, 26, 18, 0, 0, 0));
+    expect(evening.startTime).toEqual(new Date(2026, 11, 26, 20, 0, 0, 0));
+    const late = parse('Deep work tonight', new Date(2026, 11, 26, 21, 0, 0, 0));
+    expect(late.startTime).toEqual(new Date(2026, 11, 27, 20, 0, 0, 0));
+    const explicit = parse('Deep work tonight at 9pm', new Date(2026, 11, 26, 18, 0, 0, 0));
+    expect(explicit.startTime).toEqual(new Date(2026, 11, 26, 21, 0, 0, 0));
+  });
+
+  it('ignores invalid calendar dates instead of rolling them over', () => {
+    expect(parse('Deep work on 2026-02-31').startTime).toBeNull();
+    expect(parse('Deep work on 4/31').startTime).toBeNull();
+    expect(parse('Deep work on February 31').startTime).toBeNull();
+    expect(parse('Deep work on 2026-02-28').startTime).toEqual(new Date(2026, 1, 28, 0, 0, 0, 0));
+  });
 });
 
 describe('spotlight helpers', () => {

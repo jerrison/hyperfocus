@@ -81,6 +81,17 @@ export function totalPausedMs(session: Pick<FocusSession, 'pauses'>, nowMs: numb
   return total;
 }
 
+export function distractionPausedMs(session: Pick<FocusSession, 'pauses'>, nowMs: number): number {
+  let total = 0;
+  for (const pause of session.pauses) {
+    if (pause.reason === 'break') continue;
+    const from = new Date(pause.pausedAt).getTime();
+    const to = pause.resumedAt ? new Date(pause.resumedAt).getTime() : nowMs;
+    if (Number.isFinite(from) && Number.isFinite(to) && to > from) total += to - from;
+  }
+  return total;
+}
+
 export function focusedMsFromSession(
   session: Pick<FocusSession, 'startedAt' | 'status' | 'pauses' | 'durationOffsetMs'>,
   nowMs: number,
@@ -217,7 +228,7 @@ export function computeFocusQuality(input: { focusedMs: number; plannedMs: numbe
 export function sessionFocusQuality(session: FocusSession, nowMs: number = Date.now()): number {
   if (session.focusQuality !== null) return session.focusQuality;
   const focusedMs = session.actualFocusDurationMs ?? focusedMsFromSession(session, nowMs);
-  const pausedMs = totalPausedMs(session, nowMs);
+  const pausedMs = distractionPausedMs(session, nowMs);
   return computeFocusQuality({ focusedMs, plannedMs: session.plannedDurationMs, pausedMs });
 }
 
@@ -226,6 +237,7 @@ export interface CreateFocusSessionInput {
   taskId?: TaskId | null;
   pomodoro?: Pomodoro | null;
   plannedDurationMs?: number | null;
+  occurrenceDate?: DateKey | null;
   now?: Date;
 }
 
@@ -246,6 +258,7 @@ export function createFocusSession(input: CreateFocusSessionInput = {}): FocusSe
     endedAt: null,
     actualFocusDurationMs: null,
     pomodoro: input.pomodoro ?? null,
+    occurrenceDate: input.occurrenceDate ?? null,
   });
 }
 
@@ -288,9 +301,26 @@ export function applyAutoBreak(
     now: nowMs,
   });
   if (state.phase !== 'work' || state.phaseRemainingMs > 0) return { session, transition: null };
-  const breakEndsAt = new Date(nowMs + session.pomodoro.breakMinutes * MS_PER_MINUTE).toISOString();
+  const breaks = session.pauses.filter((pause) => pause.reason === 'break');
+  const lastBreak = breaks[breaks.length - 1];
+  const workStartMs = lastBreak?.resumedAt
+    ? new Date(lastBreak.resumedAt).getTime()
+    : new Date(session.startedAt).getTime();
+  const workEndMs = openPauseOf(session) ? new Date(openPauseOf(session)?.pausedAt as string).getTime() : nowMs;
+  let pausedInStretchMs = 0;
+  for (const pause of session.pauses) {
+    if (!pause.resumedAt) continue;
+    const from = Math.max(new Date(pause.pausedAt).getTime(), workStartMs);
+    const to = Math.min(new Date(pause.resumedAt).getTime(), workEndMs);
+    if (to > from) pausedInStretchMs += to - from;
+  }
+  const workEndAtMs = Math.min(
+    nowMs,
+    workStartMs + pausedInStretchMs + session.pomodoro.workMinutes * MS_PER_MINUTE,
+  );
+  const breakEndsAt = new Date(workEndAtMs + session.pomodoro.breakMinutes * MS_PER_MINUTE).toISOString();
   const pause: FocusPause = {
-    pausedAt: now.toISOString(),
+    pausedAt: new Date(workEndAtMs).toISOString(),
     resumedAt: null,
     reason: 'break',
     breakEndsAt,
@@ -342,7 +372,7 @@ export function finishFocusSession(session: FocusSession, input: FinishFocusSess
   const iso = now.toISOString();
   const actualFocusDurationMs = Math.round(focusedMsFromSession(session, nowMs));
   const pauses = session.pauses.map((pause) => (pause.resumedAt ? pause : { ...pause, resumedAt: iso }));
-  const pausedMs = totalPausedMs({ pauses }, nowMs);
+  const pausedMs = distractionPausedMs({ pauses }, nowMs);
   const focusQuality = computeFocusQuality({
     focusedMs: actualFocusDurationMs,
     plannedMs: session.plannedDurationMs,
