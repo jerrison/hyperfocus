@@ -162,7 +162,8 @@ describe('loops', () => {
       await originalSave(thread);
     });
     const deleted = await runLoopInStore(store, loop.id, { now: NOW });
-    expect(deleted.run.status).toBe('ok');
+    expect(deleted.run.status).toBe('failed');
+    expect(deleted.run.summary).toBe('Loop deleted');
     expect(deleted.thread).toBeNull();
     expect(deleted.message).toBeNull();
     expect(await store.loops.get(loop.id)).toBeNull();
@@ -179,6 +180,8 @@ describe('loops', () => {
       return originalTasksList();
     });
     const gone = await runLoopInStore(store, duringLoad.id, { now: NOW });
+    expect(gone.run.status).toBe('failed');
+    expect(gone.run.summary).toBe('Loop deleted');
     expect(gone.thread).toBeNull();
     expect(gone.message).toBeNull();
     expect(await store.loops.get(duringLoad.id)).toBeNull();
@@ -186,6 +189,35 @@ describe('loops', () => {
     expect(await store.coachMessages.list()).toEqual([]);
     expect(await store.loopRuns.list()).toEqual([]);
     loadSpy.mockRestore();
+
+    const duringFinalSave = createLoopFromTemplate('morning-brief', NOW);
+    await store.loops.save(duringFinalSave);
+    const originalRunSave = store.loopRuns.save.bind(store.loopRuns);
+    const finalEditSpy = vi.spyOn(store.loopRuns, 'save').mockImplementation(async (run) => {
+      if (run.status === 'ok') await store.loops.save({ ...duringFinalSave, name: 'Renamed during final save' });
+      await originalRunSave(run);
+    });
+    const finalEdit = await runLoopInStore(store, duringFinalSave.id, { now: NOW });
+    expect(finalEdit.loop.name).toBe('Renamed during final save');
+    expect((await store.loops.get(duringFinalSave.id))?.name).toBe('Renamed during final save');
+    expect((await store.loops.get(duringFinalSave.id))?.lastRunAt).toBe(NOW.toISOString());
+    finalEditSpy.mockRestore();
+    await deleteLoop(store, duringFinalSave.id);
+
+    const deletedFinalSave = createLoopFromTemplate('morning-brief', NOW);
+    await store.loops.save(deletedFinalSave);
+    const finalDeleteSpy = vi.spyOn(store.loopRuns, 'save').mockImplementation(async (run) => {
+      if (run.status === 'ok') await store.loops.delete(deletedFinalSave.id);
+      await originalRunSave(run);
+    });
+    const finalDeleted = await runLoopInStore(store, deletedFinalSave.id, { now: NOW });
+    expect(finalDeleted.run.status).toBe('failed');
+    expect(finalDeleted.run.summary).toBe('Loop deleted');
+    expect(await store.loops.get(deletedFinalSave.id)).toBeNull();
+    expect(await store.coachThreads.list()).toEqual([]);
+    expect(await store.coachMessages.list()).toEqual([]);
+    expect(await store.loopRuns.list()).toEqual([]);
+    finalDeleteSpy.mockRestore();
 
     const edited = createLoopFromTemplate('morning-brief', NOW);
     await store.loops.save(edited);

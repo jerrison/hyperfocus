@@ -316,7 +316,7 @@ export function ToolkitPage() {
 
   const addTemplate = async (templateId: string) => {
     const loop = createLoopFromTemplate(templateId, new Date());
-    await store.loops.save(loop);
+    await saveLoop(store, loop);
     await refresh();
     toast(`Added loop “${loop.name}”`);
   };
@@ -356,7 +356,7 @@ export function ToolkitPage() {
           },
           new Date(),
         );
-        await store.loops.save(loop);
+        await saveLoop(store, loop);
         toast(`Created loop “${loop.name}”`);
       }
       setLoopDraft(null);

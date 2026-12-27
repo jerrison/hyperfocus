@@ -136,9 +136,30 @@ export async function listLoops(store: LocalStore): Promise<Loop[]> {
   return loops.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
-export async function saveLoop(store: LocalStore, loop: Loop, now: Date = new Date()): Promise<Loop> {
+const loopWriteQueues = new WeakMap<LocalStore, Promise<void>>();
+
+function withLoopWriteLock<T>(store: LocalStore, task: () => Promise<T>): Promise<T> {
+  const previous = loopWriteQueues.get(store) ?? Promise.resolve();
+  const result = previous.then(() => task());
+  loopWriteQueues.set(
+    store,
+    result.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return result;
+}
+
+async function saveLoopUnlocked(store: LocalStore, loop: Loop, now: Date): Promise<Loop> {
+  const existing = await store.loops.get(loop.id);
+  const lastRunAt =
+    existing?.lastRunAt && (!loop.lastRunAt || existing.lastRunAt > loop.lastRunAt)
+      ? existing.lastRunAt
+      : loop.lastRunAt;
   const next = loopSchema.parse({
     ...loop,
+    lastRunAt,
     weekdays: loop.schedule === 'once' ? [] : loop.weekdays,
     updatedAt: now.toISOString(),
   });
@@ -146,7 +167,11 @@ export async function saveLoop(store: LocalStore, loop: Loop, now: Date = new Da
   return next;
 }
 
-export async function deleteLoop(store: LocalStore, id: LoopId): Promise<void> {
+export async function saveLoop(store: LocalStore, loop: Loop, now: Date = new Date()): Promise<Loop> {
+  return withLoopWriteLock(store, () => saveLoopUnlocked(store, loop, now));
+}
+
+async function deleteLoopUnlocked(store: LocalStore, id: LoopId): Promise<void> {
   const runs = await store.loopRuns.list();
   for (const run of runs) {
     if (run.loopId === id) await store.loopRuns.delete(run.id);
@@ -161,6 +186,10 @@ export async function deleteLoop(store: LocalStore, id: LoopId): Promise<void> {
     await store.coachThreads.delete(thread.id);
   }
   await store.loops.delete(id);
+}
+
+export async function deleteLoop(store: LocalStore, id: LoopId): Promise<void> {
+  return withLoopWriteLock(store, () => deleteLoopUnlocked(store, id));
 }
 
 export async function listLoopRuns(store: LocalStore, loopId?: LoopId): Promise<LoopRun[]> {
@@ -277,6 +306,15 @@ export interface RunLoopResult {
   message: CoachMessage | null;
 }
 
+function deletedLoopResult(loop: Loop, run: LoopRun, now: Date): RunLoopResult {
+  return {
+    run: loopRunSchema.parse({ ...run, status: 'failed', endedAt: now.toISOString(), summary: 'Loop deleted' }),
+    loop,
+    thread: null,
+    message: null,
+  };
+}
+
 export async function runLoopInStore(
   store: LocalStore,
   loopId: LoopId,
@@ -301,7 +339,7 @@ export async function runLoopInStore(
     const result = buildLoopSummary(loop, ctx);
     if (!(await store.loops.get(loopId))) {
       await store.loopRuns.delete(running.id);
-      return { run: running, loop, thread: null, message: null };
+      return deletedLoopResult(loop, running, now);
     }
     const thread = await createCoachThread(store, {
       title: `${loop.name} · ${toDateKey(now)}`,
@@ -323,15 +361,24 @@ export async function runLoopInStore(
       summary: result.summary,
       threadId: thread.id,
     });
-    const latest = await store.loops.get(loopId);
-    if (!latest) {
+    await store.loopRuns.save(run);
+    const updatedLoop = await withLoopWriteLock(store, async () => {
+      const latest = await store.loops.get(loopId);
+      if (!latest) return null;
+      return saveLoopUnlocked(store, { ...latest, lastRunAt: now.toISOString() }, now);
+    });
+    if (!updatedLoop) {
       await store.coachMessages.delete(message.id);
       await store.coachThreads.delete(thread.id);
-      await store.loopRuns.delete(running.id);
-      return { run, loop, thread: null, message: null };
+      await store.loopRuns.delete(run.id);
+      return deletedLoopResult(loop, run, now);
     }
-    await store.loopRuns.save(run);
-    const updatedLoop = await saveLoop(store, { ...latest, lastRunAt: now.toISOString() }, now);
+    if (!(await store.loops.get(loopId))) {
+      await store.coachMessages.delete(message.id);
+      await store.coachThreads.delete(thread.id);
+      await store.loopRuns.delete(run.id);
+      return deletedLoopResult(loop, run, now);
+    }
     return { run, loop: updatedLoop, thread, message };
   } catch (error) {
     const failed = loopRunSchema.parse({
@@ -340,13 +387,20 @@ export async function runLoopInStore(
       endedAt: now.toISOString(),
       summary: error instanceof Error ? error.message : 'Loop failed',
     });
-    const latest = await store.loops.get(loopId);
-    if (!latest) {
-      await store.loopRuns.delete(running.id);
+    await store.loopRuns.save(failed);
+    const updatedLoop = await withLoopWriteLock(store, async () => {
+      const latest = await store.loops.get(loopId);
+      if (!latest) return null;
+      return saveLoopUnlocked(store, { ...latest, lastRunAt: now.toISOString() }, now);
+    });
+    if (!updatedLoop) {
+      await store.loopRuns.delete(failed.id);
       return { run: failed, loop, thread: null, message: null };
     }
-    await store.loopRuns.save(failed);
-    const updatedLoop = await saveLoop(store, { ...latest, lastRunAt: now.toISOString() }, now);
+    if (!(await store.loops.get(loopId))) {
+      await store.loopRuns.delete(failed.id);
+      return { run: failed, loop, thread: null, message: null };
+    }
     return { run: failed, loop: updatedLoop, thread: null, message: null };
   }
 }

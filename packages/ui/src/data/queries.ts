@@ -7,6 +7,8 @@ import {
   defaultMusicSettings,
   defaultReminderSettings,
   defaultToolkitSettings,
+  deleteLoop,
+  saveLoop,
   type AppSettings,
   type Block,
   type CalendarSettings,
@@ -485,12 +487,14 @@ export function useLoops() {
 
 export function useSaveLoop() {
   const store = useLocalStore();
-  return useSaveEntity<Loop>(queryKeys.loops, (loop) => store.loops.save(loop));
+  return useSaveEntity<Loop>(queryKeys.loops, async (loop) => {
+    await saveLoop(store, loop);
+  });
 }
 
 export function useDeleteLoop() {
   const store = useLocalStore();
-  return useDeleteEntity<Loop>(queryKeys.loops, (id) => store.loops.delete(id));
+  return useDeleteEntity<Loop>(queryKeys.loops, (id) => deleteLoop(store, id));
 }
 
 export function useLoopRuns() {
