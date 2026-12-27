@@ -210,7 +210,7 @@ final class ShieldRunner {
     let id = bundleId.lowercased()
     if id.isEmpty { return false }
     if exempt.contains(id) { return false }
-    if allowSpecified { return !allow.contains(id) }
+    if allowSpecified { return !allow.isEmpty && !allow.contains(id) }
     return apps.contains(id)
   }
 
@@ -267,6 +267,11 @@ final class ShieldRunner {
       knownPids.insert(pid)
       emitEvent(["blocked": bundleId, "name": appDisplayName(app), "reason": "launched"])
       app.terminate()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+        if !app.isTerminated {
+          app.forceTerminate()
+        }
+      }
       return
     }
     if activated {
