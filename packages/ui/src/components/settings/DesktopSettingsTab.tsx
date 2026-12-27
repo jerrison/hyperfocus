@@ -285,9 +285,11 @@ export function DesktopSettingsTab() {
           </div>
           <p className="mt-2 text-caption text-muted-foreground">
             {bridge
-              ? `Screen Recording: ${permissionLabel(appInfo?.screenPermission)} · Accessibility: ${
-                  appInfo ? (appInfo.accessibilityPermission ? 'Granted' : 'Not granted') : 'Unknown'
-                }`
+              ? platform === 'win32'
+                ? 'No extra permissions needed on Windows.'
+                : `Screen Recording: ${permissionLabel(appInfo?.screenPermission)} · Accessibility: ${
+                    appInfo ? (appInfo.accessibilityPermission ? 'Granted' : 'Not granted') : 'Unknown'
+                  }`
               : 'Available in the desktop app.'}
           </p>
         </div>

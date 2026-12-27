@@ -144,12 +144,14 @@ jobs:
           path: apps/desktop/test-results/packaged
           if-no-files-found: warn
       - name: Upload Windows installer
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: desktop-windows-installer
           path: apps/desktop/release/*.exe
           if-no-files-found: warn
       - name: Upload unpacked Windows app
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: desktop-windows-unsigned

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"os/exec"
@@ -106,7 +107,7 @@ func processExePath(pid uint32) string {
 		return ""
 	}
 	defer procCloseHandle.Call(handle)
-	buf := make([]uint16, 1024)
+	buf := make([]uint16, 32768)
 	size := uint32(len(buf))
 	ok, _, _ := procQueryFullProcessImageNameW.Call(handle, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)))
 	if ok == 0 || size == 0 {
@@ -152,7 +153,7 @@ func runningProcesses() []runningProcess {
 		if exe == "" || !strings.HasSuffix(exe, ".exe") {
 			continue
 		}
-		if exe == "explorer.exe" || exe == "sffocuswatch.exe" || exe == ownExeName() {
+		if exe == "explorer.exe" || exe == "sffocuswatch.exe" || exe == ownExeName() || isSystemExempt(exe) {
 			continue
 		}
 		byPID[window.pid] = runningProcess{
@@ -237,12 +238,12 @@ func closeProcess(app runningProcess) {
 			procPostMessageW.Call(window.hwnd, wmClose, 0, 0)
 		}
 	}
-	go func(pid uint32) {
+	go func(pid uint32, exe string) {
 		time.Sleep(1 * time.Second)
-		if isProcessAlive(pid) {
+		if isProcessAlive(pid) && processExeName(pid) == exe {
 			terminateProcess(pid)
 		}
-	}(app.PID)
+	}(app.PID, app.BundleID)
 }
 
 func hideProcess(app runningProcess) {
@@ -273,7 +274,7 @@ function Add-FoundApp([string]$name, [string]$exe) {
   $file = [System.IO.Path]::GetFileName($exe).ToLowerInvariant()
   if (-not $file.EndsWith('.exe')) { return }
   if ($file -match '(unins|setup|install|update|crash|report)') { return }
-  if ($file -eq 'explorer.exe' -or $file -eq 'sffocuswatch.exe' -or $file -eq 'electron.exe') { return }
+  if ($file -eq 'explorer.exe' -or $file -eq 'sffocuswatch.exe' -or $file -eq 'electron.exe' -or $file -eq 'superfocus.exe' -or $file -eq 'superfocus clone.exe' -or $file -eq 'superfocus staging.exe') { return }
   if ($seen.ContainsKey($file)) { return }
   $seen[$file] = $true
   $icon = $null
@@ -340,7 +341,10 @@ func encodePowerShell(script string) string {
 }
 
 func installedApps() []installedApp {
-	command := exec.Command(
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	command := exec.CommandContext(
+		ctx,
 		"powershell.exe",
 		"-NoProfile",
 		"-NonInteractive",

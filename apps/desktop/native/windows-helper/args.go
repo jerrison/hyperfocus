@@ -75,6 +75,16 @@ func parseArgs(arguments []string) parsedArgs {
 	return parsed
 }
 
+func isSystemExempt(id string) bool {
+	lower := strings.ToLower(id)
+	for _, app := range systemExemptApps {
+		if app == lower {
+			return true
+		}
+	}
+	return false
+}
+
 func exemptSet(extra []string, ownExe string) map[string]bool {
 	set := make(map[string]bool, len(systemExemptApps)+len(extra)+1)
 	for _, id := range systemExemptApps {

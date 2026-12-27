@@ -495,6 +495,7 @@ describe('Settings modal', () => {
     expect(
       within(dialog).getByText('Uses screen capture on Windows; no extra permissions needed.'),
     ).toBeInTheDocument();
+    expect(within(dialog).getByText('No extra permissions needed on Windows.')).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getAllByRole('button', { name: 'Change shortcut' })[0] as HTMLElement);
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true, shiftKey: true });
