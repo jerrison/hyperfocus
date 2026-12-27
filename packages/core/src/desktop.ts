@@ -120,6 +120,7 @@ export interface DesktopSnapshot {
   status: DesktopStatus;
   theme: DesktopTheme;
   elapsedMs: number;
+  pausedMs: number;
   pomodoro: DesktopPomodoroState | null;
   plannedMs: number | null;
   scheduleStartMs: number | null;
@@ -132,6 +133,7 @@ export interface DesktopSnapshot {
   sessionId: FocusSessionId | null;
   blockEnded: boolean;
   summary: DesktopSummary | null;
+  summaryOwner: 'main' | 'widget' | null;
   widgetVisible: boolean;
 }
 
@@ -146,6 +148,7 @@ export interface BuildDesktopSnapshotInput {
   music: DesktopMusicState;
   nowMs: number;
   widgetVisible?: boolean;
+  summaryOwner?: 'main' | 'widget' | null;
 }
 
 function blockKind(block: Block): DesktopBlockKind {
@@ -251,6 +254,7 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
 
   const status = toDesktopStatus(session?.status);
   const summary = buildSummary(input.summarySession, blocks, tasks);
+  const summaryOwner = summary ? (input.summaryOwner ?? 'main') : null;
   const widgetVisible = input.widgetVisible ?? false;
 
   if (!session || status === 'idle') {
@@ -258,6 +262,7 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
       status: 'idle',
       theme,
       elapsedMs: 0,
+      pausedMs: 0,
       pomodoro: null,
       plannedMs: null,
       scheduleStartMs: null,
@@ -270,6 +275,7 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
       sessionId: null,
       blockEnded: false,
       summary,
+      summaryOwner,
       widgetVisible,
     };
   }
@@ -347,6 +353,7 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     status,
     theme,
     elapsedMs: focusedMsFromSession(session, nowMs),
+    pausedMs: totalPausedMs(session, nowMs),
     pomodoro,
     plannedMs,
     scheduleStartMs,
@@ -359,6 +366,7 @@ export function buildDesktopSnapshot(input: BuildDesktopSnapshotInput): DesktopS
     sessionId: session.id,
     blockEnded,
     summary,
+    summaryOwner,
     widgetVisible,
   };
 }
@@ -368,6 +376,7 @@ export function emptyDesktopSnapshot(theme: DesktopTheme = 'light'): DesktopSnap
     status: 'idle',
     theme,
     elapsedMs: 0,
+    pausedMs: 0,
     pomodoro: null,
     plannedMs: null,
     scheduleStartMs: null,
@@ -380,6 +389,7 @@ export function emptyDesktopSnapshot(theme: DesktopTheme = 'light'): DesktopSnap
     sessionId: null,
     blockEnded: false,
     summary: null,
+    summaryOwner: null,
     widgetVisible: false,
   };
 }

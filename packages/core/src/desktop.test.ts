@@ -338,6 +338,7 @@ describe('tray title, clock and tooltip', () => {
     status: 'active',
     theme: 'light',
     elapsedMs: 65_000,
+    pausedMs: 0,
     pomodoro: null,
     plannedMs: null,
     scheduleStartMs: null,
@@ -359,6 +360,7 @@ describe('tray title, clock and tooltip', () => {
     sessionId: null,
     blockEnded: false,
     summary: null,
+    summaryOwner: null,
     widgetVisible: false,
     ...overrides,
   });
@@ -439,6 +441,7 @@ describe('buildTrayMenuTemplate', () => {
     status: 'idle',
     theme: 'light',
     elapsedMs: 0,
+    pausedMs: 0,
     pomodoro: null,
     plannedMs: null,
     scheduleStartMs: null,
@@ -453,6 +456,7 @@ describe('buildTrayMenuTemplate', () => {
     sessionId: null,
     blockEnded: false,
     summary: null,
+    summaryOwner: null,
     widgetVisible: false,
   };
 
