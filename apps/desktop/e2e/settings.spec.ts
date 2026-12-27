@@ -276,7 +276,11 @@ test('updates desktop app settings, records shortcuts and shows the other tabs',
   const dialog = await openSettings(page);
   await dialog.getByRole('button', { name: 'Desktop app', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Desktop app' })).toBeVisible();
-  await expect(dialog.getByText(/Screen Recording: .* · Accessibility: /)).toBeVisible();
+  if (IS_MAC) {
+    await expect(dialog.getByText(/Screen Recording: .* · Accessibility: /)).toBeVisible();
+  } else {
+    await expect(dialog.getByText('No extra permissions needed on Windows.')).toBeVisible();
+  }
 
   await dialog.getByRole('switch', { name: 'Remind me before blocks start', exact: true }).click();
   await waitForStore(session, (value) => {
