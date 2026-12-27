@@ -380,6 +380,7 @@ test('moves contained blocks with protected time and respects the setting', asyn
     const start = new Date(String(block.startTime));
     return start.getHours() === 9 && start.getMinutes() === 30;
   });
+  await expect(detail.getByLabel('Start time')).toHaveValue('09:30');
   await detail.getByLabel('End time').fill('10:30');
   await waitForBlock(session, 'New block', (block) => {
     const end = new Date(String(block.endTime));

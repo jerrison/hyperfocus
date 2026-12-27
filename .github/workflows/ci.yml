@@ -82,32 +82,6 @@ jobs:
           path: apps/desktop/test-results
           if-no-files-found: ignore
 
-  desktop-windows:
-    name: Desktop build (Windows)
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-        with:
-          version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @superfocus/desktop build
-      # Unsigned unpacked build. The NSIS installer and code signing need a
-      # Windows certificate (GTD-277).
-      - name: Package unsigned app
-        run: pnpm --filter @superfocus/desktop exec electron-builder --win --dir --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - uses: actions/upload-artifact@v7
-        with:
-          name: desktop-windows-unsigned
-          path: apps/desktop/release/win-unpacked
-          if-no-files-found: warn
-
   android:
     name: Android build (Capacitor)
     runs-on: ubuntu-latest
