@@ -109,7 +109,11 @@ public final class ReminderScheduler {
             snoozedIds.clear();
         } else {
             Set<String> toCancel = new HashSet<>(
-                snoozedIdsForDeletedBlocks(snoozedIds, BlockingStore.getActiveBlockIds(context))
+                snoozedIdsForDeletedBlocks(
+                    snoozedIds,
+                    BlockingStore.getActiveBlockIds(context),
+                    BlockingStore.hasActiveBlockIds(context)
+                )
             );
             toCancel.addAll(snoozedIdsToCancel(previousIds, scheduled));
             for (String id : toCancel) {
@@ -235,9 +239,17 @@ public final class ReminderScheduler {
         return index > 0 ? id.substring(0, index) : id;
     }
 
-    static Set<String> snoozedIdsForDeletedBlocks(Set<String> snoozedIds, Set<String> activeBlockIds) {
+    static Set<String> snoozedIdsForDeletedBlocks(
+        Set<String> snoozedIds,
+        Set<String> activeBlockIds,
+        boolean activeBlockIdsKnown
+    ) {
         Set<String> result = new HashSet<>();
-        if (activeBlockIds == null || activeBlockIds.isEmpty()) return result;
+        if (!activeBlockIdsKnown) return result;
+        if (activeBlockIds == null || activeBlockIds.isEmpty()) {
+            result.addAll(snoozedIds);
+            return result;
+        }
         for (String id : snoozedIds) {
             if (!activeBlockIds.contains(blockIdOfReminderId(id))) result.add(id);
         }
