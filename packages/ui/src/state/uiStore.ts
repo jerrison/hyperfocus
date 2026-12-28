@@ -88,6 +88,11 @@ interface UiState {
   toolkitSection: ToolkitSection | null;
   requestToolkitSection: (section: ToolkitSection) => void;
   clearToolkitSection: () => void;
+  statsHiddenItems: string[];
+  toggleStatsHiddenItem: (id: string) => void;
+  setStatsHiddenItems: (ids: string[]) => void;
+  habitSummaryDays: number;
+  setHabitSummaryDays: (days: number) => void;
 }
 
 export const useUiStore = create<UiState>()(
@@ -161,6 +166,17 @@ export const useUiStore = create<UiState>()(
       toolkitSection: null,
       requestToolkitSection: (toolkitSection) => set({ toolkitSection }),
       clearToolkitSection: () => set({ toolkitSection: null }),
+      statsHiddenItems: [],
+      toggleStatsHiddenItem: (id) =>
+        set((state) => ({
+          statsHiddenItems: state.statsHiddenItems.includes(id)
+            ? state.statsHiddenItems.filter((item) => item !== id)
+            : [...state.statsHiddenItems, id],
+        })),
+      setStatsHiddenItems: (statsHiddenItems) => set({ statsHiddenItems: [...statsHiddenItems] }),
+      habitSummaryDays: 7,
+      setHabitSummaryDays: (days) =>
+        set({ habitSummaryDays: Math.max(7, Math.min(30, Math.round(days))) }),
     }),
     {
       name: 'superfocus-clone:ui',
@@ -171,6 +187,8 @@ export const useUiStore = create<UiState>()(
         railWidth: state.railWidth,
         rightPanelVisible: state.rightPanelVisible,
         showCompletedGoals: state.showCompletedGoals,
+        statsHiddenItems: state.statsHiddenItems,
+        habitSummaryDays: state.habitSummaryDays,
       }),
     },
   ),

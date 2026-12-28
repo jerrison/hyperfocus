@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import {
   BookOpen,
+  ChartColumnIcon,
   ChevronDown,
   Compass,
   Moon,
@@ -24,7 +25,7 @@ import { Popover, PopoverHeading, PopoverItem } from '../ui/Popover';
 import { HelpPopover } from './popovers';
 
 const NAV_ITEMS: readonly {
-  to: '/season' | '/toolkit' | '/tasks' | '/journal' | '/focus';
+  to: '/season' | '/toolkit' | '/tasks' | '/journal' | '/focus' | '/stats';
   label: string;
   icon: IconSvgElement;
   tourId: string;
@@ -34,6 +35,7 @@ const NAV_ITEMS: readonly {
   { to: '/tasks', label: 'Tasks', icon: Task01Icon, tourId: 'nav-tasks' },
   { to: '/journal', label: 'Journal', icon: BookOpen, tourId: 'nav-journal' },
   { to: '/focus', label: 'Focus', icon: Timer01Icon, tourId: 'nav-focus' },
+  { to: '/stats', label: 'Stats', icon: ChartColumnIcon, tourId: 'nav-stats' },
 ];
 
 const NEW_GOAL_COLORS = ['blue', 'green', 'teal', 'purple', 'pink', 'orange', 'indigo', 'yellow', 'red'];
