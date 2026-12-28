@@ -84,6 +84,14 @@ public final class ReminderTime {
         return leadCopy(leadSeconds) + " · " + formatMinutes(startMinutes, clock24);
     }
 
+    public static String hiddenBody(int leadSeconds) {
+        return leadCopy(leadSeconds) + ". Tap to focus.";
+    }
+
+    public static String hiddenSnoozeBody() {
+        return "Snoozed 5 minutes. Tap to focus.";
+    }
+
     public static String snoozeBody(int startMinutes, boolean clock24, long startMs, long nowMs) {
         String prefix = nowMs < startMs ? "starts " : "started ";
         return "Snoozed 5 minutes · " + prefix + formatMinutes(startMinutes, clock24);

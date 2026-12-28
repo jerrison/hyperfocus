@@ -205,8 +205,9 @@ jobs:
           if-no-files-found: ignore
 
   ios:
-    name: iOS build (Capacitor, simulator)
+    name: iOS build, simulator E2E and unsigned IPA
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -222,13 +223,34 @@ jobs:
         run: pnpm --filter @superfocus/mobile exec cap add ios
       - name: Sync web assets
         run: pnpm --filter @superfocus/mobile exec cap sync ios
-      - name: Build for simulator (unsigned)
+      - name: Apply native overlay
+        run: pnpm --filter @superfocus/mobile run ios:overlay
+      - name: Swift package checks
+        run: pnpm --filter @superfocus/mobile run ios:checks
+      - name: Build for simulator (ad-hoc signed with entitlements)
         working-directory: apps/mobile
         run: |
-          if [ -d ios/App/App.xcworkspace ]; then
-            xcodebuild -workspace ios/App/App.xcworkspace -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-          else
-            xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-          fi
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -derivedDataPath build CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES build
+      - name: Run simulator E2E
+        run: |
+          APP_PATH=apps/mobile/build/Build/Products/Debug-iphonesimulator/App.app OUT_DIR=ios-e2e-artifacts node apps/mobile/scripts/ios-simulator-e2e.mjs
+      - name: Build unsigned device app
+        working-directory: apps/mobile
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphoneos -configuration Release -derivedDataPath build-device CODE_SIGNING_ALLOWED=NO build
+          rm -rf build-device/ipa && mkdir -p build-device/ipa/Payload
+          cp -R build-device/Build/Products/Release-iphoneos/App.app build-device/ipa/Payload/App.app
+          (cd build-device/ipa && zip -qry ../../SuperfocusClone-unsigned.ipa Payload)
       # Device and TestFlight builds need an Apple team, certificates, and
       # provisioning profiles (GTD-276).
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ios-simulator-e2e
+          path: ios-e2e-artifacts
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-unsigned-ipa
+          path: apps/mobile/SuperfocusClone-unsigned.ipa
+          if-no-files-found: warn

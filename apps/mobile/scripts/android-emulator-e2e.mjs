@@ -257,6 +257,7 @@ async function main() {
     }
   }, 15_000);
   await settings.getByLabel('Reminder lead time').selectOption('0');
+  await settings.getByRole('switch', { name: 'Hide block details in notifications' }).click();
   await settings.getByRole('switch', { name: 'Home-screen widgets' }).click();
   await waitFor('widgets disabled snapshot synced', () => prefValue(readPrefs(), 'widget_snapshot')?.includes('"enabled":false'));
   await settings.getByRole('switch', { name: 'Home-screen widgets' }).click();

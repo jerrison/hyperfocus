@@ -13,6 +13,9 @@ export default tseslint.config(
       '**/coverage/**',
       'apps/mobile/android/**',
       'apps/mobile/ios/**',
+      'apps/mobile/build/**',
+      'apps/mobile/build-device/**',
+      'ios-e2e-artifacts/**',
     ],
   },
   {
@@ -21,6 +24,13 @@ export default tseslint.config(
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.node,
+    },
+  },
+  {
+    files: ['apps/mobile/native/ios/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: globals.browser,
     },
   },
   ...tseslint.configs.recommended,

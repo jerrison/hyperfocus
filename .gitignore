@@ -10,6 +10,11 @@ coverage/
 !.env.example
 apps/mobile/android/
 apps/mobile/ios/
+apps/mobile/native/ios/SuperfocusKit/.build/
+apps/mobile/build/
+apps/mobile/build-device/
+apps/mobile/SuperfocusClone-unsigned.ipa
+ios-e2e-artifacts/
 apps/desktop/resources/sffocuswatch
 test-results/
 playwright-report/

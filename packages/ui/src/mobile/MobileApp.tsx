@@ -57,7 +57,7 @@ type Overlay =
   | { kind: 'focus' }
   | { kind: 'settings' }
   | { kind: 'blocking'; returnTo?: 'settings' | 'focus' }
-  | { kind: 'braindump'; initialText: string | null; key: number };
+  | { kind: 'braindump'; initialText: string | null; initialImage: string | null; key: number };
 
 let overlayKey = 0;
 const nextOverlayKey = () => {
@@ -127,7 +127,8 @@ export function MobileApp() {
     setOverlays((current) => current.slice(0, -1));
   }, []);
   const pushBraindump = useCallback(
-    (initialText: string | null) => pushOverlay({ kind: 'braindump', initialText, key: nextOverlayKey() }),
+    (initialText: string | null, initialImage: string | null = null) =>
+      pushOverlay({ kind: 'braindump', initialText, initialImage, key: nextOverlayKey() }),
     [pushOverlay],
   );
 
@@ -166,7 +167,7 @@ export function MobileApp() {
         if (result.tab === 'focus' && !result.startFocusBlockId) pushOverlay({ kind: 'focus' });
         else if (result.tab === 'settings') pushOverlay({ kind: 'settings' });
         else if (result.tab === 'blocking') pushOverlay({ kind: 'blocking' });
-        else if (result.tab === 'braindump') pushBraindump(result.brainDumpText);
+        else if (result.tab === 'braindump') pushBraindump(result.brainDumpText, result.brainDumpImage);
         else if (result.tab !== 'focus') {
           setOverlays([]);
           setTab(result.tab);
@@ -348,7 +349,7 @@ export function MobileApp() {
   return (
     <div
       data-testid="mobile-app"
-      className="flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background text-foreground"
+      className="flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-foreground"
     >
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden pt-[env(safe-area-inset-top)]">
         {screen}
@@ -411,7 +412,7 @@ export function MobileApp() {
       {topOverlay ? (
         <div
           data-testid={`overlay-${topOverlay.kind}`}
-          className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card pt-[env(safe-area-inset-top)]"
+          className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
         >
           {topOverlay.kind === 'focus' ? (
             <FocusScreen onClose={popOverlay} onOpenBlocking={() => openBlocking('focus')} />
@@ -428,7 +429,12 @@ export function MobileApp() {
             />
           ) : null}
           {topOverlay.kind === 'braindump' ? (
-            <BraindumpScreen key={topOverlay.key} initialText={topOverlay.initialText} onClose={popOverlay} />
+            <BraindumpScreen
+              key={topOverlay.key}
+              initialText={topOverlay.initialText}
+              initialImage={topOverlay.initialImage}
+              onClose={popOverlay}
+            />
           ) : null}
         </div>
       ) : null}

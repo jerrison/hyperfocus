@@ -20,6 +20,29 @@ const LEADS: readonly { value: number; label: string }[] = [
   { value: 600, label: '10 minutes before' },
 ];
 
+function formatMinutesInput(minutes: number): string {
+  const total = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function parseMinutesInput(value: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const mins = Number(match[2]);
+  if (hours < 0 || hours > 23 || mins < 0 || mins > 59) return null;
+  return hours * 60 + mins;
+}
+
+function selectionSummary(selection: { apps: number; categories: number; webDomains: number } | undefined): string {
+  if (!selection) return 'no apps chosen';
+  const parts: string[] = [];
+  if (selection.apps > 0) parts.push(`${selection.apps} ${selection.apps === 1 ? 'app' : 'apps'}`);
+  if (selection.categories > 0) parts.push(`${selection.categories} ${selection.categories === 1 ? 'category' : 'categories'}`);
+  if (selection.webDomains > 0) parts.push(`${selection.webDomains} ${selection.webDomains === 1 ? 'website' : 'websites'}`);
+  return parts.length > 0 ? parts.join(' · ') : 'no apps chosen';
+}
+
 export interface SettingsScreenProps {
   onClose: () => void;
   onOpenBlocking: () => void;
@@ -43,6 +66,8 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
   const blocking = mobileSettings?.blocking;
   const notifications = mobileSettings?.notifications;
   const widgets = mobileSettings?.widgets;
+  const quietHours = notifications?.quietHours ?? { enabled: false, startMinutes: 1320, endMinutes: 420 };
+  const isIOS = native.platform === 'ios';
   const remindersEnabled = (notifications?.enabled ?? true) && status.notifications;
 
 
@@ -217,7 +242,9 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
               <span className="block text-body font-medium text-foreground">App blocking</span>
               <span className="block text-caption text-muted-foreground">
                 {blocking?.enabled
-                  ? `On · ${blocking.apps.length} ${blocking.apps.length === 1 ? 'app' : 'apps'} · ${blocking.mode === 'allow' ? 'allow list' : 'block list'}`
+                  ? isIOS
+                    ? `On · ${selectionSummary(blocking.selection)} · ${blocking.mode === 'allow' ? 'allow list' : 'block list'}`
+                    : `On · ${blocking.apps.length} ${blocking.apps.length === 1 ? 'app' : 'apps'} · ${blocking.mode === 'allow' ? 'allow list' : 'block list'}`
                   : 'Off · choose distracting apps to block during focus'}
               </span>
             </span>
@@ -285,6 +312,88 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
                 Allow notifications
               </button>
             ) : null}
+            <div className="mt-2 flex min-h-12 items-center justify-between gap-2 rounded-lg border border-border-subtle bg-card px-3 py-2">
+              <span className="min-w-0 flex-1 text-body text-foreground">Quiet hours</span>
+              <button
+                type="button"
+                role="switch"
+                aria-label="Quiet hours"
+                aria-checked={quietHours.enabled}
+                onClick={() => saveMobile.mutate({ notifications: { quietHours: { enabled: !quietHours.enabled } } })}
+                className="flex h-12 w-14 shrink-0 items-center justify-center"
+              >
+                <span
+                  className={cn(
+                    'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
+                    quietHours.enabled ? 'justify-end bg-primary' : 'justify-start bg-secondary',
+                  )}
+                >
+                  <span className="size-6 rounded-full bg-card shadow-sm" />
+                </span>
+              </button>
+            </div>
+            {quietHours.enabled ? (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <label className="flex min-h-12 flex-col justify-center gap-0.5 rounded-lg border border-border-subtle bg-card px-3 py-1.5 text-caption text-muted-foreground">
+                  Quiet from
+                  <input
+                    type="time"
+                    aria-label="Quiet hours start"
+                    value={formatMinutesInput(quietHours.startMinutes)}
+                    onChange={(event) => {
+                      const minutes = parseMinutesInput(event.target.value);
+                      if (minutes !== null) {
+                        saveMobile.mutate({ notifications: { quietHours: { startMinutes: minutes } } });
+                      }
+                    }}
+                    className="h-9 rounded-lg border border-border bg-card px-2 text-body text-foreground"
+                  />
+                </label>
+                <label className="flex min-h-12 flex-col justify-center gap-0.5 rounded-lg border border-border-subtle bg-card px-3 py-1.5 text-caption text-muted-foreground">
+                  Quiet until
+                  <input
+                    type="time"
+                    aria-label="Quiet hours end"
+                    value={formatMinutesInput(quietHours.endMinutes)}
+                    onChange={(event) => {
+                      const minutes = parseMinutesInput(event.target.value);
+                      if (minutes !== null) {
+                        saveMobile.mutate({ notifications: { quietHours: { endMinutes: minutes } } });
+                      }
+                    }}
+                    className="h-9 rounded-lg border border-border bg-card px-2 text-body text-foreground"
+                  />
+                </label>
+              </div>
+            ) : null}
+            <p className="mt-1 text-caption text-muted-foreground">
+              Reminders that would arrive during quiet hours are skipped.
+            </p>
+            <div className="mt-2 flex min-h-12 items-center justify-between gap-2 rounded-lg border border-border-subtle bg-card px-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="block text-body text-foreground">Hide block details in notifications</span>
+                <span className="block text-caption text-muted-foreground">
+                  Reminders say only that a block is starting, so titles stay off your lock screen.
+                </span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-label="Hide block details in notifications"
+                aria-checked={notifications?.hideDetails ?? true}
+                onClick={() => saveMobile.mutate({ notifications: { hideDetails: !(notifications?.hideDetails ?? true) } })}
+                className="flex h-12 w-14 shrink-0 items-center justify-center"
+              >
+                <span
+                  className={cn(
+                    'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
+                    (notifications?.hideDetails ?? true) ? 'justify-end bg-primary' : 'justify-start bg-secondary',
+                  )}
+                >
+                  <span className="size-6 rounded-full bg-card shadow-sm" />
+                </span>
+              </button>
+            </div>
           </section>
 
           <section aria-label="Widgets" className="rounded-xl border border-border bg-surface-1 p-3">
@@ -310,8 +419,9 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
               </button>
             </div>
             <p className="mt-2 text-caption text-muted-foreground">
-              Schedule, Progress today, Habit and Habit grid widgets are available from your Android home screen. They update
-              when your data changes and refresh the next block on the home screen.
+              {isIOS
+                ? 'Schedule, Progress today, Habit, Habit grid and Quick actions widgets are available from your iPhone or iPad home screen. They update when your data changes and refresh the next block on the home screen.'
+                : 'Schedule, Progress today, Habit and Habit grid widgets are available from your Android home screen. They update when your data changes and refresh the next block on the home screen.'}
             </p>
           </section>
 
@@ -374,8 +484,9 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
           <section aria-label="About" className="rounded-xl border border-border bg-surface-1 p-3">
             <h2 className="text-body font-semibold text-foreground">About</h2>
             <p className="mt-1 text-caption text-muted-foreground">
-              Superfocus Clone · local-first Android companion. No account, no servers, no analytics; your data stays on this
-              device. Season planning, coaching kickoff, calendar connections and website blocking stay on desktop/web.
+              Superfocus Clone · local-first {isIOS ? 'iPhone and iPad' : 'Android'} companion. No account, no servers, no
+              analytics; your data stays on this device. Season planning, coaching kickoff, calendar connections and website
+              blocking stay on desktop/web.
             </p>
             {appInfo ? (
               <p className="mt-1 text-caption text-muted-foreground">

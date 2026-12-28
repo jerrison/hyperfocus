@@ -27,8 +27,24 @@ type NativeCall = { name: string; arg?: unknown };
 interface FakeNativeOptions {
   launchIntent?: unknown;
   apps?: { packageName: string; label: string }[];
-  status?: Partial<Record<'accessibility' | 'overlay' | 'notifications' | 'exactAlarm' | 'microphone' | 'camera' | 'batteryUnrestricted', boolean>>;
+  platform?: 'ios' | 'android';
+  status?: Partial<
+    Record<
+      | 'accessibility'
+      | 'overlay'
+      | 'notifications'
+      | 'exactAlarm'
+      | 'microphone'
+      | 'camera'
+      | 'batteryUnrestricted'
+      | 'screenTime'
+      | 'screenTimeAvailable',
+      boolean
+    >
+  >;
   grantNotifications?: boolean;
+  grantScreenTime?: boolean;
+  pickerResult?: { apps: number; categories: number; webDomains: number; available: boolean; authorized: boolean };
 }
 
 function installFakeNative(options: FakeNativeOptions = {}) {
@@ -42,9 +58,12 @@ function installFakeNative(options: FakeNativeOptions = {}) {
     microphone: true,
     camera: true,
     batteryUnrestricted: false,
+    screenTime: false,
+    screenTimeAvailable: false,
     ...options.status,
   };
   let launchIntent = (options.launchIntent as MobileIntent | null | undefined) ?? null;
+  const pickerResult = options.pickerResult ?? { apps: 2, categories: 1, webDomains: 0, available: true, authorized: true };
   const plugin = {
     getStatus: vi.fn(async () => status),
     openSettings: vi.fn(async (arg: unknown) => {
@@ -55,17 +74,37 @@ function installFakeNative(options: FakeNativeOptions = {}) {
       if (options.grantNotifications && (arg as { notifications?: boolean } | undefined)?.notifications) {
         status.notifications = true;
       }
+      if (options.grantScreenTime && (arg as { screenTime?: boolean } | undefined)?.screenTime) {
+        status.screenTime = true;
+      }
       return status;
     }),
     getInstalledApps: vi.fn(async () => options.apps ?? [
       { packageName: 'com.instagram.android', label: 'Instagram' },
       { packageName: 'com.google.android.youtube', label: 'YouTube' },
     ]),
+    getBlockingSelection: vi.fn(async () => ({
+      apps: 0,
+      categories: 0,
+      webDomains: 0,
+      available: status.screenTimeAvailable,
+      authorized: status.screenTime,
+    })),
+    presentAppPicker: vi.fn(async () => {
+      calls.push({ name: 'presentAppPicker' });
+      return pickerResult;
+    }),
+    clearBlockingSelection: vi.fn(async () => {
+      calls.push({ name: 'clearBlockingSelection' });
+    }),
     setBlockingConfig: vi.fn(async (arg: unknown) => {
       calls.push({ name: 'setBlockingConfig', arg });
     }),
     updateWidgets: vi.fn(async (arg: unknown) => {
       calls.push({ name: 'updateWidgets', arg });
+    }),
+    updateLiveActivity: vi.fn(async (arg: unknown) => {
+      calls.push({ name: 'updateLiveActivity', arg });
     }),
     scheduleReminders: vi.fn(async (arg: unknown) => {
       calls.push({ name: 'scheduleReminders', arg });
@@ -99,7 +138,11 @@ function installFakeNative(options: FakeNativeOptions = {}) {
       };
     }),
   };
-  (window as unknown as { Capacitor?: unknown }).Capacitor = { Plugins: { SuperfocusNative: plugin } };
+  (window as unknown as { Capacitor?: unknown }).Capacitor = {
+    getPlatform: () => options.platform ?? 'android',
+    isNativePlatform: () => true,
+    Plugins: { SuperfocusNative: plugin },
+  };
   return {
     plugin,
     calls,
@@ -112,11 +155,11 @@ function installFakeNative(options: FakeNativeOptions = {}) {
   };
 }
 
-function renderMobile(options: { storage?: MemoryStorageAdapter; seeded?: boolean } = {}) {
+function renderMobile(options: { storage?: MemoryStorageAdapter; seeded?: boolean; platform?: 'ios' | 'android' } = {}) {
   const storage = options.storage ?? new MemoryStorageAdapter();
   if (options.seeded !== false) seedCompletedOnboarding(storage);
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: ['/'] }) });
-  render(<App router={router} storage={storage} environment={{ platform: 'android' }} />);
+  render(<App router={router} storage={storage} environment={{ platform: options.platform ?? 'android' }} />);
   return { storage, router };
 }
 
@@ -1058,6 +1101,182 @@ describe('Mobile companion shell', () => {
     render(<App router={router} storage={storage} environment={{ platform: 'web' }} />);
     expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
     expect(screen.queryByTestId('mobile-app')).not.toBeInTheDocument();
+  });
+
+  it('uses the iOS Screen Time picker for app blocking with a disclosure and selection counts', async () => {
+    const native = installFakeNative({
+      platform: 'ios',
+      status: { screenTime: false, screenTimeAvailable: true },
+      grantScreenTime: true,
+    });
+    const { storage } = renderMobile({ platform: 'ios' });
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    const settingsOverlay = await screen.findByTestId('overlay-settings');
+    expect(within(settingsOverlay).getByText(/iPhone or iPad home screen/i)).toBeInTheDocument();
+    expect(within(settingsOverlay).getByText(/local-first iPhone and iPad companion/i)).toBeInTheDocument();
+    fireEvent.click(within(settingsOverlay).getByRole('button', { name: /App blocking/ }));
+
+    const overlay = await screen.findByTestId('overlay-blocking');
+    expect(within(overlay).getByText('Screen Time access')).toBeInTheDocument();
+    expect(within(overlay).queryByRole('checkbox', { name: 'Instagram' })).not.toBeInTheDocument();
+    expect(within(overlay).getByTestId('screen-time-summary')).toHaveTextContent('No apps chosen yet');
+    expect(within(overlay).getByRole('button', { name: 'Choose apps with Screen Time' })).toBeEnabled();
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Allow Screen Time access' }));
+    const disclosure = await screen.findByTestId('screen-time-disclosure');
+    expect(within(disclosure).getByText(/Family Controls/i)).toBeInTheDocument();
+    expect(within(disclosure).getByText(/never sees your usage/i)).toBeInTheDocument();
+    fireEvent.click(within(disclosure).getByRole('button', { name: 'Continue' }));
+
+    await waitFor(() => expect(native.plugin.requestPermissions).toHaveBeenCalledWith({ screenTime: true }));
+    await waitFor(() => expect(native.plugin.presentAppPicker).toHaveBeenCalled());
+    await waitFor(async () => {
+      const settings = (await storage.get('mobileSettings', 'mobile')) as MobileSettings;
+      expect(settings.blocking.selection).toEqual({ apps: 2, categories: 1, webDomains: 0 });
+    });
+    expect(await within(overlay).findByTestId('screen-time-summary')).toHaveTextContent('2 apps · 1 category');
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Choose apps with Screen Time' }));
+    await waitFor(() => expect(native.plugin.presentAppPicker).toHaveBeenCalledTimes(2));
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Clear selection' }));
+    await waitFor(() => expect(native.plugin.clearBlockingSelection).toHaveBeenCalled());
+    await waitFor(async () => {
+      const settings = (await storage.get('mobileSettings', 'mobile')) as MobileSettings;
+      expect(settings.blocking.selection).toEqual({ apps: 0, categories: 0, webDomains: 0 });
+    });
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Open Screen Time access settings' }));
+    expect(native.plugin.openSettings).toHaveBeenCalledWith({ target: 'screenTime' });
+
+    fireEvent.click(within(overlay).getByRole('switch', { name: 'Block distracting apps during focus' }));
+    await waitFor(async () => {
+      const settings = (await storage.get('mobileSettings', 'mobile')) as MobileSettings;
+      expect(settings.blocking.enabled).toBe(true);
+    });
+  });
+
+  it('explains when Screen Time blocking is unavailable without the Family Controls entitlement', async () => {
+    const native = installFakeNative({ platform: 'ios', status: { screenTime: false, screenTimeAvailable: false } });
+    renderMobile({ platform: 'ios' });
+    await screen.findByRole('region', { name: 'Calendar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    const settingsOverlay = await screen.findByTestId('overlay-settings');
+    fireEvent.click(within(settingsOverlay).getByRole('button', { name: /App blocking/ }));
+    const overlay = await screen.findByTestId('overlay-blocking');
+    expect(within(overlay).getByText('Unavailable')).toBeInTheDocument();
+    expect(within(overlay).getByText(/Family Controls entitlement/i)).toBeInTheDocument();
+    expect(within(overlay).getByRole('button', { name: 'Choose apps with Screen Time' })).toBeDisabled();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Allow Screen Time access' }));
+    expect(native.plugin.requestPermissions).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('screen-time-disclosure')).not.toBeInTheDocument();
+  });
+
+  it('saves quiet hours and lock-screen privacy and passes them to native reminders', async () => {
+    const native = installFakeNative();
+    const { storage } = renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    const overlay = await screen.findByTestId('overlay-settings');
+    fireEvent.click(within(overlay).getByRole('switch', { name: 'Quiet hours' }));
+    const start = await within(overlay).findByLabelText('Quiet hours start');
+    const end = within(overlay).getByLabelText('Quiet hours end');
+    expect(start).toHaveValue('22:00');
+    expect(end).toHaveValue('07:00');
+    fireEvent.change(start, { target: { value: '23:30' } });
+    fireEvent.change(end, { target: { value: '06:15' } });
+    const hideDetails = within(overlay).getByRole('switch', { name: 'Hide block details in notifications' });
+    expect(hideDetails).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(hideDetails);
+    await waitFor(async () => {
+      const settings = (await storage.get('mobileSettings', 'mobile')) as MobileSettings;
+      expect(settings.notifications.hideDetails).toBe(false);
+    });
+    fireEvent.click(hideDetails);
+
+    await waitFor(async () => {
+      const settings = (await storage.get('mobileSettings', 'mobile')) as MobileSettings;
+      expect(settings.notifications.quietHours).toEqual({ enabled: true, startMinutes: 1410, endMinutes: 375 });
+      expect(settings.notifications.hideDetails).toBe(true);
+    });
+    await waitFor(() => {
+      const calls = native.plugin.scheduleReminders.mock.calls;
+      const last = calls[calls.length - 1]?.[0] as { hideDetails?: boolean } | undefined;
+      expect(last?.hideDetails).toBe(true);
+    });
+  });
+
+  it('syncs the focus session to the iOS Live Activity through start, pause, resume and end', async () => {
+    const native = installFakeNative({ platform: 'ios', status: { screenTime: true, screenTimeAvailable: true } });
+    renderMobile({ platform: 'ios' });
+    await screen.findByRole('region', { name: 'Calendar' });
+    await waitFor(() => {
+      const calls = native.plugin.updateLiveActivity.mock.calls;
+      expect((calls[calls.length - 1]?.[0] as { status?: string } | undefined)?.status).toBe('idle');
+    });
+
+    const blockButtons = await screen.findAllByRole('button', { name: /^lunch,/ });
+    fireEvent.click(blockButtons[0] as HTMLElement);
+    const sheet = await screen.findByTestId('block-detail-sheet');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Start focus' }));
+    const overlay = await screen.findByTestId('overlay-focus');
+    await waitFor(() => {
+      const calls = native.plugin.updateLiveActivity.mock.calls;
+      const last = calls[calls.length - 1]?.[0] as { status?: string; title?: string; chronometerBase?: number } | undefined;
+      expect(last?.status).toBe('running');
+      expect(last?.title).toBeTruthy();
+      expect(typeof last?.chronometerBase).toBe('number');
+    });
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Pause' }));
+    await waitFor(() => {
+      const calls = native.plugin.updateLiveActivity.mock.calls;
+      const last = calls[calls.length - 1]?.[0] as { status?: string; paused?: boolean } | undefined;
+      expect(last?.status).toBe('paused');
+      expect(last?.paused).toBe(true);
+    });
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Resume' }));
+    await waitFor(() => {
+      const calls = native.plugin.updateLiveActivity.mock.calls;
+      expect((calls[calls.length - 1]?.[0] as { status?: string } | undefined)?.status).toBe('running');
+    });
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Complete' }));
+    const summary = await screen.findByRole('dialog', { name: 'Focus session complete' });
+    fireEvent.click(within(summary).getByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      const calls = native.plugin.updateLiveActivity.mock.calls;
+      expect((calls[calls.length - 1]?.[0] as { status?: string } | undefined)?.status).toBe('idle');
+    });
+  });
+
+  it('opens a shared image in brain dump and saves it with the journal entry', async () => {
+    const native = installFakeNative({ platform: 'ios' });
+    const { storage } = renderMobile({ platform: 'ios' });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const baselineEntries = (await listCollection(storage, 'journalEntries')).length;
+
+    native.setLaunchIntent({
+      action: 'share',
+      text: 'Call the plumber tomorrow',
+      image: 'data:image/png;base64,iVBORw0KGgo=',
+    });
+    native.emit('intent', {});
+    const overlay = await screen.findByTestId('overlay-braindump');
+    expect(within(overlay).getByLabelText('Brain dump text')).toHaveValue('Call the plumber tomorrow');
+    expect(await within(overlay).findByAltText('Shared image')).toBeInTheDocument();
+    await within(overlay).findByRole('list', { name: 'Brain dump drafts' });
+    fireEvent.click(within(overlay).getByRole('button', { name: /^Add 1 task$/ }));
+    await waitFor(() => expect(screen.queryByTestId('overlay-braindump')).not.toBeInTheDocument());
+    await waitFor(async () => {
+      const entries = await listCollection<JournalEntry>(storage, 'journalEntries');
+      expect(entries).toHaveLength(baselineEntries + 1);
+      const saved = entries.find((entry) => entry.attachments.some((attachment) => attachment.name === 'Shared image'));
+      expect(saved?.attachments[0]?.mimeType).toBe('image/png');
+    });
   });
 });
 

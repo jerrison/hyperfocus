@@ -222,6 +222,7 @@ public class SuperfocusNativePlugin extends Plugin {
             }
             BlockingStore.setActiveBlockIds(getContext(), activeBlockIds);
         }
+        BlockingStore.setHideDetails(getContext(), call.getBoolean("hideDetails", true));
         BlockingStore.setReminders(getContext(), json);
         ReminderScheduler.reschedule(getContext(), json);
         call.resolve();
