@@ -101,9 +101,19 @@ public final class ReminderScheduler {
                 // Malformed reminder payloads are ignored; the next sync replaces them.
             }
         }
-        for (String id : snoozedIdsToCancel(previousIds, scheduled)) {
-            cancelSnoozed(context, alarmManager, id);
+        Set<String> snoozedIds = BlockingStore.getSnoozedIds(context);
+        if (remindersJson == null || remindersJson.isEmpty()) {
+            Set<String> toCancel = new HashSet<>(snoozedIds);
+            toCancel.addAll(snoozedIdsToCancel(previousIds, scheduled));
+            for (String id : toCancel) cancelSnoozed(context, alarmManager, id);
+            snoozedIds.clear();
+        } else {
+            for (String id : snoozedIdsToCancel(previousIds, scheduled)) {
+                cancelSnoozed(context, alarmManager, id);
+                snoozedIds.remove(id);
+            }
         }
+        BlockingStore.setSnoozedIds(context, snoozedIds);
         BlockingStore.setReminderIds(context, scheduled);
         scheduleDailyRefresh(context, alarmManager);
     }
@@ -111,10 +121,13 @@ public final class ReminderScheduler {
     public static void scheduleNext(Context context, Intent fired) {
         if (fired == null) return;
         String recurrence = fired.getStringExtra("recurrence");
-        if (recurrence == null || recurrence.isEmpty()) return;
+        String id = fired.getStringExtra("id");
+        if (recurrence == null || recurrence.isEmpty()) {
+            BlockingStore.setReminderIds(context, nextReminderIds(BlockingStore.getReminderIds(context), id, null));
+            return;
+        }
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarmManager == null) return;
-        String id = fired.getStringExtra("id");
         String occurrenceDate = fired.getStringExtra("occurrenceDate");
         String seriesStartDate = fired.getStringExtra("seriesStartDate");
         String title = fired.getStringExtra("title");

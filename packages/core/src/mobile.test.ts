@@ -208,6 +208,19 @@ describe('mobile reminder schedule', () => {
     expect(reminders[0]?.occurrenceDate).toBe('2027-01-10');
   });
 
+  it('keeps the next occurrence of a recurring block beyond the horizon', () => {
+    const from = new Date(timestampFor('2026-12-29', 10 * 60));
+    const weekly = block({
+      title: 'Weekly review',
+      type: 'event',
+      startTime: timestampFor('2026-12-21', 9 * 60),
+      endTime: timestampFor('2026-12-21', 10 * 60),
+      recurrence: 'FREQ=WEEKLY;BYDAY=MO',
+    });
+    const reminders = buildReminderSchedule({ blocks: [weekly], from, leadSeconds: 0, enabled: true });
+    expect(reminders.map((reminder) => reminder.occurrenceDate)).toEqual(['2027-01-04']);
+  });
+
   it('expands recurring blocks and respects the horizon', () => {
     const from = new Date(timestampFor('2026-12-27', 10 * 60));
     const daily = block({

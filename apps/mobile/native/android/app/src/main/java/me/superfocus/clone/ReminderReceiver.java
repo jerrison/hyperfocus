@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import java.util.Set;
 import androidx.core.app.NotificationCompat;
 
 public class ReminderReceiver extends BroadcastReceiver {
@@ -24,6 +25,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         String id = intent.getStringExtra("id");
         if (ACTION_DISMISS.equals(action)) {
             cancel(context, id);
+            removeSnoozedId(context, id);
             return;
         }
         if (ACTION_SNOOZE.equals(action)) {
@@ -33,6 +35,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         }
         if (!ACTION_REMINDER.equals(action)) return;
         boolean snoozed = intent.getBooleanExtra("snoozed", false);
+        if (snoozed) removeSnoozedId(context, id);
         Notifications.ensureChannels(context);
         String title = intent.getStringExtra("title");
         String body = intent.getStringExtra("body");
@@ -98,6 +101,9 @@ public class ReminderReceiver extends BroadcastReceiver {
         boolean clock24 = source.getBooleanExtra("clock24", true);
         long startMs = source.getLongExtra("startMs", 0L);
         intent.putExtra("body", ReminderTime.snoozeBody(startMinutes, clock24, startMs, now));
+        Set<String> snoozedIds = BlockingStore.getSnoozedIds(context);
+        if (id != null) snoozedIds.add(id);
+        BlockingStore.setSnoozedIds(context, snoozedIds);
         PendingIntent pendingIntent = PendingIntent.getBroadcast(
             context,
             requestCode(id + ":snoozed"),
@@ -129,6 +135,12 @@ public class ReminderReceiver extends BroadcastReceiver {
         target.putExtra("recurrence", source.getStringExtra("recurrence"));
         target.putExtra("seriesStartDate", source.getStringExtra("seriesStartDate"));
         target.putExtra("recurrenceExceptions", source.getStringExtra("recurrenceExceptions"));
+    }
+
+    private static void removeSnoozedId(Context context, String id) {
+        if (id == null) return;
+        Set<String> snoozedIds = BlockingStore.getSnoozedIds(context);
+        if (snoozedIds.remove(id)) BlockingStore.setSnoozedIds(context, snoozedIds);
     }
 
     private static void cancel(Context context, String id) {

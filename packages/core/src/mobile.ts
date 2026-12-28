@@ -138,9 +138,20 @@ export function buildReminderSchedule(input: ReminderScheduleInput): MobileRemin
   const farEndKey = addDays(fromKey, 366);
   const recurringBlocks = input.blocks.filter((block) => block.recurrence);
   const singleBlocks = input.blocks.filter((block) => !block.recurrence);
+  const horizonOccurrences = expandBlocks([...recurringBlocks], fromKey, horizonEndKey);
+  const recurringWithHorizon = new Set(horizonOccurrences.map((occurrence) => occurrence.block.id));
+  const nextBeyondHorizon = recurringBlocks.flatMap((block) => {
+    if (recurringWithHorizon.has(block.id)) return [];
+    const next = expandBlocks([block], fromKey, farEndKey).find(
+      (occurrence) => Date.parse(timestampFor(occurrence.dateKey, occurrence.startMinutes)) - input.leadSeconds * 1_000 > fromMs,
+    );
+    return next ? [next] : [];
+  });
+  const beyondKeys = new Set(nextBeyondHorizon.map((occurrence) => `${occurrence.block.id}:${occurrence.dateKey}`));
   const occurrences = [
     ...expandBlocks([...singleBlocks], fromKey, farEndKey),
-    ...expandBlocks([...recurringBlocks], fromKey, horizonEndKey),
+    ...horizonOccurrences,
+    ...nextBeyondHorizon,
   ];
   const leadMs = input.leadSeconds * 1_000;
   const clock24 = input.clock24 ?? true;
@@ -152,8 +163,8 @@ export function buildReminderSchedule(input: ReminderScheduleInput): MobileRemin
     const startMs = Date.parse(timestampFor(occurrence.dateKey, occurrence.startMinutes));
     const atMs = startMs - leadMs;
     if (atMs <= fromMs) continue;
-    if (block.recurrence && atMs > fromMs + horizonMs) continue;
     const id = `${block.id}:${occurrence.dateKey}`;
+    if (block.recurrence && atMs > fromMs + horizonMs && !beyondKeys.has(id)) continue;
     if (seen.has(id)) continue;
     seen.add(id);
     reminders.push({
