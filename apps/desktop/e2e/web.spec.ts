@@ -143,6 +143,16 @@ test('the web build (mobile companion bundle) runs the companion flows', async (
   await expect(summary).toBeVisible();
   await summary.getByRole('button', { name: 'Close' }).click();
 
+  await nav.getByRole('button', { name: 'Stats', exact: true }).click();
+  const statsRegion = page.getByRole('region', { name: 'Stats', exact: true });
+  await expect(statsRegion).toBeVisible();
+  await expect(statsRegion.getByRole('region', { name: 'Coach read' })).toBeVisible();
+  await expect(statsRegion.getByRole('region', { name: 'Where time went' })).toBeVisible();
+  await expect(statsRegion.getByRole('region', { name: 'Energy' })).toBeVisible();
+  await expect(statsRegion.getByRole('region', { name: 'Habits' })).toBeVisible();
+  await statsRegion.getByRole('group', { name: 'Stats period' }).getByRole('button', { name: 'Today', exact: true }).click();
+  await expect(page.getByTestId('stats-range')).toContainText('Today ·');
+
   await page.reload();
   await page.waitForFunction(() => !document.body.innerText.includes('Loading…'));
   await expect(page.getByRole('dialog', { name: 'Welcome to Superfocus' })).toBeHidden();
