@@ -16,3 +16,17 @@ A change gets a branch of its own from fresh `main` and reaches `main` through o
 
 - Review bot: Greptile, `docs/agents/greptile.md`
 - **Every Greptile issue is addressed before merging:** each one fixed test-first, or replied to in its thread with the reason the change stands; every thread resolved and Greptile's review of the tip ended or its page says to stop; never merge with an open Greptile thread.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in Linear, project Hyperfocus (team GTD), not GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels, mapped to Linear labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
