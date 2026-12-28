@@ -64,7 +64,7 @@ import { cn } from '../lib/cn';
 import { formatDeadline, formatEstimate } from '../lib/format';
 import { resolveGoalColors } from '../lib/goalColors';
 import { Icon, goalIcon } from '../lib/icons';
-import { useUiStore } from '../state/uiStore';
+import { useResolvedTheme, useUiStore } from '../state/uiStore';
 
 function TaskRow({
   task,
@@ -87,8 +87,8 @@ function TaskRow({
   onSelectTask: (task: Task) => void;
   onToggleTask: (task: Task) => void;
 }) {
-  const theme = useUiStore((state) => state.theme);
-  const colors = resolveGoalColors(goal.color, theme === 'dark');
+  const isDark = useResolvedTheme() === 'dark';
+  const colors = resolveGoalColors(goal.color, isDark);
   const finishable = canCompleteTask(task);
   const completed = task.isHabit ? isTaskCompletedOn(task, todayKey) : task.completedAt !== null;
   const estimate = formatEstimate(task.estimatedMinutes);
@@ -244,8 +244,8 @@ function GoalGroup({
   onReopenGoal,
   onDeleteGoal,
 }: GoalGroupProps) {
-  const theme = useUiStore((state) => state.theme);
-  const colors = resolveGoalColors(goal.color, theme === 'dark');
+  const isDark = useResolvedTheme() === 'dark';
+  const colors = resolveGoalColors(goal.color, isDark);
   const [addingTask, setAddingTask] = useState(false);
   const [draftTask, setDraftTask] = useState('');
 

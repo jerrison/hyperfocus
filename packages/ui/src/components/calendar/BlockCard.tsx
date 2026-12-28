@@ -22,6 +22,8 @@ export interface BlockCardProps {
   onPointerDownResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onPointerDownResizeEnd: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleComplete: () => void;
+  showCompleteButton?: boolean;
+  compact?: boolean;
 }
 
 export function BlockCard({
@@ -39,6 +41,8 @@ export function BlockCard({
   onPointerDownResizeStart,
   onPointerDownResizeEnd,
   onToggleComplete,
+  showCompleteButton = true,
+  compact: compactLayout = false,
 }: BlockCardProps) {
   const isProtected = block.type === 'protected';
   const durationHours = Math.max(endHours - startHours, 0.25);
@@ -68,8 +72,8 @@ export function BlockCard({
     : {
         top,
         height,
-        left: `calc(${slot.left}% + 2px)`,
-        width: `calc(${slot.width}% - 4px)`,
+        left: compactLayout ? `${slot.left}%` : `calc(${slot.left}% + 2px)`,
+        width: compactLayout ? `${slot.width}%` : `calc(${slot.width}% - 4px)`,
         zIndex: dragging ? 40 : slot.zIndex,
         backgroundColor: selected ? colors.eventSelectedColor : colors.eventColor,
         borderColor: selected ? colors.eventSelectedColor : colors.lineColor,
@@ -129,7 +133,7 @@ export function BlockCard({
           </span>
         ) : null}
       </div>
-      {isTask && !compact ? (
+      {isTask && !compact && showCompleteButton ? (
         <button
           type="button"
           aria-label={block.isCompleted ? `Reopen ${block.title}` : `Complete ${block.title}`}
@@ -139,18 +143,22 @@ export function BlockCard({
             onToggleComplete();
           }}
           onPointerDown={(event) => event.stopPropagation()}
-          className="absolute right-1 bottom-1 z-20 flex size-4 cursor-pointer items-center justify-center rounded-full border"
-          style={{
-            borderColor: 'color-mix(in oklch, currentColor 45%, transparent)',
-            backgroundColor: block.isCompleted ? 'currentColor' : 'transparent',
-          }}
+          className="absolute right-0 bottom-0 z-20 flex size-12 cursor-pointer items-center justify-center"
         >
-          <Icon
-            icon={CheckIcon}
-            size={10}
-            className={block.isCompleted ? '' : 'opacity-0'}
-            style={block.isCompleted ? { color: colors.eventColor } : undefined}
-          />
+          <span
+            className="flex size-4 items-center justify-center rounded-full border"
+            style={{
+              borderColor: 'color-mix(in oklch, currentColor 45%, transparent)',
+              backgroundColor: block.isCompleted ? 'currentColor' : 'transparent',
+            }}
+          >
+            <Icon
+              icon={CheckIcon}
+              size={10}
+              className={block.isCompleted ? '' : 'opacity-0'}
+              style={block.isCompleted ? { color: colors.eventColor } : undefined}
+            />
+          </span>
         </button>
       ) : null}
     </div>

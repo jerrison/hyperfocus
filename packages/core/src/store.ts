@@ -21,6 +21,7 @@ import {
   loopRunSchema,
   loopSchema,
   milestoneSchema,
+  mobileSettingsSchema,
   musicSettingsSchema,
   noticeSchema,
   reminderSettingsSchema,
@@ -67,6 +68,7 @@ export const collectionSchemas = {
   attentionBudgetDays: attentionBudgetDaySchema,
   topThingSettings: topThingSettingsSchema,
   topThingDays: topThingDaySchema,
+  mobileSettings: mobileSettingsSchema,
 } satisfies Record<CollectionName, z.ZodType<{ id: string }>>;
 
 export function createLocalStore(adapter: StorageAdapter) {
@@ -110,6 +112,7 @@ export function createLocalStore(adapter: StorageAdapter) {
     }),
     topThingSettings: createCollection({ adapter, name: 'topThingSettings', schema: collectionSchemas.topThingSettings }),
     topThingDays: createCollection({ adapter, name: 'topThingDays', schema: collectionSchemas.topThingDays }),
+    mobileSettings: createCollection({ adapter, name: 'mobileSettings', schema: collectionSchemas.mobileSettings }),
   };
 }
 

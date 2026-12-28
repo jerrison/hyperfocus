@@ -86,6 +86,7 @@ export const taskSchema = z.object({
   isHabit: z.boolean(),
   recurrence: z.string().nullable(),
   completedAt: timestampSchema.nullable(),
+  completionDates: z.array(dateKeySchema).default([]),
   order: z.number().int().nonnegative().default(0),
   createdAt: timestampSchema,
 });
@@ -181,7 +182,7 @@ export type Block = z.infer<typeof blockSchema>;
 
 export const calendarSettingsSchema = z.object({
   id: z.literal('calendar'),
-  view: z.enum(['day', 'week', 'month']).default('week'),
+  view: z.enum(['day', 'threeDays', 'week', 'month']).default('week'),
   hourHeight: z.number().int().positive().default(72),
   timeFormat: z.enum(['24h', '12h']).default('24h'),
   sleepWakeUpMinutes: z.number().int().min(0).max(1440).default(420),
@@ -350,6 +351,18 @@ export type JournalEntrySource = z.infer<typeof journalEntrySourceSchema>;
 export const journalEntryFormatSchema = z.enum(['plain', 'markdown']);
 export type JournalEntryFormat = z.infer<typeof journalEntryFormatSchema>;
 
+export const journalAttachmentSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['photo', 'voice']),
+  dataUrl: z.string().min(1),
+  name: z.string().default(''),
+  mimeType: z.string().default(''),
+  durationMs: z.number().int().nonnegative().nullable().default(null),
+  transcript: z.string().nullable().default(null),
+  createdAt: timestampSchema,
+});
+export type JournalAttachment = z.infer<typeof journalAttachmentSchema>;
+
 export const journalEntrySchema = z.object({
   id: journalEntryIdSchema,
   body: z.string(),
@@ -361,6 +374,7 @@ export const journalEntrySchema = z.object({
   format: journalEntryFormatSchema.default('plain'),
   showOnCalendar: z.boolean().default(false),
   tags: z.array(z.string()).default([]),
+  attachments: z.array(journalAttachmentSchema).default([]),
   source: journalEntrySourceSchema.default('local'),
   externalId: z.string().nullable().default(null),
 });
@@ -400,6 +414,7 @@ export const coachMessageSchema = z.object({
   createdAt: timestampSchema,
   suggestions: z.array(z.string()).default([]),
   proposal: coachProposalSchema.nullable().default(null),
+  attachments: z.array(journalAttachmentSchema).default([]),
   source: z.enum(['local', 'llm']).default('local'),
 });
 export type CoachMessage = z.infer<typeof coachMessageSchema>;
@@ -762,3 +777,43 @@ export const topThingSettingsSchema = z.object({
 export type TopThingSettings = z.infer<typeof topThingSettingsSchema>;
 
 export const defaultTopThingSettings: TopThingSettings = topThingSettingsSchema.parse({ id: 'topThing' });
+
+export const mobileBlockedAppSchema = z.object({
+  packageName: z.string().min(1),
+  label: z.string().min(1),
+});
+export type MobileBlockedApp = z.infer<typeof mobileBlockedAppSchema>;
+
+export const mobileBlockingSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  mode: z.enum(['block', 'allow']).default('block'),
+  apps: z.array(mobileBlockedAppSchema).default([]),
+  lockDuringFocus: z.boolean().default(true),
+});
+export type MobileBlockingSettings = z.infer<typeof mobileBlockingSettingsSchema>;
+
+export const mobileNotificationSettingsSchema = z.object({
+  enabled: z.boolean().default(true),
+  leadSeconds: z.number().int().min(0).max(3600).default(120),
+});
+export type MobileNotificationSettings = z.infer<typeof mobileNotificationSettingsSchema>;
+
+export const mobileWidgetSettingsSchema = z.object({
+  enabled: z.boolean().default(true),
+});
+export type MobileWidgetSettings = z.infer<typeof mobileWidgetSettingsSchema>;
+
+export const mobileSettingsSchema = z.object({
+  id: z.literal('mobile'),
+  blocking: mobileBlockingSettingsSchema.default({
+    enabled: false,
+    mode: 'block',
+    apps: [],
+    lockDuringFocus: true,
+  }),
+  notifications: mobileNotificationSettingsSchema.default({ enabled: true, leadSeconds: 120 }),
+  widgets: mobileWidgetSettingsSchema.default({ enabled: true }),
+});
+export type MobileSettings = z.infer<typeof mobileSettingsSchema>;
+
+export const defaultMobileSettings: MobileSettings = mobileSettingsSchema.parse({ id: 'mobile' });

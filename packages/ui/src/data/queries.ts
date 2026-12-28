@@ -12,10 +12,12 @@ import {
   getAttentionBudgetDay,
   getAttentionBudgetSettings,
   getBlockingSettings,
+  getMobileSettings,
   getTopThingSettings,
   listBlockingPresets,
   loadBlockingState,
   saveLoop,
+  saveMobileSettings,
   toDateKey,
   type AppSettings,
   type Block,
@@ -32,6 +34,8 @@ import {
   type Loop,
   type LoopRun,
   type Milestone,
+  type MobileSettings,
+  type MobileSettingsPatch,
   type MusicSettings,
   type Notice,
   type ReminderSettings,
@@ -78,6 +82,7 @@ export const queryKeys = {
   budgetSnapshot: ['budgetSnapshot'] as const,
   topThingSettings: ['topThingSettings'] as const,
   topThingDays: ['topThingDays'] as const,
+  mobileSettings: ['mobileSettings'] as const,
 };
 
 export function useSeasons() {
@@ -627,4 +632,27 @@ export function useTopThingSettings() {
 export function useTopThingDays() {
   const store = useLocalStore();
   return useQuery({ queryKey: queryKeys.topThingDays, queryFn: () => store.topThingDays.list() });
+}
+
+export function useMobileSettings() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.mobileSettings, queryFn: () => getMobileSettings(store) });
+}
+
+let mobileSettingsSaveQueue: Promise<unknown> = Promise.resolve();
+
+export function useSaveMobileSettings() {
+  const store = useLocalStore();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: MobileSettingsPatch) => {
+      const next = mobileSettingsSaveQueue.then(() => saveMobileSettings(store, patch));
+      mobileSettingsSaveQueue = next.catch(() => undefined);
+      return next;
+    },
+    onSuccess: (settings: MobileSettings) => {
+      queryClient.setQueryData(queryKeys.mobileSettings, settings);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.mobileSettings });
+    },
+  });
 }

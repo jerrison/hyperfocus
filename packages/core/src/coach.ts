@@ -281,6 +281,7 @@ export interface AppendCoachMessageInput {
   body: string;
   suggestions?: string[];
   proposal?: CoachProposal | null;
+  attachments?: CoachMessage['attachments'];
   source?: CoachMessage['source'];
   now?: Date;
 }
@@ -298,6 +299,7 @@ export async function appendCoachMessage(store: LocalStore, input: AppendCoachMe
     createdAt,
     suggestions: input.suggestions ?? [],
     proposal: input.proposal ?? null,
+    attachments: input.attachments ?? [],
     source: input.source ?? 'local',
   });
   await store.coachMessages.save(message);
@@ -1066,8 +1068,10 @@ export function buildCoachSystemPrompt(ctx: CoachContext): string {
 export interface AskCoachInput {
   threadId?: CoachThreadId | null;
   prompt: string;
+  attachments?: CoachMessage['attachments'];
   now?: Date;
   fetchImpl?: typeof fetch;
+  localOnly?: boolean;
 }
 
 export interface AskCoachResult {
@@ -1081,22 +1085,36 @@ export interface AskCoachResult {
 export async function askCoach(store: LocalStore, input: AskCoachInput): Promise<AskCoachResult> {
   const now = input.now ?? new Date();
   const prompt = input.prompt.trim();
-  if (!prompt) throw new Error('A prompt is required');
+  const attachments = input.attachments ?? [];
+  if (!prompt && attachments.length === 0) throw new Error('A prompt is required');
   const ctx = await loadCoachContext(store, now);
-  const reply = respondLocally(ctx, prompt);
+  const reply = respondLocally(ctx, prompt || (attachments.some((item) => item.kind === 'photo') ? 'I shared a photo with you.' : 'I shared a voice note with you.'));
+  if (attachments.length > 0 && reply.intent === 'fallback') {
+    const hasPhoto = attachments.some((item) => item.kind === 'photo');
+    const hasVoice = attachments.some((item) => item.kind === 'voice');
+    const lead = hasPhoto && hasVoice ? 'I got your photo and voice note. ' : hasPhoto ? 'I can see the photo you shared. ' : 'I got your voice note. ';
+    reply.body = `${lead}${reply.body}`;
+  }
 
   if (reply.action === 'startDailySync' || reply.action === 'startWeeklySync') {
     return { thread: null, userMessage: null, coachMessage: null, reply, usedProvider: false };
   }
 
+  const titleSource = prompt || (attachments.some((item) => item.kind === 'photo') ? 'Shared a photo' : 'Shared a voice note');
   const thread = input.threadId
-    ? (await store.coachThreads.get(input.threadId)) ?? (await createCoachThread(store, { title: prompt.slice(0, 48), now }))
-    : await createCoachThread(store, { title: prompt.slice(0, 48), now });
-  const userMessage = await appendCoachMessage(store, { threadId: thread.id, role: 'user', body: prompt, now });
+    ? (await store.coachThreads.get(input.threadId)) ?? (await createCoachThread(store, { title: titleSource.slice(0, 48), now }))
+    : await createCoachThread(store, { title: titleSource.slice(0, 48), now });
+  const userMessage = await appendCoachMessage(store, {
+    threadId: thread.id,
+    role: 'user',
+    body: prompt || (attachments.some((item) => item.kind === 'photo') ? 'Shared a photo' : 'Shared a voice note'),
+    attachments,
+    now,
+  });
   const settings = await getAppSettings(store);
   const provider = settings.coach.provider;
 
-  if (provider.mode === 'openai-compatible' && provider.baseUrl.trim() && provider.model.trim()) {
+  if (!input.localOnly && provider.mode === 'openai-compatible' && provider.baseUrl.trim() && provider.model.trim()) {
     try {
       const history = (await getCoachMessages(store, thread.id)).slice(-12).map((message) => ({
         role: message.role === 'user' ? ('user' as const) : ('assistant' as const),

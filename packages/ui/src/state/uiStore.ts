@@ -1,10 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { toDateKey, type BlockId, type CoachThreadId, type DateKey, type GoalId, type JournalEntryId, type TaskId } from '@superfocus/core';
 
-export type Theme = 'light' | 'dark';
-export type CalendarView = 'day' | 'week' | 'month';
+export type Theme = 'light' | 'dark' | 'system';
+export type ResolvedTheme = 'light' | 'dark';
+export type CalendarView = 'day' | 'threeDays' | 'week' | 'month';
 export type SeasonFlow = 'plan' | 'wrap' | 'restart';
 export type SettingsTab =
   | 'general'
@@ -42,7 +43,7 @@ interface UiState {
   toggleRightPanel: () => void;
   selectedBlockId: BlockId | null;
   selectedOccurrenceDate: DateKey | null;
-  selectBlock: (blockId: BlockId, occurrenceDate: DateKey) => void;
+  selectBlock: (blockId: BlockId, occurrenceDate: DateKey | null) => void;
   clearSelection: () => void;
   selectedGoalId: GoalId | null;
   toggleGoalFilter: (goalId: GoalId) => void;
@@ -92,9 +93,13 @@ interface UiState {
 export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
-      theme: 'light',
+      theme: 'system',
       setTheme: (theme) => set({ theme }),
-      toggleTheme: () => set((state) => ({ theme: state.theme === 'light' ? 'dark' : 'light' })),
+      toggleTheme: () =>
+        set((state) => {
+          const resolved = resolveTheme(state.theme, systemPrefersDark());
+          return { theme: resolved === 'dark' ? 'light' : 'dark' };
+        }),
       view: 'week',
       setView: (view) => set({ view }),
       currentDate: toDateKey(new Date()),
@@ -171,13 +176,44 @@ export const useUiStore = create<UiState>()(
   ),
 );
 
+function systemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+export function resolveTheme(theme: Theme, prefersDark: boolean): ResolvedTheme {
+  if (theme === 'system') return prefersDark ? 'dark' : 'light';
+  return theme;
+}
+
+function useSystemPrefersDark(): boolean {
+  const [prefersDark, setPrefersDark] = useState(systemPrefersDark);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setPrefersDark(query.matches);
+    update();
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
+  return prefersDark;
+}
+
+export function useResolvedTheme(): ResolvedTheme {
+  const theme = useUiStore((state) => state.theme);
+  const prefersDark = useSystemPrefersDark();
+  return resolveTheme(theme, prefersDark);
+}
+
 export function useApplyTheme(): void {
   const theme = useUiStore((state) => state.theme);
+  const prefersDark = useSystemPrefersDark();
+  const resolved = resolveTheme(theme, prefersDark);
 
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle('dark', theme === 'dark');
-    root.setAttribute('data-theme', theme);
-    root.style.colorScheme = theme;
-  }, [theme]);
+    root.classList.toggle('dark', resolved === 'dark');
+    root.setAttribute('data-theme', resolved);
+    root.style.colorScheme = resolved;
+  }, [resolved]);
 }

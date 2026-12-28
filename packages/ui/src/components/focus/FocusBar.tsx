@@ -4,19 +4,17 @@ import { resumeLabel, toDateKey } from '@superfocus/core';
 import { useFocus, useFocusClock } from '../../focus/FocusContext';
 import { cn } from '../../lib/cn';
 import { resolveGoalColors } from '../../lib/goalColors';
-import { useUiStore } from '../../state/uiStore';
+import { useResolvedTheme, useUiStore } from '../../state/uiStore';
 import { IconButton } from '../ui/IconButton';
 
 export function FocusBar() {
   const { snapshot, command } = useFocus();
   const clock = useFocusClock();
-  const theme = useUiStore((state) => state.theme);
   const selectBlock = useUiStore((state) => state.selectBlock);
   const navigate = useNavigate();
+  const isDark = useResolvedTheme() === 'dark';
 
   if (snapshot.status === 'idle') return null;
-
-  const isDark = theme === 'dark';
   const colors = resolveGoalColors(snapshot.currentTask?.goalColor, isDark);
   const title = snapshot.currentTask?.title ?? 'Focus';
   const paused = snapshot.status === 'paused';

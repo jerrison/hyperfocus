@@ -5,8 +5,10 @@
   "description": "Superfocus clone mobile companion shell (Capacitor) for Android and iOS",
   "scripts": {
     "build:web": "pnpm --filter @superfocus/ui build",
-    "sync": "pnpm build:web && cap sync",
-    "add:android": "cap add android",
+    "sync": "pnpm build:web && cap sync && node scripts/apply-android-overlay.mjs",
+    "add:android": "cap add android && node scripts/apply-android-overlay.mjs",
+    "android:overlay": "node scripts/apply-android-overlay.mjs",
+    "test:android:emulator": "node scripts/android-emulator-e2e.mjs",
     "add:ios": "cap add ios",
     "open:android": "cap open android",
     "open:ios": "cap open ios",

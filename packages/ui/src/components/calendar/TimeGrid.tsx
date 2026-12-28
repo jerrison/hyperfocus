@@ -47,7 +47,7 @@ interface DragState {
 
 export interface TimeGridProps {
   dates: DateKey[];
-  view: 'day' | 'week';
+  view: 'day' | 'threeDays' | 'week';
   blocksByDate: Map<DateKey, DayBlock[]>;
   allDayByDate: Map<DateKey, AllDayItem[]>;
   stackByDate: Map<DateKey, Task[]>;
@@ -66,8 +66,11 @@ export interface TimeGridProps {
   ) => void;
   onToggleBlockComplete: (block: Block, occurrenceDate: DateKey) => void;
   onToggleTaskComplete: (task: Task) => void;
+  showCompleteButton?: boolean;
   onToggleMilestoneComplete: (milestone: Milestone) => void;
   onSelectJournal?: (entry: JournalEntry) => void;
+  timeColumnWidth?: number;
+  compact?: boolean;
 }
 
 function sleepSegments(wakeUpMinutes: number, windDownMinutes: number): { start: number; end: number }[] {
@@ -97,8 +100,11 @@ export function TimeGrid({
   onCommitDrag,
   onToggleBlockComplete,
   onToggleTaskComplete,
+  showCompleteButton = true,
   onToggleMilestoneComplete,
   onSelectJournal,
+  timeColumnWidth = TIME_COLUMN_WIDTH,
+  compact = false,
 }: TimeGridProps) {
   const hourHeight = settings.hourHeight;
   const clock24 = settings.timeFormat === '24h';
@@ -285,9 +291,12 @@ export function TimeGrid({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {view === 'week' ? (
-        <div data-testid="week-header" className="flex h-12 shrink-0 items-center border-b border-border">
-          <div className="shrink-0" style={{ width: TIME_COLUMN_WIDTH }} />
+      {view !== 'day' ? (
+        <div
+          data-testid="week-header"
+          className={cn('flex shrink-0 items-center border-b border-border', compact ? 'h-9' : 'h-12')}
+        >
+          <div className="shrink-0" style={{ width: timeColumnWidth }} />
           <div className="flex min-w-0 flex-1">
             {dates.map((dateKey) => {
               const date = fromDateKey(dateKey);
@@ -314,7 +323,7 @@ export function TimeGrid({
       {hasAllDay ? (
         <AllDayRow
           dates={dates}
-          view={view}
+          view={view === 'day' ? 'day' : 'week'}
           todayKey={todayKey}
           itemsByDate={allDayByDate}
           goalColors={goalColors}
@@ -322,15 +331,22 @@ export function TimeGrid({
           onToggleTaskComplete={onToggleTaskComplete}
           onToggleMilestoneComplete={onToggleMilestoneComplete}
           onSelectJournal={onSelectJournal}
+          compact={compact}
+          timeColumnWidth={timeColumnWidth}
         />
       ) : null}
       <div ref={scrollRef} className="calendar-content relative min-h-0 flex-1 overflow-y-auto">
         <div className="relative flex select-none" style={{ height: totalHeight }}>
-          <div className="relative z-10 shrink-0 bg-card" style={{ width: TIME_COLUMN_WIDTH }}>
+          <div className="relative z-10 shrink-0 bg-card" style={{ width: timeColumnWidth }}>
             {Array.from({ length: LAST_HOUR - FIRST_HOUR }, (_, index) => index + FIRST_HOUR).map((hour) => (
               <div key={hour} className="relative" style={{ height: hourHeight }}>
                 {hour > FIRST_HOUR ? (
-                  <span className="absolute -top-2 right-2 text-caption text-muted-foreground tabular-nums">
+                  <span
+                    className={cn(
+                      'absolute -top-2 right-2 text-muted-foreground tabular-nums',
+                      compact ? 'text-micro' : 'text-caption',
+                    )}
+                  >
                     {formatHourLabel(hour, clock24)}
                   </span>
                 ) : null}
@@ -344,8 +360,8 @@ export function TimeGrid({
                   key={dateKey}
                   className={cn(
                     'relative h-full min-w-0 flex-1',
-                    view === 'week' && 'border-r border-border-subtle last:border-r-0',
-                    view === 'week' && dateKey === todayKey && 'bg-calendar-grid-today',
+                    view !== 'day' && 'border-r border-border-subtle last:border-r-0',
+                    view !== 'day' && dateKey === todayKey && 'bg-calendar-grid-today',
                   )}
                 />
               ))}
@@ -419,6 +435,8 @@ export function TimeGrid({
                             beginDrag(event, block, occurrence.dateKey, startHours, endHours, 'resize-end')
                           }
                           onToggleComplete={() => onToggleBlockComplete(block, occurrence.dateKey)}
+                          showCompleteButton={showCompleteButton}
+                          compact={compact}
                         />
                       );
                     })}
@@ -492,7 +510,7 @@ export function TimeGrid({
           {showNow ? (
             <div className="pointer-events-none absolute inset-x-0 z-20" style={{ top: nowTop }}>
               <div className="flex h-0 items-center">
-                <div className="flex items-center justify-end pr-0.5" style={{ width: TIME_COLUMN_WIDTH }}>
+                <div className="flex items-center justify-end pr-0.5" style={{ width: timeColumnWidth }}>
                   <span className="rounded-full bg-destructive px-1.5 py-0.5 text-micro leading-none font-semibold text-destructive-foreground tabular-nums">
                     {formatTime(nowMinutes, clock24)}
                   </span>

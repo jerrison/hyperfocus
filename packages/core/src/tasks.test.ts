@@ -22,6 +22,7 @@ import {
   removeTasksFromStack,
   reopenTasks,
   reorderStack,
+  setTaskCompletion,
   sortGoals,
   stackTasks,
 } from './index';
@@ -220,7 +221,7 @@ describe('tasks and milestones', () => {
     const completed = completeTasks(tasks, ids, NOW_ISO);
     expect(completed.map((item) => item.completedAt)).toEqual([NOW_ISO, null, NOW_ISO, '2026-12-25T10:00:00.000Z']);
 
-    const reopened = reopenTasks(completed, ids);
+    const reopened = reopenTasks(completed, ids, NOW_ISO);
     expect(reopened.map((item) => item.completedAt)).toEqual([null, null, null, null]);
   });
 
@@ -490,5 +491,62 @@ describe('milestone ids', () => {
   it('creates unique milestone ids', () => {
     expect(newMilestoneId()).not.toBe(newMilestoneId());
     expect(newTaskId()).not.toBe(newTaskId());
+  });
+});
+
+describe('habit completion history', () => {
+  it('records completion dates for habits and keeps them across reopen', () => {
+    const habit = task({ title: 'Morning run', isHabit: true });
+    const completed = setTaskCompletion(habit, true, '2026-12-26', NOW_ISO);
+    expect(completed.completedAt).toBe(NOW_ISO);
+    expect(completed.completionDates).toEqual(['2026-12-26']);
+    expect(isTaskCompletedOn(completed, '2026-12-26')).toBe(true);
+    expect(isTaskCompletedOn(completed, '2026-12-25')).toBe(false);
+
+    const nextDay = setTaskCompletion(completed, true, '2026-12-27', '2026-12-27T08:00:00.000Z');
+    expect(nextDay.completionDates).toEqual(['2026-12-26', '2026-12-27']);
+    expect(isTaskCompletedOn(nextDay, '2026-12-26')).toBe(true);
+    expect(isTaskCompletedOn(nextDay, '2026-12-27')).toBe(true);
+
+    const reopened = setTaskCompletion(nextDay, false, '2026-12-27', '2026-12-27T09:00:00.000Z');
+    expect(reopened.completedAt).toBeNull();
+    expect(reopened.completionDates).toEqual(['2026-12-26']);
+    expect(isTaskCompletedOn(reopened, '2026-12-27')).toBe(false);
+    expect(isTaskCompletedOn(reopened, '2026-12-26')).toBe(true);
+
+    const reopenedEarlier = setTaskCompletion(nextDay, false, '2026-12-26', '2026-12-27T09:00:00.000Z');
+    expect(reopenedEarlier.completedAt).toBe('2026-12-27T08:00:00.000Z');
+    expect(reopenedEarlier.completionDates).toEqual(['2026-12-27']);
+    expect(isTaskCompletedOn(reopenedEarlier, '2026-12-27')).toBe(true);
+    expect(isTaskCompletedOn(reopenedEarlier, '2026-12-26')).toBe(false);
+  });
+
+  it('does not mark today complete when checking in a habit for another day', () => {
+    const habit = task({ title: 'Morning run', isHabit: true });
+    const completed = setTaskCompletion(habit, true, '2026-12-25', NOW_ISO);
+    expect(completed.completionDates).toEqual(['2026-12-25']);
+    expect(completed.completedAt).toBeNull();
+    expect(isTaskCompletedOn(completed, '2026-12-25')).toBe(true);
+    expect(isTaskCompletedOn(completed, '2026-12-26')).toBe(false);
+  });
+
+  it('bulk complete and reopen update habit completion dates for the day', () => {
+    const habit = task({ title: 'Morning run', isHabit: true });
+    const oneOff = task({ title: 'One-off' });
+    const ids = new Set([habit.id, oneOff.id]);
+    const completed = completeTasks([habit, oneOff], ids, NOW_ISO);
+    expect(completed[0]?.completionDates).toEqual(['2026-12-26']);
+    expect(completed[1]?.completionDates).toEqual([]);
+    const reopened = reopenTasks(completed, ids, NOW_ISO);
+    expect(reopened[0]?.completionDates).toEqual([]);
+    expect(reopened[0]?.completedAt).toBeNull();
+    expect(reopened[1]?.completedAt).toBeNull();
+  });
+
+  it('does not add completion dates for non-habits', () => {
+    const oneOff = task({ title: 'One-off' });
+    const completed = setTaskCompletion(oneOff, true, '2026-12-26', NOW_ISO);
+    expect(completed.completionDates).toEqual([]);
+    expect(completed.completedAt).toBe(NOW_ISO);
   });
 });

@@ -1,4 +1,4 @@
-import { splitBlockOccurrence, type Block, type DateKey, type Task } from '@superfocus/core';
+import { setTaskCompletion, splitBlockOccurrence, toDateKey, type Block, type DateKey, type Task } from '@superfocus/core';
 
 export interface BlockSaver {
   mutateAsync: (block: Block) => Promise<unknown>;
@@ -8,8 +8,13 @@ export interface TaskSaver {
   mutateAsync: (task: Task) => Promise<unknown>;
 }
 
-export async function setTaskCompleted(task: Task, completed: boolean, save: TaskSaver): Promise<Task> {
-  const updated: Task = { ...task, completedAt: completed ? new Date().toISOString() : null };
+export async function setTaskCompleted(
+  task: Task,
+  completed: boolean,
+  save: TaskSaver,
+  dateKey: DateKey = toDateKey(new Date()),
+): Promise<Task> {
+  const updated = setTaskCompletion(task, completed, dateKey, new Date().toISOString());
   await save.mutateAsync(updated);
   return updated;
 }

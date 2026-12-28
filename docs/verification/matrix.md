@@ -290,40 +290,41 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 
 | Feature / interaction | Status | Evidence | Gap |
 | --- | --- | --- | --- |
-| Web build runs the desktop shell in Chromium | ✅ | `e2e/web.spec.ts`; renders `clone/26-27` | Not mobile-responsive at 390×844 (gap for GTD-276/278) |
+| Web build runs the desktop shell in Chromium | ✅ | `e2e/web.spec.ts` (1280×900 desktop shell); renders `clone/26-27` | — |
+| Web build runs the mobile companion shell below 768 px | ✅ | `e2e/mobile.spec.ts` (390×844); renders `~/.capy/artifacts/captain-hyperfocus/renders/GTD-278/` | iOS native shell is GTD-276 |
 | Sandbox / OG / waitlist routes | ⬜ | — | GTD-333 (not needed unless web parity is in scope) |
 
 ## Mobile companion — HYPE-3 §2
 
-Legend for the original columns: ✅ present, ➖ not available on that platform, ❓ not confirmed. Clone status is for this repo: desktop = Electron app; web = shared web build (`packages/ui/dist/web`); iOS/Android = GTD-276 / GTD-278 (not built yet). For the web build: **web ✅** = exercised by `e2e/web.spec.ts`; **web ◐** = the shared shell renders it but no web E2E covers it; **web ➖** = desktop-main only (the web build has no Electron bridge, so blocking enforcement, budget tracking, Top Thing lock, website blocking, tray, floating timer, global shortcuts and the reminder window do not run in a browser).
+Legend for the original columns: ✅ present, ➖ not available on that platform, ❓ not confirmed. Clone status is for this repo: desktop = Electron app; web = shared web build (`packages/ui/dist/web`, desktop shell at desktop widths and mobile companion shell below 768 px); Android = GTD-278 (built and exercised on an emulator in CI); iOS = GTD-276 (not built yet). For the web build: **web ✅** = exercised by `e2e/web.spec.ts` or `e2e/mobile.spec.ts`; **web ◐** = the shared shell renders it but no web E2E covers it; **web ➖** = desktop-main only (the web build has no Electron bridge, so blocking enforcement, budget tracking, Top Thing lock, website blocking, tray, floating timer, global shortcuts and the reminder window do not run in a browser). Android evidence: `ui/MobileApp.test.tsx` (component), `e2e/mobile.spec.ts` (web build at 390×844 with fake native), `android-emulator-e2e.mjs` (real APK on an emulator), `BlockingPolicyTest` (JVM).
 
 | Feature | iOS | Android | Web | Desktop | Clone status | Evidence / gap |
 | --- | --- | --- | --- | --- | --- | --- |
 | Seasons & season planning | ➖ | ➖ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/season.spec.ts`; GTD-276/278 |
-| Goals, milestones, support areas, tasks, subtasks, estimates | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ✅ tasks inline add (web.spec), ◐ goals/milestones/subtasks; mobile ⬜ | `e2e/tasks.spec.ts`; `e2e/web.spec.ts`; subtask nesting GTD-332 |
-| Calendar views (Day / 3 Days / Week / Month) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ Day/Week/Month; web ✅ Day/Week/Month (web.spec); mobile ⬜ (3 Days missing) | `e2e/shell.spec.ts`; `e2e/web.spec.ts`; GTD-276/278 |
-| Time blocking / edit blocks / protected time | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐ (shared shell, not E2E-tested); mobile ⬜ | `e2e/calendar.spec.ts`; GTD-276/278 |
-| Stack (ordered task row + projected times) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/tasks.spec.ts`; GTD-276/278 |
-| Habits (consistency, widgets) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ habit tasks; web ◐; mobile widgets ⬜ | `e2e/tasks.spec.ts`; GTD-276/278 |
-| Energy ratings & insights | ✅ | ✅ | ✅ | ✅ | Desktop ✅ energy rating in summary; insights ⬜; web ◐; mobile ⬜ | `e2e/focus.spec.ts`; GTD-334 |
-| Journal (notes, photos, voice; import/export) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text/import/export; photos/voice ⬜; web ✅ quick note + brain dump (web.spec); mobile ⬜ | `e2e/journal.spec.ts`; `e2e/web.spec.ts`; GTD-330 |
-| Stats (coach read, focused time, focus score, focus quality, where time went) | ✅ | ✅ | ✅ | ✅ | ⬜ | GTD-331 |
-| Coach chat (text, voice, images) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text; voice/images ⬜; web ✅ suggestion conversation (web.spec); mobile ⬜ | `e2e/coach.spec.ts`; `e2e/web.spec.ts`; GTD-334 |
-| Coach syncs (Daily 15 min, Weekly 30 min) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/coach.spec.ts` |
-| Coach read (On track / Adjust / Off track) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/coach.spec.ts` |
+| Goals, milestones, support areas, tasks, subtasks, estimates | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ✅ tasks inline add (web.spec), ◐ goals/milestones/subtasks; Android ✅ tasks grouped by goal, filters, search, inline add, Stack, task detail with subtasks/estimate/deadline/habit; iOS ⬜ | `e2e/tasks.spec.ts`; `e2e/web.spec.ts`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx`; subtask nesting GTD-332 |
+| Calendar views (Day / 3 Days / Week / Month) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ Day/Week/Month; web ✅ Day/Week/Month (web.spec); Android ✅ Day/3 Days/Week overview/Month with week strip, Up next, Stack; iOS ⬜ | `e2e/shell.spec.ts`; `e2e/web.spec.ts`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx` |
+| Time blocking / edit blocks / protected time | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐ (shared shell, not E2E-tested); Android ✅ plain-language quick add with parsed chips (date/time/duration/goal), quick-add block, block detail (title/time/all-day/complete/delete), start focus from block; drag/resize stays desktop; iOS ⬜ | `e2e/calendar.spec.ts`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx` |
+| Stack (ordered task row + projected times) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐; Android ✅ Stack strip on Calendar + Stack section on Tasks with complete/reorder/remove; iOS ⬜ | `e2e/tasks.spec.ts`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx` |
+| Habits (consistency, widgets) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ habit tasks; web ◐; Android ✅ habit check-ins, streaks, Habit + Habit grid widgets; iOS ⬜ | `e2e/tasks.spec.ts`; `ui/MobileApp.test.tsx`; `android-emulator-e2e.mjs` |
+| Energy ratings & insights | ✅ | ✅ | ✅ | ✅ | Desktop ✅ energy rating in summary; insights ⬜; web ◐; Android ✅ energy rating in focus summary (shared dialog); iOS ⬜ | `e2e/focus.spec.ts`; `ui/MobileApp.test.tsx`; GTD-334 |
+| Journal (notes, photos, voice; import/export) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text/import/export; photos/voice ⬜; web ✅ quick note + brain dump (web.spec); Android ✅ quick note, composer with photo/camera/voice note/dictation, attachments, filters, search, show on calendar; iOS ⬜ | `e2e/journal.spec.ts`; `e2e/web.spec.ts`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx` |
+| Stats (coach read, focused time, focus score, focus quality, where time went) | ✅ | ✅ | ✅ | ✅ | Desktop ⬜; web ◐; Android ✅ Today/Week/Month/Season, coach read, focused time, focus score, focus quality, where time went, focus by day, habits; iOS ⬜ | `core/stats.test.ts`; `ui/MobileApp.test.tsx`; `e2e/mobile.spec.ts`; GTD-331 |
+| Coach chat (text, voice, images) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text; voice/images ⬜; web ✅ suggestion conversation (web.spec); Android ✅ chat threads, suggestions, photo attach, native voice input, local replies; proposal UI wired to shared core, not E2E-tested on mobile; iOS ⬜ | `e2e/coach.spec.ts`; `e2e/web.spec.ts`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx`; GTD-334 |
+| Coach syncs (Daily 15 min, Weekly 30 min) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐; Android ◐ sync cards and answer flow wired to shared core, not E2E-tested on mobile; iOS ⬜ | `e2e/coach.spec.ts`; `ui/MobileApp.test.tsx` |
+| Coach read (On track / Adjust / Off track) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐; Android ✅ Coach + Stats cards; iOS ⬜ | `e2e/coach.spec.ts`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx` |
 | Coaching kickoff | ➖ | ➖ | ✅ | ✅ | Desktop 🟡 season kickoff CTA; coaching kickoff conversation ⬜; web ◐; mobile ➖ | `e2e/season.spec.ts`; GTD-334 |
-| Brain dump (voice / type / photo / screenshot → tasks) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text; voice/photo/screenshot ⬜; web ✅ text → tasks (web.spec); mobile ⬜ | `e2e/journal.spec.ts`; `e2e/web.spec.ts`; GTD-330 |
-| Focus sessions (timer, pause/resume, subtasks, complete, energy check, block time update) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ✅ start/pause/resume/finish (web.spec); mobile ⬜ | `e2e/focus.spec.ts`; `e2e/web.spec.ts` |
+| Brain dump (voice / type / photo / screenshot → tasks) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ text; voice/photo/screenshot ⬜; web ✅ text → tasks (web.spec); Android ✅ typed/spoken text → drafts → tasks, share-sheet text, photo/screenshot saved with journal entry (no server OCR); iOS ⬜ | `e2e/journal.spec.ts`; `e2e/web.spec.ts`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx`; `android-emulator-e2e.mjs`; GTD-330 |
+| Focus sessions (timer, pause/resume, subtasks, complete, energy check, block time update) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ✅ start/pause/resume/finish (web.spec); Android ✅ start from block/task, ring + clock, subtasks, pause/resume, complete, summary, blocking chip; iOS ⬜ | `e2e/focus.spec.ts`; `e2e/web.spec.ts`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx`; `android-emulator-e2e.mjs` |
 | Live Activity / lock-screen timer | ✅ | ➖ | ➖ | ➖ | ⬜ | GTD-276 |
-| Home-screen widgets (Schedule, Progress today, Habit, Habit grid, Quick actions) | ✅ | ✅ | ➖ | ➖ | ⬜ | GTD-276 / GTD-278 |
-| Mobile notifications (pre-block reminders, tap to open) | ✅ | ✅ | ➖ | ✅ | Desktop ✅ reminders; web ➖; mobile ⬜ | `e2e/focus.spec.ts`; GTD-276/278 |
-| Focus music | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/focus.spec.ts`; GTD-276/278 |
-| Pomodoro (25/5, 50/10, 90/15, custom) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/focus.spec.ts`; GTD-276/278 |
+| Home-screen widgets (Schedule, Progress today, Habit, Habit grid, Quick actions) | ✅ | ✅ | ➖ | ➖ | Android ✅ 4 providers registered and updated from the widget snapshot, dark colors, distinct previews, target sizes (Schedule 4×3 for the 48 dp Focus button), Schedule deep link to next block, Habit row opens the habit and check toggles it, boundary refresh skipping completed items, app shortcuts; launcher rendering not exercised; iOS ⬜ | `android-emulator-e2e.mjs`; `WidgetUpdater`; `core/mobile.test.ts`; `e2e/mobile.spec.ts`; GTD-276 |
+| Mobile notifications (pre-block reminders, tap to open) | ✅ | ✅ | ➖ | ✅ | Desktop ✅ reminders; web ➖; Android ✅ AlarmManager + ReminderReceiver, split permission request with explanation, Start focus/Snooze/Dismiss actions (snooze recomputes body, uses exact alarms when allowed and survives reschedules), no alarms while permission is denied, ongoing focus-timer notification anchored to active elapsed time, exact-alarm rationale, timezone/DST reschedule, recurring reminders roll forward natively with deduped ids and keep the next occurrence beyond the 48-hour sync horizon, one-off snoozes survive syncs and are canceled when their block is deleted, private lock-screen visibility; real alarm notification and action labels verified on emulator; tap-to-open-block and Start focus intents unit-tested in core, not tapped on emulator; quiet hours and in-app lock-screen visibility setting not built; iOS ⬜ | `e2e/focus.spec.ts`; `android-emulator-e2e.mjs`; `core/mobile.test.ts`; `ReminderTimeTest`; GTD-276 |
+| Focus music | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ (no mobile music controls) | `e2e/focus.spec.ts`; GTD-276/278 |
+| Pomodoro (25/5, 50/10, 90/15, custom) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐; Android ◐ break rhythm presets on the focus screen (shared core); iOS ⬜ | `e2e/focus.spec.ts`; `ui/MobileApp.test.tsx`; `core/focus.test.ts` |
 | Slack status during focus | ✅ | ✅ | ✅ | ✅ | ⬜ | GTD-329 |
-| Distraction Blocking — phone app blocking | ✅ | ✅ | ➖ | ➖ | ⬜ | GTD-276 / GTD-278 |
-| Distraction Blocking — website blocking | ❓ | ❓ | ✅ | ✅ | Desktop ✅ hosts + MV3 extension; web ➖ (desktop main only); mobile ⬜ | `e2e/blocking.spec.ts`; loading the extension in a real browser not exercised |
+| Distraction Blocking — phone app blocking | ✅ | ✅ | ➖ | ➖ | Android ✅ AccessibilityService + overlay, block/allow lists, split permissions with pre-Accessibility/overlay disclosures, light/dark overlay, focusable overlay traps Back, pause from overlay verified on emulator and overlay re-show is suppressed briefly after Pause/End (End uses the same internal receiver, not tapped); overlay fallback activity when overlay permission is missing not exercised; iOS ⬜ | `ui/MobileApp.test.tsx`; `e2e/mobile.spec.ts`; `android-emulator-e2e.mjs`; `BlockingPolicyTest`; GTD-276 |
+| Distraction Blocking — website blocking | ❓ | ❓ | ✅ | ✅ | Desktop ✅ hosts + MV3 extension; web ➖ (desktop main only); mobile ➖ | `e2e/blocking.spec.ts`; loading the extension in a real browser not exercised |
 | Distraction Blocking — desktop app blocking | ➖ | ➖ | ➖ | ✅ | Desktop ✅; web ➖; mobile ➖ | `e2e/blocking.spec.ts` |
-| Distraction Blocking presets (block/allow, locks, unlock rules) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐ settings UI only (no enforcement); mobile ⬜ | `e2e/blocking.spec.ts`; `ui/BlockingSettings.test.tsx` |
+| Distraction Blocking presets (block/allow, locks, unlock rules) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐ settings UI only (no enforcement); Android ◐ block/allow mode + app lists (desktop presets/locks/unlock rules stay desktop); iOS ⬜ | `e2e/blocking.spec.ts`; `ui/BlockingSettings.test.tsx`; `ui/MobileApp.test.tsx` |
 | Top Thing (one task/block per day; optional preset lock) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐ UI only (no lock enforcement); mobile ⬜ | `e2e/blocking.spec.ts`; `ui/TopThing.test.tsx` |
 | Attention Budget (daily allowances; +5 min) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐ settings UI only (no tracking); mobile ⬜ | `e2e/blocking.spec.ts`; `core/budget.test.ts` |
 | Reality Tracking / Focus Quality Score | ➖ | ➖ | ➖ | ✅ | Desktop 🟡 toggle only; capture ⬜; web ➖; mobile ➖ | GTD-328 |
@@ -343,7 +344,7 @@ Legend for the original columns: ✅ present, ➖ not available on that platform
 | Waitlist | ➖ | ➖ | ✅ | ✅ | ⬜ | GTD-337 |
 | Sandbox / demo routes | ➖ | ➖ | ✅ | ✅ | ⬜ | GTD-333 |
 
-Mobile-only rows (Live Activity, widgets, phone app blocking, mobile notifications, mobile auth handoff, share sheet) are tracked in GTD-276 (iOS) and GTD-278 (Android); the shared web build is the desktop shell and is not mobile-responsive at 390×844 (`renders/GTD-279/clone/26-web-build-mobile.png`).
+Mobile-only rows (Live Activity, widgets, phone app blocking, mobile notifications, mobile auth handoff, share sheet) are tracked in GTD-276 (iOS) and GTD-278 (Android). The Android companion is built in GTD-278: the shared web build switches to the mobile companion shell below 768 px and on Capacitor platforms (`e2e/mobile.spec.ts` at 390×844), and the debug APK is exercised on an Android 15 emulator (`android-emulator-e2e.mjs`) including the share sheet, deep links, a real reminder notification, widget provider registration and the AccessibilityService overlay. iOS native work remains GTD-276.
 
 ## Screens and interactions covered by E2E
 
@@ -409,4 +410,5 @@ Verification gaps (not automated; listed in README):
 - Real `/etc/hosts` administrator prompt and loading the generated extension in a real browser.
 - Audible audio output, OS notification banners, tray icon pixels, global shortcuts when another app owns the chord.
 - Live LLM provider call, real third-party integrations, OS login-item registration, actual screen recording/accessibility capture.
-- Windows/Android/iOS runtime (CI builds them; only macOS runs the E2E suite).
+- Windows and iOS runtime (CI builds them; only macOS runs the desktop Electron E2E suite; Android runtime is covered by the emulator E2E job through the WebView CDP connection and adb).
+- Android widget rendering on a launcher, the overlay fallback activity when overlay permission is missing, iOS Screen Time blocking, and real speech-recognition audio.

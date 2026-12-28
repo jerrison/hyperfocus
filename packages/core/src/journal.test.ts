@@ -277,3 +277,56 @@ describe('journal entries', () => {
     expect(parseJournalImport('mood.csv', genericCsv).format).toBe('csv');
   });
 });
+
+describe('journal attachments', () => {
+  const photo = {
+    id: 'photo-1',
+    kind: 'photo' as const,
+    dataUrl: 'data:image/png;base64,AAAA',
+    name: 'whiteboard.png',
+    mimeType: 'image/png',
+    durationMs: null,
+    transcript: null,
+    createdAt: NOW.toISOString(),
+  };
+  const voice = {
+    id: 'voice-1',
+    kind: 'voice' as const,
+    dataUrl: 'data:audio/webm;base64,BBBB',
+    name: 'voice-note.webm',
+    mimeType: 'audio/webm',
+    durationMs: 4200,
+    transcript: 'Call Mom on Sunday',
+    createdAt: NOW.toISOString(),
+  };
+
+  it('creates and updates entries with photo and voice attachments', () => {
+    const entry = createJournalEntry({ body: 'Whiteboard notes', attachments: [photo, voice], now: NOW });
+    expect(entry.attachments).toHaveLength(2);
+    expect(entry.attachments[0]?.kind).toBe('photo');
+    expect(entry.attachments[1]?.durationMs).toBe(4200);
+    const updated = updateJournalEntry(entry, { attachments: [photo] }, NOW);
+    expect(updated.attachments).toHaveLength(1);
+    expect(updated.attachments[0]?.name).toBe('whiteboard.png');
+  });
+
+  it('renders photos and voice notes in journal HTML', () => {
+    const html = renderJournalHtml('Notes', 'plain', [photo, voice]);
+    expect(html).toContain('<p>Notes</p>');
+    expect(html).toContain('<img src="data:image/png;base64,AAAA" alt="whiteboard.png"');
+    expect(html).toContain('<audio controls src="data:audio/webm;base64,BBBB"></audio>');
+    expect(html).toContain('<figcaption>Call Mom on Sunday</figcaption>');
+  });
+
+  it('keeps attachments through JSON export and import', async () => {
+    const source = store();
+    const entry = createJournalEntry({ body: 'With photo', attachments: [photo], now: NOW });
+    await source.journalEntries.save(entry);
+    const json = exportJournalJson(await source.journalEntries.list(), NOW);
+    const target = store();
+    const result = await importJournalEntries(target, parseJournalImport('journal.json', json), NOW);
+    expect(result.imported).toBe(1);
+    const saved = (await target.journalEntries.list())[0];
+    expect(saved?.attachments).toEqual([photo]);
+  });
+});

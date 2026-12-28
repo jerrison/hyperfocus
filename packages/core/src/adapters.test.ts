@@ -77,6 +77,31 @@ describe('LocalStorageAdapter', () => {
     loaded.title = 'Changed';
     expect(((await adapter.get('tasks', 'a')) as { title: string }).title).toBe('One');
   });
+
+  it('rolls back the in-memory bucket when storage rejects a write', async () => {
+    const map = new Map<string, string>();
+    let failWrites = false;
+    const storage: KeyValueStorage = {
+      getItem: (key) => map.get(key) ?? null,
+      setItem: (key, value) => {
+        if (failWrites) throw new Error('QuotaExceededError');
+        map.set(key, value);
+      },
+      removeItem: (key) => {
+        map.delete(key);
+      },
+    };
+    const adapter = new LocalStorageAdapter(storage);
+    await adapter.put('tasks', 'a', { id: 'a', title: 'One' });
+    failWrites = true;
+    await expect(adapter.put('tasks', 'b', { id: 'b', title: 'Two' })).rejects.toThrow('QuotaExceededError');
+    await expect(adapter.delete('tasks', 'a')).rejects.toThrow('QuotaExceededError');
+    await expect(adapter.clear('tasks')).rejects.toThrow('QuotaExceededError');
+    expect(await adapter.list('tasks')).toEqual([{ id: 'a', title: 'One' }]);
+    failWrites = false;
+    const reloaded = new LocalStorageAdapter(storage);
+    expect(await reloaded.list('tasks')).toEqual([{ id: 'a', title: 'One' }]);
+  });
 });
 
 describe('JsonFileStorageAdapter', () => {

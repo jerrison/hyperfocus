@@ -21,6 +21,7 @@ export interface CalendarHeaderProps {
 
 const PERIOD_LABELS: Record<CalendarView, string> = {
   day: 'day',
+  threeDays: '3 days',
   week: 'week',
   month: 'month',
 };

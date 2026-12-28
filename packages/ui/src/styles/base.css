@@ -52,3 +52,28 @@
     scrollbar-color: var(--border-strong) transparent;
   }
 }
+
+@layer base {
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer utilities {
+  [data-testid='mobile-app'] :where(button, [role='button'], [role='switch'], [role='checkbox'], input:not([type='checkbox']):not([type='radio']), select, textarea):not(.sf-calendar-grid *),
+  [data-mobile-sheet] :where(button, [role='button'], [role='switch'], [role='checkbox'], input:not([type='checkbox']):not([type='radio']), select, textarea) {
+    min-height: 48px;
+  }
+
+  [data-testid='mobile-app'] :where(button, [role='button'], [role='switch'], [role='checkbox']):not(.sf-calendar-grid *),
+  [data-mobile-sheet] :where(button, [role='button'], [role='switch'], [role='checkbox']) {
+    min-width: 48px;
+  }
+}

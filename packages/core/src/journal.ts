@@ -1,7 +1,9 @@
 import { dateKeyOfTimestamp, toDateKey } from './date';
 import {
+  journalAttachmentSchema,
   journalEntrySchema,
   type DateKey,
+  type JournalAttachment,
   type JournalEntry,
   type JournalEntryFormat,
   type JournalEntryKind,
@@ -18,6 +20,7 @@ export interface CreateJournalEntryInput {
   format?: JournalEntryFormat;
   showOnCalendar?: boolean;
   tags?: string[];
+  attachments?: JournalAttachment[];
   source?: JournalEntrySource;
   externalId?: string | null;
   createdAt?: string;
@@ -38,6 +41,7 @@ export function createJournalEntry(input: CreateJournalEntryInput): JournalEntry
     format: input.format ?? 'plain',
     showOnCalendar: input.showOnCalendar ?? false,
     tags: input.tags ?? [],
+    attachments: input.attachments ?? [],
     source: input.source ?? 'local',
     externalId: input.externalId ?? null,
   });
@@ -45,7 +49,9 @@ export function createJournalEntry(input: CreateJournalEntryInput): JournalEntry
 
 export function updateJournalEntry(
   entry: JournalEntry,
-  patch: Partial<Pick<JournalEntry, 'body' | 'date' | 'kind' | 'title' | 'format' | 'showOnCalendar' | 'tags'>>,
+  patch: Partial<
+    Pick<JournalEntry, 'body' | 'date' | 'kind' | 'title' | 'format' | 'showOnCalendar' | 'tags' | 'attachments'>
+  >,
   now: Date = new Date(),
 ): JournalEntry {
   return journalEntrySchema.parse({
@@ -131,12 +137,32 @@ function renderInline(text: string): string {
   return html;
 }
 
-export function renderJournalHtml(body: string, format: JournalEntryFormat = 'plain'): string {
+export function renderJournalAttachmentsHtml(attachments: readonly JournalAttachment[]): string {
+  return attachments
+    .map((attachment) => {
+      if (attachment.kind === 'photo') {
+        return `<figure class="journal-photo"><img src="${escapeHtml(attachment.dataUrl)}" alt="${escapeHtml(attachment.name || 'Journal photo')}" /></figure>`;
+      }
+      const transcript = attachment.transcript
+        ? `<figcaption>${escapeHtml(attachment.transcript)}</figcaption>`
+        : '';
+      return `<figure class="journal-voice"><audio controls src="${escapeHtml(attachment.dataUrl)}"></audio>${transcript}</figure>`;
+    })
+    .join('');
+}
+
+export function renderJournalHtml(
+  body: string,
+  format: JournalEntryFormat = 'plain',
+  attachments: readonly JournalAttachment[] = [],
+): string {
+  const attachmentHtml = renderJournalAttachmentsHtml(attachments);
   if (format === 'plain') {
-    return body
+    const paragraphs = body
       .split(/\n{2,}/)
       .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, '<br />')}</p>`)
       .join('');
+    return `${paragraphs}${attachmentHtml}`;
   }
   const lines = body.replace(/\r\n/g, '\n').split('\n');
   const out: string[] = [];
@@ -190,7 +216,7 @@ export function renderJournalHtml(body: string, format: JournalEntryFormat = 'pl
     out.push(`<p>${renderInline(line)}</p>`);
   }
   closeList();
-  return out.join('');
+  return `${out.join('')}${attachmentHtml}`;
 }
 
 export const JOURNAL_EXPORT_FORMAT = 'superfocus-journal';
@@ -224,6 +250,7 @@ export interface ImportedJournalEntry {
   createdAt: string;
   tags: string[];
   showOnCalendar: boolean;
+  attachments?: JournalAttachment[];
 }
 
 export interface JournalImportResult {
@@ -425,6 +452,7 @@ function parseJsonImport(parsed: unknown, fileName: string): JournalImportResult
     const tags = Array.isArray(raw.tags)
       ? raw.tags.filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0).map((tag) => tag.trim())
       : [];
+    const parsedAttachments = journalAttachmentSchema.array().safeParse(raw.attachments);
     entries.push({
       externalId,
       date,
@@ -436,6 +464,7 @@ function parseJsonImport(parsed: unknown, fileName: string): JournalImportResult
       createdAt: isoForDate(date, raw.createdAt ?? raw.creationDate),
       tags,
       showOnCalendar: raw.showOnCalendar === true,
+      attachments: parsedAttachments.success ? parsedAttachments.data : [],
     });
   };
 
@@ -766,6 +795,7 @@ export async function importJournalEntries(
       format: item.format,
       showOnCalendar: item.showOnCalendar,
       tags: item.tags,
+      attachments: item.attachments ?? [],
       source: item.source,
       externalId: item.externalId,
     });
