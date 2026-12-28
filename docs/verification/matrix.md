@@ -9,7 +9,7 @@ Legend:
 - ⬜ **Not built** — gap ticket or platform ticket; no claim of parity.
 - ➖ **Accepted difference** — intentionally different, documented in `docs/verification/mechanics.md`.
 
-Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui` = `packages/ui/src`, `main` = `apps/desktop/src/main`, `e2e` = `apps/desktop/e2e`. Renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-279/` (clone screens in `clone/`, side-by-side pairs in `side-by-side/`, packaged app in `packaged/`).
+Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui` = `packages/ui/src`, `main` = `apps/desktop/src/main`, `e2e` = `apps/desktop/e2e`. Renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-279/` (clone screens in `clone/`, side-by-side pairs in `side-by-side/`, packaged app in `packaged/`); GTD-331 renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-331/`.
 
 ## Desktop — HYPE-2 §8 P0 (core loop)
 
@@ -380,7 +380,6 @@ Gap tickets filed from this verification (Linear project Hyperfocus, state Somed
 - **GTD-328** — Reality Tracking: screen-capture pipeline, privacy blocklist and reality lane data.
 - **GTD-329** — Integrations and connectors: calendar sync, Slack, meetings, writing coach, MCP and API.
 - **GTD-330** — Journal: photos, voice dictation, rich-text editor and the remaining import sources.
-- **GTD-331** — Stats page: built (desktop Stats page, shared core stats extensions).
 - **GTD-332** — Subtasks: nesting, detaching and block-scoped subtasks.
 - **GTD-333** — OS integration and updates: auto-update, deep links, single instance, app menu, analytics, seasonal extras.
 - **GTD-334** — Coach depth: voice, images, meeting and writing reports, compass energy insights, live LLM.
