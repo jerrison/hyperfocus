@@ -172,7 +172,10 @@ describe('Attention Budget settings', () => {
     const editor = await within(dialog).findByRole('region', { name: 'Limit editor' });
     fireEvent.change(within(editor).getByLabelText('Limit name'), { target: { value: 'Social' } });
     fireEvent.change(within(editor).getByLabelText('Minutes per day'), { target: { value: '15' } });
-    fireEvent.click(within(editor).getByRole('button', { name: 'Monday' }));
+    const today = new Date().getDay();
+    const dayOff = today === 1 ? 2 : 1;
+    const dayOffLabel = dayOff === 1 ? 'Monday' : 'Tuesday';
+    fireEvent.click(within(editor).getByRole('button', { name: dayOffLabel }));
     fireEvent.change(within(editor).getByLabelText('Add website'), { target: { value: 'reddit.com' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Add website' }));
     expect(await within(editor).findByText('reddit.com')).toBeInTheDocument();
@@ -189,7 +192,7 @@ describe('Attention Budget settings', () => {
       const limit = settings[0]?.limits[0];
       expect(limit?.name).toBe('Social');
       expect(limit?.limitMinutes).toBe(15);
-      expect(limit?.weekdays).not.toContain(1);
+      expect(limit?.weekdays).not.toContain(dayOff);
       expect(limit?.items).toHaveLength(2);
     });
 
