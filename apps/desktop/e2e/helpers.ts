@@ -1,5 +1,6 @@
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { computeFocusScore, monthGridKeys, type Block, type DateKey, type Task } from '@superfocus/core';
+import type { ChildProcess } from 'node:child_process';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -10,6 +11,42 @@ const require = createRequire(join(desktopDir, 'package.json'));
 const electronPath = require('electron') as string;
 
 export const VIEWPORT = { width: 1280, height: 1000 };
+
+const CLOSE_TIMEOUT_MS = 5000;
+const FORCE_EXIT_TIMEOUT_MS = 2000;
+
+function hasExited(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
+function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
+  if (hasExited(child)) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      child.off('exit', onExit);
+      resolve(hasExited(child));
+    }, timeoutMs);
+    const onExit = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    child.once('exit', onExit);
+  });
+}
+
+function settleWithin(promise: Promise<unknown>, timeoutMs: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    promise.then(finish, finish);
+  });
+}
 
 export interface AppSession {
   app: ElectronApplication;
@@ -125,6 +162,33 @@ export async function launchApp(
     VIEWPORT,
   );
   const storePath = join(userDataDir, 'store.json');
+  const child = app.process();
+  const close = async (): Promise<void> => {
+    if (hasExited(child)) return;
+    await settleWithin(
+      app.evaluate(({ BrowserWindow }) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (window.getTitle() !== 'Superfocus') window.destroy();
+        }
+      }),
+      FORCE_EXIT_TIMEOUT_MS,
+    );
+    await settleWithin(
+      app.evaluate(({ app: electronApp }) => electronApp.quit()),
+      FORCE_EXIT_TIMEOUT_MS,
+    );
+    if (!(await waitForExit(child, CLOSE_TIMEOUT_MS))) {
+      await settleWithin(
+        app.evaluate(({ app: electronApp }) => electronApp.exit(0)),
+        FORCE_EXIT_TIMEOUT_MS,
+      );
+      if (!(await waitForExit(child, FORCE_EXIT_TIMEOUT_MS))) {
+        child.kill('SIGKILL');
+        await waitForExit(child, FORCE_EXIT_TIMEOUT_MS);
+      }
+    }
+    await settleWithin(app.close(), FORCE_EXIT_TIMEOUT_MS);
+  };
   return {
     app,
     page,
@@ -132,9 +196,7 @@ export async function launchApp(
     storePath,
     hostsFilePath,
     helperPath,
-    close: async () => {
-      await app.close();
-    },
+    close,
     cleanup: async () => {
       await rm(userDataDir, { recursive: true, force: true });
     },
