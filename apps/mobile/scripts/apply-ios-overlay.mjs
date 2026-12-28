@@ -36,7 +36,7 @@ const copies = [
 ];
 
 for (const [fromDir, toDir, files] of copies) {
-  const destination = join(appDir, toDir);
+  const destination = toDir === 'App' ? join(appDir, 'App') : join(appDir, 'App', toDir);
   await mkdir(destination, { recursive: true });
   for (const file of files) {
     await cp(join(overlayDir, fromDir, file), join(destination, file), { force: true });
