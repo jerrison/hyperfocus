@@ -39,7 +39,7 @@ import { formatDateRange, formatMinutes, formatShortDate, pluralize } from '../l
 import { resolveGoalColors } from '../lib/goalColors';
 import { Icon } from '../lib/icons';
 import { STATS_SECTIONS, type StatsSectionId } from '../lib/statsSections';
-import { useNow } from '../lib/useNow';
+import { useToday } from '../lib/useNow';
 import { useResolvedTheme, useUiStore } from '../state/uiStore';
 import { Popover, PopoverHeading } from '../components/ui/Popover';
 import { ProgressBar } from '../components/ui/ProgressBar';
@@ -483,7 +483,7 @@ function EmptyPanel({
 
 export function StatsPage() {
   const navigate = useNavigate();
-  const now = useNow();
+  const now = useToday();
   const [period, setPeriod] = useState<StatsPeriod>('week');
   const seasons = useSeasons().data ?? EMPTY_SEASONS;
   const goals = useGoals().data ?? EMPTY_GOALS;
