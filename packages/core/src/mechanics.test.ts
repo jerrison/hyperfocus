@@ -35,8 +35,10 @@ import {
   windowBlocksApp,
 } from './blocking';
 import {
+  PLAN_MY_DAY_TASK_LIMIT,
   computeCoachRead,
   computeDailyPlan,
+  planMyDay,
   respondLocally,
   type CoachContext,
 } from './coach';
@@ -202,6 +204,13 @@ describe('mechanics: calendar', () => {
   it('protected time is visible and moves its blocks by default', () => {
     expect(defaultCalendarSettings.protectedTimeVisible).toBe(true);
     expect(defaultCalendarSettings.protectedTimeMovesBlocks).toBe(true);
+    expect(defaultCalendarSettings.protectedTimeScope).toBe('full-week');
+  });
+
+  it('shows scheduled tasks and tasks finished today, but not all finished tasks', () => {
+    expect(defaultCalendarSettings.showScheduledTasks).toBe(true);
+    expect(defaultCalendarSettings.showTasksFinishedToday).toBe(true);
+    expect(defaultCalendarSettings.showAllFinishedTasks).toBe(false);
   });
 });
 
@@ -770,6 +779,17 @@ describe('mechanics: coach', () => {
     expect(plan.plannedTasks.map((item) => item.title)).toEqual(['Planned']);
     expect(plan.openTasks.map((item) => item.title).sort()).toEqual(['Open', 'Planned']);
     expect(plan.nextUp?.title).toBe('Planned');
+  });
+
+  it('fits at most six tasks into plan my day', () => {
+    const dateKey = toDateKey(NOW);
+    const tasks = Array.from({ length: 8 }, (_, index) =>
+      task({ title: `Task ${index + 1}`, plannedFor: dateKey, plannedOrder: index }),
+    );
+    const plan = planMyDay(coachContext({ tasks }));
+    expect(PLAN_MY_DAY_TASK_LIMIT).toBe(6);
+    expect(plan.tasks).toHaveLength(6);
+    expect(plan.omitted).toBe(2);
   });
 });
 

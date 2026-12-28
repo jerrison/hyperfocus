@@ -538,14 +538,20 @@ export function computeDailyPlan(ctx: CoachContext): DailyPlan {
         (!occurrence.block.goalId || !archivedGoalIds.has(occurrence.block.goalId)),
     )
     .sort((a, b) => a.startMinutes - b.startMinutes || a.block.id.localeCompare(b.block.id));
-  const plannedTasks = sortTasks(
-    ctx.tasks.filter(
+  const plannedTasks = ctx.tasks
+    .filter(
       (task) =>
         task.plannedFor === ctx.todayKey &&
         (task.isHabit ? !isTaskCompletedOn(task, ctx.todayKey) : task.completedAt === null) &&
         (!task.goalId || !archivedGoalIds.has(task.goalId)),
-    ),
-  );
+    )
+    .sort(
+      (a, b) =>
+        (a.plannedOrder ?? 0) - (b.plannedOrder ?? 0) ||
+        a.order - b.order ||
+        a.createdAt.localeCompare(b.createdAt) ||
+        a.id.localeCompare(b.id),
+    );
   const scheduledTaskIds = new Set(
     expandBlocks(ctx.blocks, ctx.todayKey, addDays(ctx.todayKey, 60))
       .filter((occurrence) => occurrence.block.taskId !== null)
@@ -573,6 +579,116 @@ export function computeDailyPlan(ctx: CoachContext): DailyPlan {
         ? { kind: 'task', title: openTasks[0].title, timeLabel: null }
         : null;
   return { todayBlocks, plannedTasks, openTasks, nextUp };
+}
+
+export const PLAN_MY_DAY_TASK_LIMIT = 6;
+
+export interface PlanMyDayTask {
+  kind: 'block' | 'task';
+  title: string;
+  taskId: TaskId | null;
+  blockId: BlockId | null;
+  startMinutes: number | null;
+  endMinutes: number | null;
+  estimatedMinutes: number | null;
+}
+
+export interface PlanMyDay {
+  tasks: PlanMyDayTask[];
+  omitted: number;
+}
+
+export function planMyDay(ctx: CoachContext): PlanMyDay {
+  const archivedGoalIds = new Set(ctx.goals.filter((goal) => goal.archived).map((goal) => goal.id));
+  const items: PlanMyDayTask[] = [];
+  const seenTaskIds = new Set<string>();
+  const seenTitles = new Set<string>();
+  const push = (item: PlanMyDayTask) => {
+    if (item.taskId && seenTaskIds.has(item.taskId)) return;
+    const key = item.title.trim().toLowerCase();
+    if (!item.taskId && seenTitles.has(key)) return;
+    if (item.taskId) seenTaskIds.add(item.taskId);
+    seenTitles.add(key);
+    items.push(item);
+  };
+  const todayBlocks = expandBlocks(ctx.blocks, ctx.todayKey, ctx.todayKey)
+    .filter(
+      (occurrence) =>
+        occurrence.dateKey === ctx.todayKey &&
+        !occurrence.block.isCompleted &&
+        !occurrence.block.isAllDay &&
+        occurrence.block.type !== 'protected' &&
+        occurrence.block.type !== 'ritual' &&
+        (occurrence.block.type === 'task' ||
+          occurrence.block.type === 'habit' ||
+          occurrence.block.taskId !== null) &&
+        (!occurrence.block.goalId || !archivedGoalIds.has(occurrence.block.goalId)),
+    )
+    .sort((a, b) => a.startMinutes - b.startMinutes || a.block.id.localeCompare(b.block.id));
+  for (const occurrence of todayBlocks) {
+    push({
+      kind: 'block',
+      title: occurrence.block.title,
+      taskId: occurrence.block.taskId,
+      blockId: occurrence.block.id,
+      startMinutes: occurrence.startMinutes,
+      endMinutes: occurrence.endMinutes,
+      estimatedMinutes: occurrence.endMinutes - occurrence.startMinutes,
+    });
+  }
+  const scheduledTaskIds = new Set(
+    expandBlocks(ctx.blocks, ctx.todayKey, addDays(ctx.todayKey, 60))
+      .filter((occurrence) => occurrence.block.taskId !== null)
+      .map((occurrence) => occurrence.block.taskId),
+  );
+  const plannedTasks = ctx.tasks
+    .filter(
+      (task) =>
+        task.plannedFor === ctx.todayKey &&
+        (task.isHabit ? !isTaskCompletedOn(task, ctx.todayKey) : task.completedAt === null) &&
+        (!task.goalId || !archivedGoalIds.has(task.goalId)),
+    )
+    .sort(
+      (a, b) =>
+        (a.plannedOrder ?? 0) - (b.plannedOrder ?? 0) ||
+        a.order - b.order ||
+        a.createdAt.localeCompare(b.createdAt) ||
+        a.id.localeCompare(b.id),
+    );
+  for (const task of plannedTasks) {
+    if (scheduledTaskIds.has(task.id)) continue;
+    push({
+      kind: 'task',
+      title: task.title,
+      taskId: task.id,
+      blockId: null,
+      startMinutes: null,
+      endMinutes: null,
+      estimatedMinutes: task.estimatedMinutes,
+    });
+  }
+  const openTasks = sortTasks(
+    ctx.tasks.filter(
+      (task) =>
+        task.completedAt === null &&
+        !task.isHabit &&
+        !scheduledTaskIds.has(task.id) &&
+        (!task.goalId || !archivedGoalIds.has(task.goalId)),
+    ),
+  );
+  for (const task of openTasks) {
+    push({
+      kind: 'task',
+      title: task.title,
+      taskId: task.id,
+      blockId: null,
+      startMinutes: null,
+      endMinutes: null,
+      estimatedMinutes: task.estimatedMinutes,
+    });
+  }
+  const limited = items.slice(0, PLAN_MY_DAY_TASK_LIMIT);
+  return { tasks: limited, omitted: Math.max(0, items.length - limited.length) };
 }
 
 export interface CoachReply {
@@ -1349,7 +1465,14 @@ export async function answerSync(
   if (session.kind === 'daily') {
     const plan = computeDailyPlan(ctx);
     const next = plan.nextUp ? `Start with “${plan.nextUp.title}”.` : 'Add a block for it when you are ready.';
-    summary = `Today's plan: ${answers[0]?.answer || 'pick one thing that matters'}. Watch out for ${answers[1]?.answer || 'the usual distractions'}. ${next}`;
+    const dayPlan = planMyDay(ctx);
+    const planLine =
+      dayPlan.tasks.length > 0
+        ? `Your plan fits ${dayPlan.tasks.length} ${dayPlan.tasks.length === 1 ? 'task' : 'tasks'}: ${dayPlan.tasks
+            .map((item) => `“${item.title}”`)
+            .join(', ')}.${dayPlan.omitted > 0 ? ` ${dayPlan.omitted} more ${dayPlan.omitted === 1 ? 'task is' : 'tasks are'} waiting outside today's plan.` : ''}`
+        : '';
+    summary = `Today's plan: ${answers[0]?.answer || 'pick one thing that matters'}. Watch out for ${answers[1]?.answer || 'the usual distractions'}. ${next}${planLine ? ` ${planLine}` : ''}`;
   } else {
     const weekly = computeWeeklySummary(ctx);
     summary = `${weekly.text} Next week: ${answers[1]?.answer || 'keep what worked and change one thing'}.`;

@@ -180,6 +180,9 @@ export const blockSchema = z.object({
 });
 export type Block = z.infer<typeof blockSchema>;
 
+export const protectedTimeScopeSchema = z.enum(['full-week', 'remaining-week', 'today']);
+export type ProtectedTimeScope = z.infer<typeof protectedTimeScopeSchema>;
+
 export const calendarSettingsSchema = z.object({
   id: z.literal('calendar'),
   view: z.enum(['day', 'threeDays', 'week', 'month']).default('week'),
@@ -189,6 +192,10 @@ export const calendarSettingsSchema = z.object({
   sleepWindDownMinutes: z.number().int().min(0).max(1440).default(1380),
   protectedTimeVisible: z.boolean().default(true),
   protectedTimeMovesBlocks: z.boolean().default(true),
+  protectedTimeScope: protectedTimeScopeSchema.default('full-week'),
+  showScheduledTasks: z.boolean().default(true),
+  showTasksFinishedToday: z.boolean().default(true),
+  showAllFinishedTasks: z.boolean().default(false),
   showRealityLane: z.boolean().default(true),
 });
 export type CalendarSettings = z.infer<typeof calendarSettingsSchema>;
