@@ -471,9 +471,10 @@ export function isOccurrenceVisible(input: {
   const completed = block.isCompleted || taskCompleted;
   if (!completed) return true;
   if (settings.showAllFinishedTasks) return true;
+  if (occurrenceDate !== todayKey) return false;
   const completedToday = task?.completedAt
     ? dateKeyOfTimestamp(task.completedAt) === todayKey
-    : occurrenceDate === todayKey;
+    : true;
   return completedToday && settings.showTasksFinishedToday;
 }
 

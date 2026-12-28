@@ -466,6 +466,29 @@ describe('block visibility on the calendar', () => {
       }),
     ).toBe(true);
   });
+
+  it('keeps other occurrences of a recurring task block hidden when the task finished today', () => {
+    const linked = task({ title: 'Recurring linked task', completedAt: new Date(2026, 11, 23, 12, 0).toISOString() });
+    const block = createBlock({
+      title: 'Recurring linked task',
+      dateKey: MONDAY,
+      startMinutes: 13 * 60,
+      endMinutes: 14 * 60,
+      taskId: linked.id,
+      recurrence: 'FREQ=DAILY',
+    });
+    const check = (occurrenceDate: DateKey) =>
+      isOccurrenceVisible({
+        block,
+        occurrenceDate,
+        todayKey: TODAY,
+        settings: baseSettings,
+        task: linked,
+      });
+    expect(check(TODAY)).toBe(true);
+    expect(check(MONDAY)).toBe(false);
+    expect(check(FRIDAY)).toBe(false);
+  });
 });
 
 describe('undoable block operations in the store', () => {
