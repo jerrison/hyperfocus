@@ -9,6 +9,7 @@ import {
   type Milestone,
   type Season,
   type StatsPeriod,
+  type StatsSummary,
   type Task,
 } from '@superfocus/core';
 import { launchApp, navRail, waitForStore, type AppSession } from './helpers';
@@ -38,6 +39,15 @@ function formatMinutes(minutes: number): string {
   if (hours === 0) return `${mins}m`;
   if (mins === 0) return `${hours}h`;
   return `${hours}h ${mins}m`;
+}
+
+function expectedTrend(stats: StatsSummary, period: StatsPeriod): string {
+  if (stats.plannedMinutes === 0) return 'No planned time in this period';
+  const label =
+    period === 'today' ? 'vs yesterday' : period === 'week' ? 'vs last week' : period === 'month' ? 'vs last month' : 'vs previous period';
+  if (stats.focusScoreTrend === null) return 'No planned time in the previous period';
+  if (stats.focusScoreTrend === 0) return `No change ${label}`;
+  return `${stats.focusScoreTrend > 0 ? '+' : ''}${stats.focusScoreTrend} pts ${label}`;
 }
 
 async function expectedStats(session: AppSession, period: StatsPeriod, habitSummaryDays = 7) {
@@ -95,6 +105,7 @@ test('stats page: periods, coach read, metrics, where time went, habits and cust
   const focusScore = region.getByRole('region', { name: 'Focus score' });
   await expect(focusScore).toContainText(`${week.focusScore}%`);
   await expect(focusScore).toContainText('finished vs planned');
+  await expect(focusScore).toContainText(expectedTrend(week, 'week'));
   await expect(focusScore).toContainText(
     `${formatMinutes(week.completedMinutes)} of ${formatMinutes(week.plannedMinutes)} planned minutes done`,
   );
@@ -137,12 +148,23 @@ test('stats page: periods, coach read, metrics, where time went, habits and cust
     `${today.focusSessions} ${today.focusSessions === 1 ? 'session' : 'sessions'}`,
   );
   await expect(region.getByRole('region', { name: 'Focus score' })).toContainText(`${today.focusScore}%`);
-  await expect(region.getByRole('region', { name: 'Focus by day' })).toContainText(
-    'No focus sessions in this period yet. Start one from a block or task.',
-  );
-  await expect(region.getByRole('region', { name: 'Where time went' })).toContainText(
-    'No focused time or completed blocks in this period yet. Start a focus session from a block or task.',
-  );
+  await expect(region.getByRole('region', { name: 'Focus score' })).toContainText(expectedTrend(today, 'today'));
+  if (today.focusSessions === 0) {
+    await expect(region.getByRole('region', { name: 'Focus by day' })).toContainText(
+      'No focus sessions in this period yet. Start one from a block or task.',
+    );
+  } else {
+    await expect(region.getByRole('region', { name: 'Focus by day' })).toContainText('focused');
+  }
+  if (today.whereTimeWent.length === 0) {
+    await expect(region.getByRole('region', { name: 'Where time went' })).toContainText(
+      'No focused time or completed blocks in this period yet. Start a focus session from a block or task.',
+    );
+  } else {
+    for (const entry of today.whereTimeWent) {
+      await expect(region.getByRole('region', { name: 'Where time went' })).toContainText(entry.goalName);
+    }
+  }
 
   await periodGroup.getByRole('button', { name: 'Month', exact: true }).click();
   await expect(periodGroup.getByRole('button', { name: 'Month', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -158,6 +180,13 @@ test('stats page: periods, coach read, metrics, where time went, habits and cust
   const season = await expectedStats(session, 'season');
   await expect(page.getByTestId('stats-range')).toContainText(`${season.range.label} ·`);
   await expect(region.getByRole('region', { name: 'Focus score' })).toContainText(`${season.focusScore}%`);
+  const seasonBuckets = Math.ceil(season.daily.length / 7);
+  await expect(
+    region.getByRole('region', { name: 'Focus score' }).getByRole('group', { name: 'Weekly focus score' }).getByRole('img'),
+  ).toHaveCount(seasonBuckets);
+  await expect(
+    region.getByRole('region', { name: 'Focus by day' }).getByRole('group', { name: 'Weekly focused minutes' }).getByRole('img'),
+  ).toHaveCount(seasonBuckets);
 
   await periodGroup.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(page.getByTestId('stats-range')).toContainText('This week ·');
@@ -165,10 +194,13 @@ test('stats page: periods, coach read, metrics, where time went, habits and cust
   const habitSelect = habits.getByRole('combobox', { name: 'Habit summary days' });
   await habitSelect.selectOption('14');
   await expect(habits.getByRole('img', { name: /Morning run day \d+ of last 14:/ })).toHaveCount(14);
+  await expect(habits).toContainText('of 14 days');
   await habitSelect.selectOption('30');
   await expect(habits.getByRole('img', { name: /Morning run day \d+ of last 30:/ })).toHaveCount(30);
+  await expect(habits).toContainText('of 30 days');
   await habitSelect.selectOption('7');
   await expect(habits.getByRole('img', { name: /Morning run day \d+ of last 7:/ })).toHaveCount(7);
+  await expect(habits).toContainText('of 7 days');
 
   await region.getByRole('button', { name: 'Customize', exact: true }).click();
   const whereCheckbox = page.getByRole('checkbox', { name: 'Where time went', exact: true });
@@ -213,7 +245,7 @@ test('stats page: empty state on a fresh store, period switching and first data'
   await expect(page.getByTestId('stats-range')).toContainText('This month ·');
   await expect(region.getByRole('heading', { name: 'No stats for this period yet' })).toBeVisible();
   await periodGroup.getByRole('button', { name: 'Season', exact: true }).click();
-  await expect(page.getByTestId('stats-range')).toContainText('No active season ·');
+  await expect(page.getByTestId('stats-range')).toHaveText('No active season');
   await expect(region.getByRole('heading', { name: 'No stats for this period yet' })).toBeVisible();
 
   await region.getByRole('button', { name: 'Plan your season', exact: true }).click();

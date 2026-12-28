@@ -147,9 +147,27 @@ test('the web build (mobile companion bundle) runs the companion flows', async (
   const statsRegion = page.getByRole('region', { name: 'Stats', exact: true });
   await expect(statsRegion).toBeVisible();
   await expect(statsRegion.getByRole('region', { name: 'Coach read' })).toBeVisible();
+  await expect(statsRegion.getByRole('region', { name: 'Focus score' })).toBeVisible();
+  await expect(statsRegion.getByRole('region', { name: 'Focus quality' })).toBeVisible();
+  await expect(statsRegion.getByRole('region', { name: 'Tasks' })).toBeVisible();
   await expect(statsRegion.getByRole('region', { name: 'Where time went' })).toBeVisible();
   await expect(statsRegion.getByRole('region', { name: 'Energy' })).toBeVisible();
-  await expect(statsRegion.getByRole('region', { name: 'Habits' })).toBeVisible();
+  const habits = statsRegion.getByRole('region', { name: 'Habits' });
+  await expect(habits).toBeVisible();
+  const habitSelect = habits.getByRole('combobox', { name: 'Habit summary days' });
+  await habitSelect.selectOption('14');
+  await expect(habits.getByRole('img', { name: /Morning run day \d+ of last 14:/ })).toHaveCount(14);
+  await expect(habits).toContainText('of 14 days');
+  await habitSelect.selectOption('7');
+  await expect(habits.getByRole('img', { name: /Morning run day \d+ of last 7:/ })).toHaveCount(7);
+  await statsRegion.getByRole('button', { name: 'Customize', exact: true }).click();
+  const whereCheckbox = page.getByRole('checkbox', { name: 'Where time went', exact: true });
+  await expect(whereCheckbox).toBeChecked();
+  await whereCheckbox.click();
+  await expect(statsRegion.getByRole('region', { name: 'Where time went' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show all sections', exact: true }).click();
+  await expect(statsRegion.getByRole('region', { name: 'Where time went' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await statsRegion.getByRole('group', { name: 'Stats period' }).getByRole('button', { name: 'Today', exact: true }).click();
   await expect(page.getByTestId('stats-range')).toContainText('Today ·');
 
@@ -161,6 +179,56 @@ test('the web build (mobile companion bundle) runs the companion flows', async (
   await expect(page.getByRole('button', { name: 'Email Sam about the invoice', exact: true })).toBeVisible();
   await nav.getByRole('button', { name: 'Journal', exact: true }).click();
   await expect(page.getByText('Web build note')).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test('the web build renders the Stats empty state and period controls on a fresh store', async () => {
+  const started = await startWebServer();
+  server = started.server;
+  browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+
+  await page.goto(started.url);
+  await page.waitForFunction(() => !document.body.innerText.includes('Loading…'));
+  const welcome = page.getByRole('dialog', { name: 'Welcome to Superfocus' });
+  await expect(welcome).toBeVisible();
+  await welcome.getByRole('button', { name: 'Start fresh', exact: true }).click();
+  await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
+  await welcome.getByRole('button', { name: /I'll plan later/ }).click();
+  await welcome.getByRole('button', { name: 'Skip tour', exact: true }).click();
+  await expect(welcome).toBeHidden();
+
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await nav.getByRole('button', { name: 'Stats', exact: true }).click();
+  const statsRegion = page.getByRole('region', { name: 'Stats', exact: true });
+  await expect(statsRegion).toBeVisible();
+  await expect(statsRegion.getByRole('heading', { name: 'No stats for this period yet' })).toBeVisible();
+  await expect(statsRegion).toContainText(
+    'Plan a season, add blocks or tasks, or start a focus session, and your stats will show up here.',
+  );
+  const periodGroup = statsRegion.getByRole('group', { name: 'Stats period' });
+  await periodGroup.getByRole('button', { name: 'Today', exact: true }).click();
+  await expect(page.getByTestId('stats-range')).toContainText('Today ·');
+  await expect(statsRegion.getByRole('heading', { name: 'No stats for this period yet' })).toBeVisible();
+  await periodGroup.getByRole('button', { name: 'Month', exact: true }).click();
+  await expect(page.getByTestId('stats-range')).toContainText('This month ·');
+  await periodGroup.getByRole('button', { name: 'Season', exact: true }).click();
+  await expect(page.getByTestId('stats-range')).toHaveText('No active season');
+  await expect(statsRegion.getByRole('heading', { name: 'No stats for this period yet' })).toBeVisible();
+
+  await statsRegion.getByRole('button', { name: 'Plan your season', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Season', exact: true })).toBeVisible();
+  await nav.getByRole('button', { name: 'Stats', exact: true }).click();
+  await expect(statsRegion).toBeVisible();
+  await statsRegion.getByRole('button', { name: 'Start a focus session', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Focus', exact: true })).toBeVisible();
 
   expect(errors).toEqual([]);
 });
