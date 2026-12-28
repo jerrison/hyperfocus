@@ -145,10 +145,14 @@ export function MobileApp() {
         return;
       }
       if (result.quickAdd) {
+        clearSelection();
+        selectTask(null);
         setOverlays([]);
         setQuickAddOpen(true);
       }
       if (result.tab) {
+        clearSelection();
+        selectTask(null);
         if (result.tab === 'focus' && !result.startFocusBlockId) pushOverlay({ kind: 'focus' });
         else if (result.tab === 'settings') pushOverlay({ kind: 'settings' });
         else if (result.tab === 'blocking') pushOverlay({ kind: 'blocking' });
@@ -192,7 +196,7 @@ export function MobileApp() {
         }
       }
     },
-    [blocks, tasks, command, pushBraindump, pushOverlay, saveTask, selectBlock, selectTask],
+    [blocks, tasks, clearSelection, command, pushBraindump, pushOverlay, saveTask, selectBlock, selectTask],
   );
 
   useMobileSync({
@@ -239,6 +243,8 @@ export function MobileApp() {
       return true;
     }
     if (tab !== 'calendar') {
+      clearSelection();
+      selectTask(null);
       setTab('calendar');
       return true;
     }
@@ -367,6 +373,8 @@ export function MobileApp() {
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 onClick={() => {
+                  clearSelection();
+                  selectTask(null);
                   setOverlays([]);
                   setTab(item.value);
                 }}

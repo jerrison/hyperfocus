@@ -17,6 +17,15 @@ import { useResolvedTheme } from '../state/uiStore';
 import { dispatchBack } from './backHandler';
 import { getNative, type MobileNative, type NativePermissionStatus } from './native';
 
+export function focusChronometerBase(
+  status: DesktopSnapshot['status'],
+  elapsedMs: number,
+  nowMs = Date.now(),
+): number | null {
+  if (status === 'idle') return null;
+  return nowMs - Math.max(0, elapsedMs);
+}
+
 export function useNative(): MobileNative {
   return useMemo(() => getNative(), []);
 }
@@ -83,6 +92,10 @@ export function useMobileSync(input: MobileSyncInput): void {
   const { snapshot, blocks, tasks, goals, focusSessions, mobileSettings, clock24, ready, onIntent } = input;
   const onIntentRef = useRef(onIntent);
   onIntentRef.current = onIntent;
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
 
   const blockingKey = JSON.stringify({
     enabled: mobileSettings.blocking.enabled,
@@ -115,7 +128,7 @@ export function useMobileSync(input: MobileSyncInput): void {
         focusActive: config.status !== 'idle',
         focusLabel: config.label,
         focusGoalColor: config.goalColor,
-        sessionStartedAt: config.startedAt ? Date.parse(config.startedAt) : null,
+        sessionStartedAt: focusChronometerBase(config.status, snapshotRef.current.elapsedMs),
         paused: config.status === 'paused',
       })
       .catch(() => undefined);
@@ -233,16 +246,27 @@ export function useMobileSync(input: MobileSyncInput): void {
     window.addEventListener('focus', onVisible);
     window.addEventListener('superfocus-intent', onIntentEvent);
     let handle: { remove: () => Promise<void> | void } | null = null;
-    let backHandle: { remove: () => Promise<void> | void } | null = null;
     void Promise.resolve(native.addListener('intent', () => void consume()))
       .then((value) => {
         if (cancelled) void value.remove();
         else handle = value;
       })
       .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('superfocus-intent', onIntentEvent);
+      void handle?.remove();
+    };
+  }, [native, ready]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let backHandle: { remove: () => Promise<void> | void } | null = null;
     void Promise.resolve(
       native.addListener('backButton', () => {
-        if (!dispatchBack()) void native.exitApp().catch(() => undefined);
+        if (!readyRef.current || !dispatchBack()) void native.exitApp().catch(() => undefined);
       }),
     )
       .then((value) => {
@@ -252,13 +276,9 @@ export function useMobileSync(input: MobileSyncInput): void {
       .catch(() => undefined);
     return () => {
       cancelled = true;
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', onVisible);
-      window.removeEventListener('superfocus-intent', onIntentEvent);
-      void handle?.remove();
       void backHandle?.remove();
     };
-  }, [native, ready]);
+  }, [native]);
 }
 
 export interface SpeechInputOptions {

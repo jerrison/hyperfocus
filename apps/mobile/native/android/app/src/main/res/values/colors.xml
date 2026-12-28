@@ -6,6 +6,7 @@
     <color name="sf_overlay_accent">#4F46E5</color>
     <color name="sf_overlay_button">#E2E8F0</color>
     <color name="sf_overlay_button_primary">#4F46E5</color>
+    <color name="sf_overlay_primary_text">#FFFFFF</color>
     <color name="sf_widget_background">#FFFFFF</color>
     <color name="sf_widget_border">#D1D5DB</color>
     <color name="sf_widget_text">#111827</color>

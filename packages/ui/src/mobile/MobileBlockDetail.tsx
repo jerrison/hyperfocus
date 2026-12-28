@@ -17,6 +17,7 @@ import { useFocus } from '../focus/FocusContext';
 import { setBlockOccurrenceCompleted, setTaskCompleted } from '../lib/blockActions';
 import { cn } from '../lib/cn';
 import { formatClockTime } from './ui';
+import { haptic } from './native';
 
 const BLOCK_TYPES: readonly { value: BlockType; label: string }[] = [
   { value: 'task', label: 'Task' },
@@ -107,6 +108,7 @@ export function MobileBlockDetail({ blockId, occurrenceDate, onClose, onStartFoc
 
   const toggleCompleted = async (checked: boolean) => {
     const updated = await setBlockOccurrenceCompleted(block, date, checked, saveBlock);
+    haptic();
     if (block.taskId) {
       const task = tasks.find((item) => item.id === block.taskId);
       if (task && canCompleteTask(task)) await setTaskCompleted(task, checked, saveTask, date);

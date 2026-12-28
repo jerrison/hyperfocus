@@ -190,7 +190,22 @@ describe('mobile reminder schedule', () => {
     expect(reminders[0]?.occurrenceDate).toBe('2026-12-27');
     expect(reminders[0]?.startMinutes).toBe(11 * 60);
     expect(reminders[0]?.leadSeconds).toBe(120);
+    expect(reminders[0]?.recurrence).toBeNull();
+    expect(reminders[0]?.seriesStartDate).toBe('2026-12-27');
+    expect(reminders[0]?.clock24).toBe(true);
     expect(reminders[1]?.atMs).toBe(Date.parse(timestampFor('2026-12-28', 9 * 60)) - 120_000);
+  });
+
+  it('includes non-recurring blocks beyond the recurring horizon', () => {
+    const from = new Date(timestampFor('2026-12-27', 10 * 60));
+    const far = block({
+      title: 'Far future',
+      startTime: timestampFor('2027-01-10', 9 * 60),
+      endTime: timestampFor('2027-01-10', 10 * 60),
+    });
+    const reminders = buildReminderSchedule({ blocks: [far], from, leadSeconds: 120, enabled: true });
+    expect(reminders.map((reminder) => reminder.title)).toEqual(['Far future']);
+    expect(reminders[0]?.occurrenceDate).toBe('2027-01-10');
   });
 
   it('expands recurring blocks and respects the horizon', () => {
@@ -207,6 +222,8 @@ describe('mobile reminder schedule', () => {
     const twoDays = buildReminderSchedule({ blocks: [daily], from, leadSeconds: 0, enabled: true, horizonHours: 48 });
     expect(twoDays.map((reminder) => reminder.occurrenceDate)).toEqual(['2026-12-27', '2026-12-28']);
     expect(twoDays[0]?.body).toBe('Starts now · 12:00');
+    expect(twoDays[0]?.recurrence).toBe('FREQ=DAILY');
+    expect(twoDays[0]?.seriesStartDate).toBe('2026-12-27');
   });
 });
 

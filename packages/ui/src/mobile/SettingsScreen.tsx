@@ -43,6 +43,7 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
   const blocking = mobileSettings?.blocking;
   const notifications = mobileSettings?.notifications;
   const widgets = mobileSettings?.widgets;
+  const remindersEnabled = (notifications?.enabled ?? true) && status.notifications;
 
 
   useEffect(() => {
@@ -73,12 +74,12 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
   const enableNotifications = async () => {
     const next = await native.requestPermissions({ notifications: true });
     await refresh();
-    saveMobile.mutate({ notifications: { enabled: true } });
+    saveMobile.mutate({ notifications: { enabled: next.notifications } });
     if (!next.notifications) toast('Notifications are off in system settings. You can allow them here anytime.');
   };
 
   const toggleReminders = async () => {
-    const next = !(notifications?.enabled ?? true);
+    const next = !remindersEnabled;
     if (next && !status.notifications) {
       await enableNotifications();
       return;
@@ -246,14 +247,14 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
                 type="button"
                 role="switch"
                 aria-label="Pre-block reminders"
-                aria-checked={notifications?.enabled ?? true}
+                aria-checked={remindersEnabled}
                 onClick={() => void toggleReminders()}
                 className="flex h-12 w-14 shrink-0 items-center justify-center"
               >
                 <span
                   className={cn(
                     'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
-                    (notifications?.enabled ?? true) ? 'justify-end bg-primary' : 'justify-start bg-secondary',
+                    remindersEnabled ? 'justify-end bg-primary' : 'justify-start bg-secondary',
                   )}
                 >
                   <span className="size-6 rounded-full bg-card shadow-sm" />

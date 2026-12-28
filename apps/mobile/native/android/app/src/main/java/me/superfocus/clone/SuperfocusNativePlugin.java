@@ -235,28 +235,32 @@ public class SuperfocusNativePlugin extends Plugin {
     @PluginMethod
     public void setSystemBars(PluginCall call) {
         boolean dark = call.getBoolean("dark", false);
-        if (getActivity() != null) {
-            getActivity().runOnUiThread(() -> {
-                Window window = getActivity().getWindow();
-                View decor = window.getDecorView();
-                window.setStatusBarColor(Color.TRANSPARENT);
-                window.setNavigationBarColor(Color.TRANSPARENT);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    window.setStatusBarContrastEnforced(false);
-                    window.setNavigationBarContrastEnforced(false);
-                }
-                decor.setBackgroundColor(Color.parseColor(dark ? "#0d1117" : "#fafafa"));
-                int flags = decor.getSystemUiVisibility();
-                if (dark) {
-                    flags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-                } else {
-                    flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-                }
-                decor.setSystemUiVisibility(flags);
-                WindowCompat.getInsetsController(window, decor).setAppearanceLightStatusBars(!dark);
-                WindowCompat.getInsetsController(window, decor).setAppearanceLightNavigationBars(!dark);
-            });
+        AppCompatActivity activity = getActivity();
+        if (activity == null) {
+            call.resolve();
+            return;
         }
+        activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            Window window = activity.getWindow();
+            View decor = window.getDecorView();
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setStatusBarContrastEnforced(false);
+                window.setNavigationBarContrastEnforced(false);
+            }
+            decor.setBackgroundColor(Color.parseColor(dark ? "#070a10" : "#f5f5f5"));
+            int flags = decor.getSystemUiVisibility();
+            if (dark) {
+                flags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            } else {
+                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            decor.setSystemUiVisibility(flags);
+            WindowCompat.getInsetsController(window, decor).setAppearanceLightStatusBars(!dark);
+            WindowCompat.getInsetsController(window, decor).setAppearanceLightNavigationBars(!dark);
+        });
         call.resolve();
     }
 

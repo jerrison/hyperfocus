@@ -33,6 +33,7 @@ import { MonthGrid } from '../components/calendar/MonthGrid';
 import { TimeGrid } from '../components/calendar/TimeGrid';
 import type { AllDayItem, DayBlock } from '../components/calendar/types';
 import { AvatarButton, dayHeading, formatClockTime, isoWeekLabel, monthHeading, useNow } from './ui';
+import { haptic } from './native';
 
 export type MobileCalendarView = 'day' | 'threeDays' | 'week' | 'month';
 
@@ -121,7 +122,13 @@ export function CalendarScreen({
   const archivedGoalIds = useMemo(() => new Set(goals.filter((goal) => goal.archived).map((goal) => goal.id)), [goals]);
 
   const occurrences = useMemo(() => expandBlocks(blocks, rangeStart, rangeEnd), [blocks, rangeStart, rangeEnd]);
-  const hasShortBlock = occurrences.some((occurrence) => occurrence.endMinutes - occurrence.startMinutes < 30);
+  const minBlockMinutes = occurrences.reduce(
+    (min, occurrence) => Math.min(min, occurrence.endMinutes - occurrence.startMinutes),
+    Number.POSITIVE_INFINITY,
+  );
+  const hourHeight = Number.isFinite(minBlockMinutes)
+    ? Math.max(96, Math.ceil((52 * 60) / Math.max(1, minBlockMinutes)))
+    : 96;
   const filtered = useMemo(
     () =>
       occurrences.filter((occurrence) => {
@@ -374,6 +381,7 @@ export function CalendarScreen({
   const toggleBlockComplete = async (block: Block, occurrenceDate: DateKey) => {
     const completed = !block.isCompleted;
     const updated = await setBlockOccurrenceCompleted(block, occurrenceDate, completed, saveBlock);
+    haptic();
     if (updated.id !== block.id) selectBlock(updated.id, occurrenceDate);
     if (block.taskId) {
       const task = tasks.find((item) => item.id === block.taskId);
@@ -384,6 +392,7 @@ export function CalendarScreen({
   const toggleTaskComplete = (task: Task) => {
     if (!canCompleteTask(task)) return;
     const completed = task.isHabit ? !isTaskCompletedOn(task, currentDate) : task.completedAt === null;
+    haptic();
     void setTaskCompleted(task, completed, saveTask, currentDate);
     for (const block of blocks) {
       if (block.taskId !== task.id) continue;
@@ -607,7 +616,7 @@ export function CalendarScreen({
             blocksByDate={blocksByDate}
             allDayByDate={allDayByDate}
             stackByDate={new Map()}
-            settings={{ ...settings, showRealityLane: false, hourHeight: hasShortBlock ? 192 : 96 }}
+            settings={{ ...settings, showRealityLane: false, hourHeight }}
             todayKey={todayKey}
             selectedBlockId={selectedBlockId}
             selectedOccurrenceDate={selectedOccurrenceDate}

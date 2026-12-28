@@ -13,7 +13,7 @@ import org.json.JSONObject;
 
 public final class ReminderScheduler {
 
-    private static final int MAX_REMINDERS = 64;
+    private static final int MAX_REMINDERS = 128;
     private static final int REFRESH_REQUEST_CODE = 0x5F0C;
 
     private ReminderScheduler() {}
@@ -34,40 +34,63 @@ public final class ReminderScheduler {
                 for (int index = 0; index < array.length() && count < MAX_REMINDERS; index += 1) {
                     JSONObject reminder = array.optJSONObject(index);
                     if (reminder == null) continue;
+                    String id = reminder.optString("id", "reminder-" + index);
+                    String title = reminder.optString("title", "Up next");
+                    String blockId = reminder.optString("blockId", "");
+                    String occurrenceDate = reminder.optString("occurrenceDate", "");
+                    boolean hasStartMinutes = reminder.has("startMinutes");
+                    int startMinutes = reminder.optInt("startMinutes", 0);
+                    int leadSeconds = reminder.optInt("leadSeconds", 0);
+                    boolean clock24 = reminder.optBoolean("clock24", true);
+                    String recurrence = reminder.optString("recurrence", "");
+                    String seriesStartDate = reminder.optString("seriesStartDate", occurrenceDate);
+                    Set<String> exceptions = exceptions(reminder.optJSONArray("recurrenceExceptions"));
                     long atMs = reminder.optLong("atMs", 0L);
-                    if (reminder.has("startMinutes")) {
-                        long localAtMs = ReminderTime.atMs(
-                            reminder.optString("occurrenceDate", ""),
-                            reminder.optInt("startMinutes", 0),
-                            reminder.optInt("leadSeconds", 0),
-                            zone
-                        );
+                    if (hasStartMinutes) {
+                        long localAtMs = ReminderTime.atMs(occurrenceDate, startMinutes, leadSeconds, zone);
                         if (localAtMs > 0L) atMs = localAtMs;
                     }
-                    if (atMs <= now) continue;
-                    String id = reminder.optString("id", "reminder-" + index);
-                    Intent intent = new Intent(context, ReminderReceiver.class);
-                    intent.setAction(ReminderReceiver.ACTION_REMINDER);
-                    intent.putExtra("id", id);
-                    intent.putExtra("title", reminder.optString("title", "Up next"));
-                    intent.putExtra("body", reminder.optString("body", ""));
-                    intent.putExtra("blockId", reminder.optString("blockId", ""));
-                    intent.putExtra("occurrenceDate", reminder.optString("occurrenceDate", ""));
-                    PendingIntent pendingIntent = PendingIntent.getBroadcast(
-                        context,
-                        requestCode(id),
-                        intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-                    );
-                    try {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
-                            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
-                        } else {
-                            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
+                    if (atMs <= now && !recurrence.isEmpty()) {
+                        String nextDate = ReminderTime.nextFutureOccurrenceDate(
+                            recurrence,
+                            seriesStartDate,
+                            occurrenceDate,
+                            exceptions,
+                            startMinutes,
+                            leadSeconds,
+                            zone,
+                            now
+                        );
+                        if (nextDate != null) {
+                            occurrenceDate = nextDate;
+                            atMs = ReminderTime.atMs(occurrenceDate, startMinutes, leadSeconds, zone);
                         }
-                    } catch (SecurityException exception) {
-                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
                     }
+                    if (atMs <= now) continue;
+                    String body = hasStartMinutes
+                        ? ReminderTime.body(leadSeconds, startMinutes, clock24)
+                        : reminder.optString("body", "");
+                    long startMs = reminder.optLong("startMs", 0L);
+                    if (hasStartMinutes) {
+                        startMs = ReminderTime.atMs(occurrenceDate, startMinutes, 0, zone);
+                    }
+                    scheduleReminder(
+                        context,
+                        alarmManager,
+                        id,
+                        title,
+                        body,
+                        blockId,
+                        occurrenceDate,
+                        startMinutes,
+                        leadSeconds,
+                        clock24,
+                        startMs,
+                        recurrence,
+                        reminder.optJSONArray("recurrenceExceptions"),
+                        seriesStartDate,
+                        atMs
+                    );
                     scheduled.add(id);
                     count += 1;
                 }
@@ -77,6 +100,131 @@ public final class ReminderScheduler {
         }
         BlockingStore.setReminderIds(context, scheduled);
         scheduleDailyRefresh(context, alarmManager);
+    }
+
+    public static void scheduleNext(Context context, Intent fired) {
+        if (fired == null) return;
+        String recurrence = fired.getStringExtra("recurrence");
+        if (recurrence == null || recurrence.isEmpty()) return;
+        AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (alarmManager == null) return;
+        String id = fired.getStringExtra("id");
+        String occurrenceDate = fired.getStringExtra("occurrenceDate");
+        String seriesStartDate = fired.getStringExtra("seriesStartDate");
+        String title = fired.getStringExtra("title");
+        String blockId = fired.getStringExtra("blockId");
+        int startMinutes = fired.getIntExtra("startMinutes", 0);
+        int leadSeconds = fired.getIntExtra("leadSeconds", 0);
+        boolean clock24 = fired.getBooleanExtra("clock24", true);
+        Set<String> exceptions = exceptionsFromString(fired.getStringExtra("recurrenceExceptions"));
+        TimeZone zone = TimeZone.getDefault();
+        long now = System.currentTimeMillis();
+        String nextDate = ReminderTime.nextFutureOccurrenceDate(
+            recurrence,
+            seriesStartDate != null ? seriesStartDate : occurrenceDate,
+            occurrenceDate,
+            exceptions,
+            startMinutes,
+            leadSeconds,
+            zone,
+            now
+        );
+        if (nextDate == null) return;
+        long atMs = ReminderTime.atMs(nextDate, startMinutes, leadSeconds, zone);
+        if (atMs <= now) return;
+        long startMs = ReminderTime.atMs(nextDate, startMinutes, 0, zone);
+        cancelSnoozed(context, alarmManager, id);
+        scheduleReminder(
+            context,
+            alarmManager,
+            id,
+            title != null ? title : "Up next",
+            ReminderTime.body(leadSeconds, startMinutes, clock24),
+            blockId != null ? blockId : "",
+            nextDate,
+            startMinutes,
+            leadSeconds,
+            clock24,
+            startMs,
+            recurrence,
+            exceptionsJson(exceptions),
+            seriesStartDate != null ? seriesStartDate : occurrenceDate,
+            atMs
+        );
+    }
+
+    private static void scheduleReminder(
+        Context context,
+        AlarmManager alarmManager,
+        String id,
+        String title,
+        String body,
+        String blockId,
+        String occurrenceDate,
+        int startMinutes,
+        int leadSeconds,
+        boolean clock24,
+        long startMs,
+        String recurrence,
+        JSONArray exceptions,
+        String seriesStartDate,
+        long atMs
+    ) {
+        Intent intent = new Intent(context, ReminderReceiver.class);
+        intent.setAction(ReminderReceiver.ACTION_REMINDER);
+        intent.putExtra("id", id);
+        intent.putExtra("title", title);
+        intent.putExtra("body", body);
+        intent.putExtra("blockId", blockId);
+        intent.putExtra("occurrenceDate", occurrenceDate);
+        intent.putExtra("startMinutes", startMinutes);
+        intent.putExtra("leadSeconds", leadSeconds);
+        intent.putExtra("clock24", clock24);
+        intent.putExtra("startMs", startMs);
+        intent.putExtra("recurrence", recurrence);
+        intent.putExtra("seriesStartDate", seriesStartDate);
+        intent.putExtra("recurrenceExceptions", exceptions != null ? exceptions.toString() : "[]");
+        PendingIntent pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestCode(id),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
+            } else {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
+            }
+        } catch (SecurityException exception) {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
+        }
+    }
+
+    private static Set<String> exceptions(JSONArray array) {
+        Set<String> result = new HashSet<>();
+        if (array == null) return result;
+        for (int index = 0; index < array.length(); index += 1) {
+            String value = array.optString(index, "");
+            if (!value.isEmpty()) result.add(value);
+        }
+        return result;
+    }
+
+    private static Set<String> exceptionsFromString(String raw) {
+        Set<String> result = new HashSet<>();
+        if (raw == null || raw.isEmpty()) return result;
+        try {
+            return exceptions(new JSONArray(raw));
+        } catch (Exception ignored) {
+            return result;
+        }
+    }
+
+    private static JSONArray exceptionsJson(Set<String> exceptions) {
+        JSONArray array = new JSONArray();
+        for (String value : exceptions) array.put(value);
+        return array;
     }
 
     private static void scheduleDailyRefresh(Context context, AlarmManager alarmManager) {
@@ -102,6 +250,22 @@ public final class ReminderScheduler {
         PendingIntent pendingIntent = PendingIntent.getBroadcast(
             context,
             requestCode(id),
+            intent,
+            PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE
+        );
+        if (pendingIntent != null) {
+            alarmManager.cancel(pendingIntent);
+            pendingIntent.cancel();
+        }
+        cancelSnoozed(context, alarmManager, id);
+    }
+
+    private static void cancelSnoozed(Context context, AlarmManager alarmManager, String id) {
+        Intent intent = new Intent(context, ReminderReceiver.class);
+        intent.setAction(ReminderReceiver.ACTION_REMINDER);
+        PendingIntent pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestCode(id + ":snoozed"),
             intent,
             PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_IMMUTABLE
         );

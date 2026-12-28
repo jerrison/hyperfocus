@@ -98,11 +98,14 @@ export function Sheet({
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [dragOffset, setDragOffset] = useState(0);
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; active: boolean } | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const confirmDiscardRef = useRef(confirmDiscard);
+  confirmDiscardRef.current = confirmDiscard;
 
   const requestClose = useCallback(() => {
     if (dirty) setConfirmDiscard(true);
@@ -117,6 +120,13 @@ export function Sheet({
       setDragOffset(0);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!confirmDiscard) return;
+    const dialog = confirmRef.current;
+    const first = dialog?.querySelector<HTMLElement>(FOCUSABLE);
+    first?.focus();
+  }, [confirmDiscard]);
 
   useBackHandler(open ? () => {
     if (confirmDiscard) {
@@ -143,28 +153,31 @@ export function Sheet({
       }
     }
     const focusFirst = () => {
-      const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
-      const target = items[0] ?? panel;
+      const scope = confirmDiscardRef.current && confirmRef.current ? confirmRef.current : panel;
+      const items = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const target = items[0] ?? scope;
       target.focus();
     };
     focusFirst();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        requestCloseRef.current();
+        if (confirmDiscardRef.current) setConfirmDiscard(false);
+        else requestCloseRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
-      const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const scope = confirmDiscardRef.current && confirmRef.current ? confirmRef.current : panel;
+      const items = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE));
       if (items.length === 0) {
         event.preventDefault();
-        panel.focus();
+        scope.focus();
         return;
       }
       const first = items[0] as HTMLElement;
       const last = items[items.length - 1] as HTMLElement;
       const active = document.activeElement;
-      if (event.shiftKey && (active === first || active === panel)) {
+      if (event.shiftKey && (active === first || active === scope)) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && active === last) {
@@ -173,7 +186,8 @@ export function Sheet({
       }
     };
     const onFocusIn = (event: FocusEvent) => {
-      if (event.target instanceof Node && !panel.contains(event.target)) focusFirst();
+      const scope = confirmDiscardRef.current && confirmRef.current ? confirmRef.current : panel;
+      if (event.target instanceof Node && !scope.contains(event.target)) focusFirst();
     };
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('focusin', onFocusIn);
@@ -189,7 +203,13 @@ export function Sheet({
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (fullScreen) return;
-    if (scrollRef.current && scrollRef.current.scrollTop > 0) return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    const fromHandle = Boolean(target?.closest('[data-sheet-drag]'));
+    if (!fromHandle) {
+      if (target?.closest('button, a, input, select, textarea')) return;
+      if (scrollRef.current && scrollRef.current.scrollTop > 0) return;
+    }
+    if (fromHandle) event.currentTarget.setPointerCapture?.(event.pointerId);
     dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, active: true };
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -236,7 +256,12 @@ export function Sheet({
         )}
       >
         {!fullScreen ? (
-          <div className="flex shrink-0 justify-center pt-2" aria-hidden="true">
+          <div
+            data-sheet-drag=""
+            className="flex shrink-0 justify-center pt-2 pb-1"
+            style={{ touchAction: 'none' }}
+            aria-hidden="true"
+          >
             <span className="h-1.5 w-10 rounded-full bg-border-strong" />
           </div>
         ) : null}
@@ -259,10 +284,12 @@ export function Sheet({
         {confirmDiscard ? (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-scrim p-4">
             <div
+              ref={confirmRef}
               role="alertdialog"
               aria-modal="true"
               aria-label="Discard changes?"
-              className="w-full max-w-sm rounded-2xl border border-border bg-card p-4 text-foreground shadow-lg"
+              tabIndex={-1}
+              className="w-full max-w-sm rounded-2xl border border-border bg-card p-4 text-foreground shadow-lg outline-none"
             >
               <h3 className="text-heading font-semibold text-foreground">Discard changes?</h3>
               <p className="mt-1 text-body text-muted-foreground">Your unsaved changes will be lost.</p>

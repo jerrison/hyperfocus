@@ -28,6 +28,7 @@ interface FakeNativeOptions {
   launchIntent?: unknown;
   apps?: { packageName: string; label: string }[];
   status?: Partial<Record<'accessibility' | 'overlay' | 'notifications' | 'exactAlarm' | 'microphone' | 'camera' | 'batteryUnrestricted', boolean>>;
+  grantNotifications?: boolean;
 }
 
 function installFakeNative(options: FakeNativeOptions = {}) {
@@ -51,6 +52,9 @@ function installFakeNative(options: FakeNativeOptions = {}) {
     }),
     requestPermissions: vi.fn(async (arg: unknown) => {
       calls.push({ name: 'requestPermissions', arg });
+      if (options.grantNotifications && (arg as { notifications?: boolean } | undefined)?.notifications) {
+        status.notifications = true;
+      }
       return status;
     }),
     getInstalledApps: vi.fn(async () => options.apps ?? [
@@ -814,7 +818,13 @@ describe('Mobile companion shell', () => {
     fireEvent.change(input, { target: { value: 'Unsaved task' } });
     fireEvent.keyDown(document, { key: 'Escape' });
     const confirm = await screen.findByRole('alertdialog', { name: 'Discard changes?' });
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(confirm.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Discard changes?' })).not.toBeInTheDocument());
+    expect(screen.getByTestId('quick-add-sheet')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    const confirmAgain = await screen.findByRole('alertdialog', { name: 'Discard changes?' });
+    fireEvent.click(within(confirmAgain).getByRole('button', { name: 'Keep editing' }));
     expect(screen.getByTestId('quick-add-sheet')).toBeInTheDocument();
 
     fireEvent.pointerDown(panel, { pointerId: 1, clientX: 100, clientY: 100 });
@@ -830,6 +840,124 @@ describe('Mobile companion shell', () => {
     await screen.findByTestId('quick-add-sheet');
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
+  });
+
+  it('keeps sheet Back handlers on top after parent re-renders', async () => {
+    const native = installFakeNative();
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.change(within(sheet).getByLabelText('Task title'), { target: { value: 'Unsaved task' } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 650));
+    });
+    native.emit('backButton', {});
+    const confirm = await screen.findByRole('alertdialog', { name: 'Discard changes?' });
+    expect(screen.getByTestId('quick-add-sheet')).toBeInTheDocument();
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
+
+    await openTab('Journal');
+    fireEvent.click(await screen.findByRole('button', { name: 'New journal entry' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New entry' });
+    fireEvent.change(within(dialog).getByLabelText('Journal entry body'), { target: { value: 'Draft entry' } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 650));
+    });
+    native.emit('backButton', {});
+    const journalConfirm = await screen.findByRole('alertdialog', { name: 'Discard changes?' });
+    expect(screen.getByRole('dialog', { name: 'New entry' })).toBeInTheDocument();
+    fireEvent.click(within(journalConfirm).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New entry' })).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    const settings = await screen.findByTestId('overlay-settings');
+    fireEvent.click(within(settings).getByRole('button', { name: /Help & walkthrough/ }));
+    await screen.findByTestId('help-sheet');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 650));
+    });
+    native.emit('backButton', {});
+    await waitFor(() => expect(screen.queryByTestId('help-sheet')).not.toBeInTheDocument());
+    expect(screen.getByTestId('overlay-settings')).toBeInTheDocument();
+  });
+
+  it('lets people correct parsed quick add details and guards untitled input', async () => {
+    installFakeNative();
+    const { storage } = renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const goals = await listCollection<Goal>(storage, 'goals');
+    const work = goals.find((goal) => goal.kind !== 'inbox' && !goal.archived) ?? goals[0];
+    if (!work) throw new Error('Expected a goal in sample data');
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    const input = within(sheet).getByLabelText('Task title');
+    fireEvent.change(input, { target: { value: 'Friday' } });
+    expect(within(sheet).getByRole('button', { name: 'Add task' })).toBeDisabled();
+    expect(within(sheet).getByText(/Add a task name/)).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'Write report Friday 2pm for 1h' } });
+    fireEvent.change(within(sheet).getByLabelText('Task goal'), { target: { value: work.id } });
+    fireEvent.change(within(sheet).getByLabelText('Task estimate'), { target: { value: '45' } });
+    fireEvent.change(within(sheet).getByLabelText('Task deadline'), { target: { value: '2026-12-31' } });
+    const chips = within(sheet).getByTestId('parsed-task-chips');
+    expect(chips).toHaveTextContent(`Goal: ${work.name}`);
+    expect(chips).toHaveTextContent('45m');
+    expect(chips).toHaveTextContent(/Due/);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add task' }));
+    await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
+    const created = (await listCollection<Task>(storage, 'tasks')).find((task) => task.title === 'Write report');
+    expect(created?.goalId).toBe(work.id);
+    expect(created?.estimatedMinutes).toBe(45);
+    expect(created?.deadline).toBe('2026-12-31');
+  });
+
+  it('confirms before discarding a quick add to open brain dump', async () => {
+    installFakeNative();
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.change(within(sheet).getByLabelText('Task title'), { target: { value: 'Draft task' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Discard changes and open brain dump?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByTestId('quick-add-sheet')).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Discard changes and open brain dump?' })).getByRole('button', { name: 'Discard and open brain dump' }));
+    await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
+    expect(await screen.findByTestId('overlay-braindump')).toBeInTheDocument();
+  });
+
+  it('keeps reminders off when notification permission is denied and enables them when granted', async () => {
+    const native = installFakeNative({ status: { notifications: false }, grantNotifications: true });
+    const { storage } = renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    const overlay = await screen.findByTestId('overlay-settings');
+    const toggle = within(overlay).getByRole('switch', { name: 'Pre-block reminders' });
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+    await waitFor(async () => {
+      const settings = (await storage.get('mobileSettings', 'mobile')) as MobileSettings;
+      expect(settings.notifications.enabled).toBe(true);
+    });
+    expect(native.plugin.requestPermissions).toHaveBeenCalledWith({ notifications: true });
+  });
+
+  it('clears stale selection when a quick-add intent arrives', async () => {
+    const native = installFakeNative();
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const blockButton = document.querySelector<HTMLButtonElement>('[data-block-select]');
+    if (!blockButton) throw new Error('Expected a visible calendar block');
+    fireEvent.click(blockButton);
+    expect(await screen.findByTestId('block-detail-sheet')).toBeInTheDocument();
+    native.setLaunchIntent({ url: 'superfocus://quick-add' });
+    native.emit('intent', {});
+    expect(await screen.findByTestId('quick-add-sheet')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('block-detail-sheet')).not.toBeInTheDocument());
   });
 
   it('handles Android Back for overlays, tabs and root exit', async () => {

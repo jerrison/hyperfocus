@@ -41,7 +41,7 @@
         android:layout_marginTop="28dp"
         android:backgroundTint="@color/sf_overlay_button_primary"
         android:text="@string/block_overlay_pause"
-        android:textColor="@color/sf_overlay_text"
+        android:textColor="@color/sf_overlay_primary_text"
         android:textSize="16sp" />
 
     <Button
@@ -59,7 +59,8 @@
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:layout_marginTop="10dp"
-        android:backgroundTint="@android:color/transparent"
+        android:background="@android:color/transparent"
+        android:stateListAnimator="@null"
         android:text="@string/block_overlay_open"
         android:textColor="@color/sf_overlay_muted"
         android:textSize="14sp" />

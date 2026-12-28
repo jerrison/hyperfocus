@@ -7,15 +7,16 @@ const handlers: BackHandler[] = [];
 export function useBackHandler(handler: BackHandler | null): void {
   const handlerRef = useRef(handler);
   handlerRef.current = handler;
+  const active = handler !== null;
   useEffect(() => {
-    if (!handler) return;
+    if (!active) return;
     const entry: BackHandler = () => handlerRef.current?.() ?? false;
     handlers.push(entry);
     return () => {
       const index = handlers.lastIndexOf(entry);
       if (index >= 0) handlers.splice(index, 1);
     };
-  }, [handler]);
+  }, [active]);
 }
 
 export function dispatchBack(): boolean {

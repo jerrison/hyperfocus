@@ -139,18 +139,22 @@ export function BlockCard({
             onToggleComplete();
           }}
           onPointerDown={(event) => event.stopPropagation()}
-          className="absolute right-1 bottom-1 z-20 flex size-4 cursor-pointer items-center justify-center rounded-full border"
-          style={{
-            borderColor: 'color-mix(in oklch, currentColor 45%, transparent)',
-            backgroundColor: block.isCompleted ? 'currentColor' : 'transparent',
-          }}
+          className="absolute right-0 bottom-0 z-20 flex size-12 cursor-pointer items-center justify-center"
         >
-          <Icon
-            icon={CheckIcon}
-            size={10}
-            className={block.isCompleted ? '' : 'opacity-0'}
-            style={block.isCompleted ? { color: colors.eventColor } : undefined}
-          />
+          <span
+            className="flex size-4 items-center justify-center rounded-full border"
+            style={{
+              borderColor: 'color-mix(in oklch, currentColor 45%, transparent)',
+              backgroundColor: block.isCompleted ? 'currentColor' : 'transparent',
+            }}
+          >
+            <Icon
+              icon={CheckIcon}
+              size={10}
+              className={block.isCompleted ? '' : 'opacity-0'}
+              style={block.isCompleted ? { color: colors.eventColor } : undefined}
+            />
+          </span>
         </button>
       ) : null}
     </div>

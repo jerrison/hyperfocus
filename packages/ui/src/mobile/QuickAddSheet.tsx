@@ -4,7 +4,6 @@ import {
   createJournalEntry,
   createTask,
   formatQuickTaskWhen,
-  goalTasks,
   newBlockId,
   nextOrder,
   parseQuickTask,
@@ -39,6 +38,10 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
   const [mode, setMode] = useState<QuickMode>('task');
   const [title, setTitle] = useState('');
   const [goalId, setGoalId] = useState('');
+  const [goalOverride, setGoalOverride] = useState<string | null>(null);
+  const [estimateOverride, setEstimateOverride] = useState<string | null>(null);
+  const [deadlineOverride, setDeadlineOverride] = useState<string | null>(null);
+  const [confirmBraindump, setConfirmBraindump] = useState(false);
   const [planToday, setPlanToday] = useState(true);
   const [blockDate, setBlockDate] = useState(defaultDate);
   const [startTime, setStartTime] = useState('09:00');
@@ -51,6 +54,10 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
     setMode('task');
     setTitle('');
     setGoalId(goals.find((goal) => goal.kind === 'inbox')?.id ?? goals[0]?.id ?? '');
+    setGoalOverride(null);
+    setEstimateOverride(null);
+    setDeadlineOverride(null);
+    setConfirmBraindump(false);
     setPlanToday(true);
     setBlockDate(defaultDate);
     setStartTime('09:00');
@@ -66,45 +73,55 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
   const parsed = useMemo(() => parseQuickTask(title, { now, goals: parserGoals }), [title, now, parserGoals]);
   const parsedDateKey = quickTaskDateKey(parsed) as DateKey | null;
   const parsedIsDeadline = parsed.dateKind === 'deadline';
-  const parsedGoalId = (parsed.goalId ?? defaultGoalId) as Block['goalId'];
-  const parsedGoalName = parsed.goalTitle ?? defaultGoalName;
-  const plannedFor: DateKey | null = parsedIsDeadline
-    ? null
-    : parsedDateKey
-      ? parsedDateKey
-      : planToday
-        ? todayKey
-        : null;
-  const taskDeadline: DateKey | null = parsedIsDeadline ? parsedDateKey : null;
-  const taskEstimate = parsed.durationMinutes;
+  const effectiveGoalId = (goalOverride ?? parsed.goalId ?? defaultGoalId) || null;
+  const effectiveGoalName = effectiveGoalId
+    ? (goalOptions.find((goal) => goal.id === effectiveGoalId)?.name ?? defaultGoalName)
+    : 'No goal';
+  const effectiveEstimate =
+    estimateOverride !== null
+      ? Number(estimateOverride) > 0
+        ? Math.round(Number(estimateOverride))
+        : null
+      : parsed.durationMinutes;
+  const effectiveDeadline: DateKey | null =
+    deadlineOverride !== null ? ((deadlineOverride || null) as DateKey | null) : parsedIsDeadline ? parsedDateKey : null;
+  const parsedPlanDate = parsedIsDeadline ? null : parsedDateKey;
+  let plannedFor: DateKey | null;
+  if (parsedIsDeadline && deadlineOverride === null) plannedFor = null;
+  else if (parsedPlanDate) plannedFor = parsedPlanDate === todayKey && !planToday ? null : parsedPlanDate;
+  else plannedFor = planToday ? todayKey : null;
+  const taskDeadline = effectiveDeadline;
+  const taskEstimate = effectiveEstimate;
   const parsedChips: string[] = [];
   if (title.trim()) {
     parsedChips.push(`Task: ${parsed.title}`);
-    if (parsedIsDeadline && parsedDateKey) parsedChips.push(`Due ${formatDateChip(parsedDateKey, todayKey)}`);
-    else {
+    if (effectiveDeadline && (parsedIsDeadline || deadlineOverride !== null)) {
+      parsedChips.push(`Due ${formatDateChip(effectiveDeadline, todayKey)}`);
+    } else {
       const when = formatQuickTaskWhen(parsed);
       if (when) parsedChips.push(when);
     }
     if (taskEstimate) parsedChips.push(formatMinutesShort(taskEstimate) || `${taskEstimate} min`);
-    parsedChips.push(`Goal: ${parsedGoalName}`);
+    parsedChips.push(`Goal: ${effectiveGoalName}`);
     if (plannedFor) parsedChips.push(plannedFor === todayKey ? 'In Stack today' : `Planned ${formatDateChip(plannedFor, todayKey)}`);
-    else if (parsedIsDeadline) parsedChips.push('Deadline only');
+    else if (effectiveDeadline) parsedChips.push('Deadline only');
     else parsedChips.push('Not in Stack');
   }
+  const canAddTask = parsed.title.trim().length > 0 && parsed.title !== 'Untitled' && !saving;
 
   const addTask = async () => {
     const trimmed = parsed.title.trim();
-    if (!trimmed || saving) return;
+    if (!trimmed || parsed.title === 'Untitled' || saving) return;
     setSaving(true);
     try {
-      const order = nextOrder(goalTasks(tasks, parsedGoalId as never));
+      const order = nextOrder(tasks.filter((task) => task.goalId === effectiveGoalId));
       const plannedOrder =
         plannedFor === todayKey
           ? nextOrder(tasks.filter((task) => task.plannedFor === todayKey).map((task) => ({ order: task.plannedOrder ?? 0 })))
           : null;
       const task = createTask({
         title: trimmed,
-        goalId: parsedGoalId,
+        goalId: effectiveGoalId as Block['goalId'],
         estimatedMinutes: taskEstimate,
         deadline: taskDeadline,
         plannedFor,
@@ -238,7 +255,47 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
                 Plain language works: “Write report Friday”, “Write report due Friday”, or “Write report Friday 2pm for 1h #Work”.
               </p>
             )}
-            {!parsed.startTime ? (
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-caption text-muted-foreground">
+                Goal
+                <select
+                  aria-label="Task goal"
+                  value={effectiveGoalId ?? ''}
+                  onChange={(event) => setGoalOverride(event.target.value)}
+                  className="h-12 rounded-xl border border-border bg-card px-2 text-body text-foreground"
+                >
+                  <option value="">No goal</option>
+                  {goalOptions.map((goal) => (
+                    <option key={goal.id} value={goal.id}>
+                      {goal.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-caption text-muted-foreground">
+                Estimate (minutes)
+                <input
+                  type="number"
+                  min={5}
+                  step={5}
+                  aria-label="Task estimate"
+                  value={estimateOverride ?? (parsed.durationMinutes ? String(parsed.durationMinutes) : '')}
+                  onChange={(event) => setEstimateOverride(event.target.value)}
+                  className="h-12 rounded-xl border border-border bg-card px-3 text-body text-foreground"
+                />
+              </label>
+            </div>
+            <label className="flex flex-col gap-1 text-caption text-muted-foreground">
+              Deadline
+              <input
+                type="date"
+                aria-label="Task deadline"
+                value={effectiveDeadline ?? ''}
+                onChange={(event) => setDeadlineOverride(event.target.value)}
+                className="h-12 rounded-xl border border-border bg-card px-3 text-body text-foreground"
+              />
+            </label>
+            {!parsedPlanDate || parsedPlanDate === todayKey ? (
               <button
                 type="button"
                 role="switch"
@@ -254,9 +311,12 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
                 <span className={cn('size-4 rounded-full border', planToday ? 'border-primary bg-primary' : 'border-border-strong')} />
               </button>
             ) : null}
+            {title.trim() && parsed.title === 'Untitled' ? (
+              <p className="text-caption text-muted-foreground">Add a task name; dates and times alone are not a task.</p>
+            ) : null}
             <button
               type="button"
-              disabled={!title.trim() || saving}
+              disabled={!canAddTask}
               onClick={() => void addTask()}
               className="h-14 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-40"
             >
@@ -363,13 +423,47 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
         <button
           type="button"
           onClick={() => {
-            onClose();
-            onOpenBraindump();
+            if (dirty) setConfirmBraindump(true);
+            else {
+              onClose();
+              onOpenBraindump();
+            }
           }}
           className="h-12 rounded-full border border-border bg-card text-caption font-medium text-foreground"
         >
           Brain dump instead
         </button>
+        {confirmBraindump ? (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Discard changes and open brain dump?"
+            className="rounded-2xl border border-border bg-card p-4 text-foreground shadow-lg"
+          >
+            <h3 className="text-heading font-semibold text-foreground">Discard changes?</h3>
+            <p className="mt-1 text-body text-muted-foreground">Your unsaved quick add will be lost.</p>
+            <div className="mt-4 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmBraindump(false)}
+                className="h-12 rounded-full bg-primary text-body font-medium text-primary-foreground"
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmBraindump(false);
+                  onClose();
+                  onOpenBraindump();
+                }}
+                className="h-12 rounded-full border border-border bg-card text-body font-medium text-foreground"
+              >
+                Discard and open brain dump
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
     </Sheet>
   );

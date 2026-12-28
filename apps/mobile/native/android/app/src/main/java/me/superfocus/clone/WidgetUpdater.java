@@ -245,7 +245,7 @@ public final class WidgetUpdater {
                 String title = habit.optString("title", "Habit");
                 String text = title + (streak > 0 ? " · " + streak + "d" : "");
                 views.setTextViewText(rowIds[row], text);
-                views.setOnClickPendingIntent(rowIds[row], openUri(context, "superfocus://habit/" + Uri.encode(habitId), 4310 + id * 4 + row));
+                views.setOnClickPendingIntent(rowIds[row], openUri(context, "superfocus://task/" + Uri.encode(habitId), 4310 + id * 4 + row));
                 views.setTextViewText(checkIds[row], done ? "✓" : "○");
                 views.setContentDescription(checkIds[row], context.getString(R.string.widget_habit_check, title));
                 views.setOnClickPendingIntent(checkIds[row], openUri(context, "superfocus://habit/" + Uri.encode(habitId), 4350 + id * 4 + row));
@@ -327,7 +327,7 @@ public final class WidgetUpdater {
             if (items != null) {
                 for (int index = 0; index < items.length(); index += 1) {
                     JSONObject item = items.optJSONObject(index);
-                    if (item == null) continue;
+                    if (item == null || item.optBoolean("completed", false)) continue;
                     int start = item.optInt("startMinutes", -1);
                     int end = item.optInt("endMinutes", -1);
                     if (start > nowMinutes && (nextMinutes < 0 || start < nextMinutes)) nextMinutes = start;

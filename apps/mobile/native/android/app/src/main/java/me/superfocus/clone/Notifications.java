@@ -66,7 +66,7 @@ public final class Notifications {
             .setSilent(true)
             .setShowWhen(true)
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(NotificationCompat.PRIORITY_LOW);
         if (!config.paused && config.sessionStartedAt > 0L) {
             builder.setWhen(config.sessionStartedAt).setUsesChronometer(true);

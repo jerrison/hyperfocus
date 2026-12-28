@@ -94,6 +94,10 @@ export interface MobileReminder {
   startMinutes: number;
   leadSeconds: number;
   goalId: string | null;
+  recurrence: string | null;
+  recurrenceExceptions: DateKey[];
+  seriesStartDate: DateKey;
+  clock24: boolean;
 }
 
 function formatMinutes(minutes: number, clock24: boolean): string {
@@ -127,11 +131,19 @@ export interface ReminderScheduleInput {
 export function buildReminderSchedule(input: ReminderScheduleInput): MobileReminder[] {
   if (!input.enabled) return [];
   const fromMs = input.from.getTime();
-  const horizonMs = (input.horizonHours ?? 48) * 60 * 60 * 1000;
+  const horizonHours = input.horizonHours ?? 48;
+  const horizonMs = horizonHours * 60 * 60 * 1000;
   const fromKey = toDateKey(input.from);
-  const endKey = addDays(fromKey, Math.ceil((input.horizonHours ?? 48) / 24) + 1);
-  const occurrences = expandBlocks([...input.blocks], fromKey, endKey);
+  const horizonEndKey = addDays(fromKey, Math.ceil(horizonHours / 24) + 1);
+  const farEndKey = addDays(fromKey, 366);
+  const recurringBlocks = input.blocks.filter((block) => block.recurrence);
+  const singleBlocks = input.blocks.filter((block) => !block.recurrence);
+  const occurrences = [
+    ...expandBlocks([...singleBlocks], fromKey, farEndKey),
+    ...expandBlocks([...recurringBlocks], fromKey, horizonEndKey),
+  ];
   const leadMs = input.leadSeconds * 1_000;
+  const clock24 = input.clock24 ?? true;
   const seen = new Set<string>();
   const reminders: MobileReminder[] = [];
   for (const occurrence of occurrences) {
@@ -139,7 +151,8 @@ export function buildReminderSchedule(input: ReminderScheduleInput): MobileRemin
     if (block.isAllDay || block.isCompleted || block.type === 'protected') continue;
     const startMs = Date.parse(timestampFor(occurrence.dateKey, occurrence.startMinutes));
     const atMs = startMs - leadMs;
-    if (atMs <= fromMs || atMs > fromMs + horizonMs) continue;
+    if (atMs <= fromMs) continue;
+    if (block.recurrence && atMs > fromMs + horizonMs) continue;
     const id = `${block.id}:${occurrence.dateKey}`;
     if (seen.has(id)) continue;
     seen.add(id);
@@ -148,12 +161,16 @@ export function buildReminderSchedule(input: ReminderScheduleInput): MobileRemin
       blockId: block.id,
       occurrenceDate: occurrence.dateKey,
       title: block.title,
-      body: `${leadCopy(input.leadSeconds)} · ${formatMinutes(occurrence.startMinutes, input.clock24 ?? true)}`,
+      body: `${leadCopy(input.leadSeconds)} · ${formatMinutes(occurrence.startMinutes, clock24)}`,
       atMs,
       startMs,
       startMinutes: occurrence.startMinutes,
       leadSeconds: input.leadSeconds,
       goalId: block.goalId,
+      recurrence: block.recurrence,
+      recurrenceExceptions: block.recurrenceExceptions,
+      seriesStartDate: toDateKey(new Date(block.startTime)),
+      clock24,
     });
   }
   return reminders.sort((a, b) => a.atMs - b.atMs || a.id.localeCompare(b.id));

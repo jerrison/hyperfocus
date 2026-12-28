@@ -11,6 +11,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.WindowManager;
@@ -24,6 +25,7 @@ public final class BlockOverlayController {
     private static String shownPackage;
     private static String fallbackPackage;
     private static long fallbackShownAt;
+    private static long suppressUntil;
 
     private BlockOverlayController() {}
 
@@ -33,6 +35,18 @@ public final class BlockOverlayController {
 
     public static String shownPackage() {
         return shownPackage;
+    }
+
+    public static boolean isSuppressed() {
+        return SystemClock.elapsedRealtime() < suppressUntil;
+    }
+
+    private static void suppressBriefly() {
+        suppressUntil = SystemClock.elapsedRealtime() + 5000L;
+    }
+
+    public static void clearSuppression() {
+        suppressUntil = 0L;
     }
 
     public static void show(Context context, BlockingStore.BlockingConfig config, String blockedPackage) {
@@ -60,12 +74,15 @@ public final class BlockOverlayController {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         );
         params.gravity = Gravity.TOP | Gravity.START;
+        view.setFocusableInTouchMode(true);
+        view.setOnKeyListener((v, keyCode, event) -> keyCode == KeyEvent.KEYCODE_BACK);
         try {
             manager.addView(view, params);
+            view.requestFocus();
             overlayView = view;
             windowManager = manager;
             shownPackage = blockedPackage;
@@ -111,12 +128,14 @@ public final class BlockOverlayController {
         }
         if (pause != null) {
             pause.setOnClickListener(v -> {
+                suppressBriefly();
                 hide(context);
                 sendFocusControl(context, "pause");
             });
         }
         if (end != null) {
             end.setOnClickListener(v -> {
+                suppressBriefly();
                 hide(context);
                 sendFocusControl(context, "end");
             });

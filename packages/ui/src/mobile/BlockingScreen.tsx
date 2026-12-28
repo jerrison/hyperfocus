@@ -74,8 +74,12 @@ export function BlockingScreen({ onBack }: BlockingScreenProps) {
     try {
       const next = await native.requestPermissions({ notifications: true });
       await refresh();
-      if (next.notifications) toast('Notifications allowed');
-      else toast('Notifications are off in system settings. Reminders stay off until you allow them.');
+      if (next.notifications) {
+        saveSettings.mutate({ notifications: { enabled: true } });
+        toast('Notifications allowed');
+      } else {
+        toast('Notifications are off in system settings. Reminders stay off until you allow them.');
+      }
     } catch {
       toast("Couldn't request notifications.");
     }

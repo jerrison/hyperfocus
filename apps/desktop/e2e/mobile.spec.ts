@@ -67,7 +67,7 @@ test.afterEach(async () => {
   harness = undefined;
 });
 
-async function openMobileApp(options: { onboarding?: boolean } = {}): Promise<MobileHarness> {
+async function openMobileApp(options: { onboarding?: boolean; now?: Date } = {}): Promise<MobileHarness> {
   const started = await startWebServer();
   const browser = await chromium.launch();
   const context = await browser.newContext({
@@ -201,6 +201,7 @@ async function openMobileApp(options: { onboarding?: boolean } = {}): Promise<Mo
       },
     });
   });
+  if (options.now) await page.clock.setFixedTime(options.now);
   await page.goto(started.url);
   await page.waitForSelector('[data-testid="mobile-app"]');
   if (options.onboarding !== false) {
@@ -595,7 +596,7 @@ async function smallTouchTargets(page: Page): Promise<{ tag: string; label: stri
 }
 
 test('mobile companion: touch targets, text scaling, system theme and plain-language quick add', async () => {
-  const { page, errors } = await openMobileApp();
+  const { page, errors } = await openMobileApp({ now: new Date('2026-12-21T09:00:00') });
 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect.poll(async () => (await nativeCalls(page, 'setSystemBars')).at(-1)?.arg).toEqual({ dark: false });

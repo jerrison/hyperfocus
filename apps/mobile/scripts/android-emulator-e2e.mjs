@@ -178,6 +178,11 @@ async function main() {
   await page.getByRole('region', { name: 'My tasks' }).waitFor();
   await page.waitForTimeout(400);
   screenshot('android-02-tasks.png');
+  await page.getByRole('button', { name: 'Configuring GitHub Copilot and Stripe tax settings', exact: true }).first().click();
+  const taskDetail = page.getByTestId('task-detail-sheet');
+  await taskDetail.waitFor();
+  await taskDetail.getByRole('button', { name: 'Close', exact: true }).click();
+  await taskDetail.waitFor({ state: 'hidden' });
 
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Coach', exact: true }).click();
   await page.getByRole('region', { name: 'Coach' }).waitFor();
@@ -192,11 +197,22 @@ async function main() {
   await page.getByRole('region', { name: 'Journal' }).waitFor();
   await page.waitForTimeout(400);
   screenshot('android-04-journal.png');
+  await page.getByRole('button', { name: 'New journal entry' }).click();
+  const composer = page.getByRole('dialog', { name: 'New entry' });
+  await composer.waitFor();
+  await composer.getByLabel('Journal entry body').fill('Android E2E journal note');
+  await composer.getByRole('button', { name: 'Save entry' }).click();
+  await composer.waitFor({ state: 'hidden' });
+  await page.getByText('Android E2E journal note').waitFor();
 
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Stats', exact: true }).click();
   await page.getByRole('region', { name: 'Stats' }).waitFor();
   await page.waitForTimeout(400);
   screenshot('android-05-stats.png');
+  for (const period of ['Week', 'Month', 'Season', 'Today']) {
+    await page.getByRole('group', { name: 'Stats period' }).getByRole('button', { name: period, exact: true }).click();
+    await page.waitForTimeout(150);
+  }
 
   await page.getByRole('button', { name: 'Open settings' }).click();
   let settings = page.getByTestId('overlay-settings');
@@ -214,6 +230,18 @@ async function main() {
     return attrs.includes('LIGHT_STATUS_BARS') && attrs.includes('LIGHT_NAVIGATION_BARS');
   });
   await settings.getByRole('button', { name: 'System', exact: true }).click();
+  adbShell('cmd uimode night yes');
+  await waitFor('system dark appearance follows OS', () => page.evaluate(() => globalThis.document.documentElement.classList.contains('dark')));
+  await waitFor('dark system bar icons after OS change', () => {
+    const attrs = appWindowAttrs();
+    return attrs && !attrs.includes('LIGHT_STATUS_BARS') && !attrs.includes('LIGHT_NAVIGATION_BARS');
+  });
+  adbShell('cmd uimode night no');
+  await waitFor('system light appearance follows OS', () => page.evaluate(() => !globalThis.document.documentElement.classList.contains('dark')));
+  await waitFor('light system bar icons after OS change', () => {
+    const attrs = appWindowAttrs();
+    return attrs.includes('LIGHT_STATUS_BARS') && attrs.includes('LIGHT_NAVIGATION_BARS');
+  });
   await settings.getByRole('button', { name: /Help & walkthrough/ }).click();
   const helpSheet = page.getByTestId('help-sheet');
   await helpSheet.waitFor();
@@ -253,6 +281,10 @@ async function main() {
   await overlayDisclosure.getByRole('button', { name: 'Not now' }).click();
   await overlayDisclosure.waitFor({ state: 'hidden' });
   await blocking.getByRole('switch', { name: 'Block distracting apps during focus' }).click();
+  await blocking.getByRole('group', { name: 'Blocking mode' }).getByRole('button', { name: 'Allow only selected apps' }).click();
+  await waitFor('blocking mode saved as allow', () => prefValue(readPrefs(), 'blocking_mode') === 'allow');
+  await blocking.getByRole('group', { name: 'Blocking mode' }).getByRole('button', { name: 'Block selected apps' }).click();
+  await waitFor('blocking mode saved as block', () => prefValue(readPrefs(), 'blocking_mode') === 'block');
   await firstApp.click();
   await waitFor('blocking config saved to native prefs', () => {
     const xml = readPrefs();
@@ -267,6 +299,11 @@ async function main() {
   await settings.waitFor({ state: 'hidden' });
 
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Calendar', exact: true }).click();
+  for (const view of ['Week', 'Month', 'Day']) {
+    await page.getByRole('button', { name: 'Calendar view' }).click();
+    await page.getByRole('menuitemradio', { name: view, exact: true }).click();
+    await page.getByRole('region', { name: 'Calendar' }).waitFor();
+  }
   await page.getByRole('button', { name: 'Quick add' }).click();
   const quickAdd = page.getByTestId('quick-add-sheet');
   await quickAdd.waitFor();
@@ -412,11 +449,27 @@ async function main() {
   adbShell(`am start -n ${resolvedActivity}`);
   await waitFor('blocking overlay shown over blocked app', () => overlayShowing(), 15_000);
   await sleep(500);
+  adbShell('input keyevent 4');
+  await sleep(500);
+  if (!overlayShowing()) throw new Error('Back must not dismiss the blocking overlay while focus is active');
   screenshot('android-11-block-overlay.png');
 
   const { width, height } = screenSize();
-  adbShell(`input tap ${Math.round(width / 2)} ${Math.round(height * 0.52)}`);
-  await waitFor('focus paused in native prefs', () => prefBoolean(readPrefs(), 'paused'), 15_000);
+  let paused = false;
+  for (let attempt = 0; attempt < 3 && !paused; attempt += 1) {
+    if (!overlayShowing()) {
+      await sleep(500);
+      continue;
+    }
+    adbShell(`input tap ${Math.round(width / 2)} ${Math.round(height * 0.52)}`);
+    try {
+      await waitFor('focus paused in native prefs', () => prefBoolean(readPrefs(), 'paused'), 5000);
+      paused = true;
+    } catch {
+      // Retry if the overlay was mid-transition when the tap landed.
+    }
+  }
+  if (!paused) throw new Error('Pause tap did not pause focus');
   await waitFor('overlay hidden after pause', () => !overlayShowing(), 15_000);
   await focusOverlay.getByRole('button', { name: 'Resume' }).waitFor({ timeout: 15_000 });
   await page.waitForTimeout(400);

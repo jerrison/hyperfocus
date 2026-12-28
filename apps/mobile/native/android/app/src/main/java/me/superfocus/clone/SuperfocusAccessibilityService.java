@@ -51,6 +51,7 @@ public class SuperfocusAccessibilityService extends AccessibilityService {
             return;
         }
         if (BlockingStore.getBlockingConfig(this).isActive()) {
+            BlockOverlayController.clearSuppression();
             foregroundPackage = null;
             lastShownPackage = null;
             scheduleTick();
@@ -130,6 +131,11 @@ public class SuperfocusAccessibilityService extends AccessibilityService {
         BlockingStore.BlockingConfig config = BlockingStore.getBlockingConfig(this);
         if (!config.isActive()) {
             stopAndHide();
+            return;
+        }
+        if (BlockOverlayController.isSuppressed()) {
+            BlockOverlayController.hide(this);
+            lastShownPackage = null;
             return;
         }
         String current = foregroundPackage;

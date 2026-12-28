@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import androidx.core.app.NotificationCompat;
 
 public class ReminderReceiver extends BroadcastReceiver {
@@ -31,6 +32,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             return;
         }
         if (!ACTION_REMINDER.equals(action)) return;
+        boolean snoozed = intent.getBooleanExtra("snoozed", false);
         Notifications.ensureChannels(context);
         String title = intent.getStringExtra("title");
         String body = intent.getStringExtra("body");
@@ -51,6 +53,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setGroup(Notifications.GROUP_REMINDERS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(contentIntent);
         if (blockId != null && !blockId.isEmpty()) {
@@ -79,6 +82,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         builder.addAction(0, context.getString(R.string.notification_action_dismiss), dismissPending);
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null) manager.notify(requestCode(id), builder.build());
+        if (!snoozed) ReminderScheduler.scheduleNext(context, intent);
     }
 
     private static void scheduleSnooze(Context context, Intent source) {
@@ -88,17 +92,27 @@ public class ReminderReceiver extends BroadcastReceiver {
         Intent intent = new Intent(context, ReminderReceiver.class);
         intent.setAction(ACTION_REMINDER);
         copyExtras(source, intent);
+        intent.putExtra("snoozed", true);
+        long now = System.currentTimeMillis();
+        int startMinutes = source.getIntExtra("startMinutes", 0);
+        boolean clock24 = source.getBooleanExtra("clock24", true);
+        long startMs = source.getLongExtra("startMs", 0L);
+        intent.putExtra("body", ReminderTime.snoozeBody(startMinutes, clock24, startMs, now));
         PendingIntent pendingIntent = PendingIntent.getBroadcast(
             context,
             requestCode(id + ":snoozed"),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
-        long atMs = System.currentTimeMillis() + SNOOZE_MS;
+        long atMs = now + SNOOZE_MS;
         try {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
+            } else {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
+            }
         } catch (SecurityException exception) {
-            alarmManager.set(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
         }
     }
 
@@ -108,6 +122,13 @@ public class ReminderReceiver extends BroadcastReceiver {
         target.putExtra("body", source.getStringExtra("body"));
         target.putExtra("blockId", source.getStringExtra("blockId"));
         target.putExtra("occurrenceDate", source.getStringExtra("occurrenceDate"));
+        target.putExtra("startMinutes", source.getIntExtra("startMinutes", 0));
+        target.putExtra("leadSeconds", source.getIntExtra("leadSeconds", 0));
+        target.putExtra("clock24", source.getBooleanExtra("clock24", true));
+        target.putExtra("startMs", source.getLongExtra("startMs", 0L));
+        target.putExtra("recurrence", source.getStringExtra("recurrence"));
+        target.putExtra("seriesStartDate", source.getStringExtra("seriesStartDate"));
+        target.putExtra("recurrenceExceptions", source.getStringExtra("recurrenceExceptions"));
     }
 
     private static void cancel(Context context, String id) {
