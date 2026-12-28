@@ -36,7 +36,9 @@ export function ContextMenu({ menu, onClose }: ContextMenuProps) {
         event.preventDefault();
         event.stopPropagation();
         onCloseRef.current();
+        return;
       }
+      event.stopPropagation();
     };
     const close = () => onCloseRef.current();
     window.addEventListener('pointerdown', onPointerDown, true);

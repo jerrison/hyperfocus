@@ -4,6 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { Cancel01Icon, Delete01Icon } from '@hugeicons/core-free-icons';
 import { Play } from 'lucide-react';
 import {
+  defaultCalendarSettings,
   startSync,
   timestampFor,
   type Block,
@@ -60,7 +61,7 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
   const clearSelection = useUiStore((state) => state.clearSelection);
   const selectBlock = useUiStore((state) => state.selectBlock);
   const { snapshot, command } = useFocus();
-  const clock24 = settings?.timeFormat === '24h';
+  const clock24 = (settings ?? defaultCalendarSettings).timeFormat === '24h';
 
   const [title, setTitle] = useState(block.title);
   const [notes, setNotes] = useState(block.notes);
@@ -71,11 +72,12 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const startRef = useRef(occurrence.startMinutes);
   const endRef = useRef(occurrence.endMinutes);
-  const lastSavedRef = useRef<{ start: number; end: number } | null>(null);
+  const pendingSavesRef = useRef(0);
   const lastIdsRef = useRef<{ blockId: string; dateKey: string }>({
     blockId: block.id,
     dateKey: occurrence.dateKey,
   });
+  const [syncTick, setSyncTick] = useState(0);
   const [startValue, setStartValue] = useState(() => minutesToInput(occurrence.startMinutes));
   const [endValue, setEndValue] = useState(() => minutesToInput(occurrence.endMinutes));
 
@@ -95,21 +97,34 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
   useEffect(() => {
     if (block.id !== lastIdsRef.current.blockId || occurrence.dateKey !== lastIdsRef.current.dateKey) {
       lastIdsRef.current = { blockId: block.id, dateKey: occurrence.dateKey };
-      lastSavedRef.current = null;
+      pendingSavesRef.current = 0;
       startRef.current = occurrence.startMinutes;
       endRef.current = occurrence.endMinutes;
       setStartValue(minutesToInput(occurrence.startMinutes));
       setEndValue(minutesToInput(occurrence.endMinutes));
       return;
     }
-    const saved = lastSavedRef.current;
-    if (!saved || (occurrence.startMinutes === saved.start && occurrence.endMinutes === saved.end)) {
-      startRef.current = occurrence.startMinutes;
-      endRef.current = occurrence.endMinutes;
-      setStartValue(minutesToInput(occurrence.startMinutes));
-      setEndValue(minutesToInput(occurrence.endMinutes));
-    }
-  }, [block.id, occurrence.dateKey, occurrence.startMinutes, occurrence.endMinutes]);
+    if (pendingSavesRef.current > 0) return;
+    startRef.current = occurrence.startMinutes;
+    endRef.current = occurrence.endMinutes;
+    setStartValue(minutesToInput(occurrence.startMinutes));
+    setEndValue(minutesToInput(occurrence.endMinutes));
+  }, [block.id, occurrence.dateKey, occurrence.startMinutes, occurrence.endMinutes, syncTick]);
+
+  const enqueueSave = <T,>(task: () => Promise<T>): Promise<T> => {
+    pendingSavesRef.current += 1;
+    const run = saveQueueRef.current.then(() => task());
+    saveQueueRef.current = run
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
+        if (pendingSavesRef.current === 0) setSyncTick((tick) => tick + 1);
+      });
+    return run;
+  };
 
   const runEdit = async (changes: Partial<Block>, description: string, scope: RecurrenceScope) => {
     const currentBlock = blockRef.current;
@@ -128,13 +143,11 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
         mode: 'edit',
         block: blockRef.current,
         occurrenceDate: occurrenceRef.current.dateKey,
-        apply: (scope) => runEdit(changes, description, scope),
+        apply: (scope) => enqueueSave(() => runEdit(changes, description, scope)),
       });
       return;
     }
-    saveQueueRef.current = saveQueueRef.current
-      .then(() => runEdit(changes, description, 'occurrence'))
-      .catch(() => undefined);
+    void enqueueSave(() => runEdit(changes, description, 'occurrence')).catch(() => undefined);
   };
 
   const commitTitle = () => {
@@ -158,7 +171,6 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
     const commit = () => {
       startRef.current = start;
       endRef.current = end;
-      lastSavedRef.current = { start, end };
       setStartValue(minutesToInput(start));
       setEndValue(minutesToInput(end));
     };
@@ -169,15 +181,13 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
         occurrenceDate: baseDate,
         apply: async (scope) => {
           commit();
-          await runEdit(changes, 'Edited block', scope);
+          await enqueueSave(() => runEdit(changes, 'Edited block', scope));
         },
       });
       return;
     }
     commit();
-    saveQueueRef.current = saveQueueRef.current
-      .then(() => runEdit(changes, 'Edited block', 'occurrence'))
-      .catch(() => undefined);
+    void enqueueSave(() => runEdit(changes, 'Edited block', 'occurrence')).catch(() => undefined);
   };
 
   const toggleAllDay = (checked: boolean) => {
@@ -196,11 +206,11 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
         mode: 'allDay',
         block: blockRef.current,
         occurrenceDate: occurrenceRef.current.dateKey,
-        apply: run,
+        apply: (scope) => enqueueSave(() => run(scope)),
       });
       return;
     }
-    void run('occurrence');
+    void enqueueSave(() => run('occurrence')).catch(() => undefined);
   };
 
   const toggleCompleted = async (checked: boolean) => {
@@ -220,8 +230,8 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
         : scope === 'following'
           ? 'Removed this & following.'
           : 'Deleted block.';
-    await editing.deleteBlock(currentBlock, currentOccurrence.dateKey, scope, description);
     clearSelection();
+    await editing.deleteBlock(currentBlock, currentOccurrence.dateKey, scope, description);
   };
 
   const startRitualSync = async () => {

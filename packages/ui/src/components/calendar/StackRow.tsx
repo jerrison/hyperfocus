@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, type MouseEvent as ReactMouseEvent } from 'react';
 import { ChevronDown, ChevronUp } from '@hugeicons/core-free-icons';
 import type { DateKey, GoalId, Task } from '@superfocus/core';
 import { cn } from '../../lib/cn';
@@ -8,6 +8,58 @@ import { Icon } from '../../lib/icons';
 import { useUiStore } from '../../state/uiStore';
 
 export const STACK_ROW_HEIGHT = 32;
+
+function StackTaskChip({
+  task,
+  colors,
+  compact,
+  onSelectTask,
+  onContextMenu,
+}: {
+  task: Task;
+  colors: GoalColors;
+  compact: boolean;
+  onSelectTask: (task: Task) => void;
+  onContextMenu?: (event: ReactMouseEvent, task: Task) => void;
+}) {
+  const setHoveredStackTaskId = useUiStore((state) => state.setHoveredStackTaskId);
+  useEffect(
+    () => () => {
+      if (useUiStore.getState().hoveredStackTaskId === task.id) setHoveredStackTaskId(null);
+    },
+    [setHoveredStackTaskId, task.id],
+  );
+  const estimate = formatEstimate(task.estimatedMinutes);
+  return (
+    <button
+      type="button"
+      data-stack-task-id={task.id}
+      title={`${task.title} — Stack`}
+      onMouseEnter={() => setHoveredStackTaskId(task.id)}
+      onMouseLeave={() => setHoveredStackTaskId(null)}
+      onFocus={() => setHoveredStackTaskId(task.id)}
+      onBlur={() => setHoveredStackTaskId(null)}
+      onClick={() => onSelectTask(task)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onContextMenu?.(event, task);
+      }}
+      className={cn(
+        'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-dashed border-border bg-card px-1.5 text-caption font-medium text-foreground transition-colors hover:bg-hover',
+        compact ? 'min-h-12 min-w-12 shrink-0' : 'h-6',
+      )}
+    >
+      <span
+        className="size-2 shrink-0 rounded-full"
+        style={{ backgroundColor: colors.lineColor }}
+        aria-hidden="true"
+      />
+      <span className="truncate">{task.title}</span>
+      {estimate ? <span className="shrink-0 text-micro text-muted-foreground">{estimate}</span> : null}
+    </button>
+  );
+}
 
 export interface StackRowProps {
   dates: DateKey[];
@@ -34,7 +86,6 @@ export function StackRow({
 }: StackRowProps) {
   const collapsed = useUiStore((state) => state.stackRowCollapsed);
   const toggleStackRow = useUiStore((state) => state.toggleStackRow);
-  const setHoveredStackTaskId = useUiStore((state) => state.setHoveredStackTaskId);
   const hasTasks = dates.some((dateKey) => (tasksByDate.get(dateKey)?.length ?? 0) > 0);
   if (!hasTasks) return null;
 
@@ -77,40 +128,16 @@ export function StackRow({
                 view === 'week' && dateKey === todayKey && 'bg-calendar-grid-today',
               )}
             >
-              {visible.map((task) => {
-                const colors = goalColors(task.goalId);
-                const estimate = formatEstimate(task.estimatedMinutes);
-                return (
-                  <button
-                    key={task.id}
-                    type="button"
-                    data-stack-task-id={task.id}
-                    title={`${task.title} — Stack`}
-                    onMouseEnter={() => setHoveredStackTaskId(task.id)}
-                    onMouseLeave={() => setHoveredStackTaskId(null)}
-                    onFocus={() => setHoveredStackTaskId(task.id)}
-                    onBlur={() => setHoveredStackTaskId(null)}
-                    onClick={() => onSelectTask(task)}
-                    onContextMenu={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      onContextMenu?.(event, task);
-                    }}
-                    className={cn(
-                      'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-dashed border-border bg-card px-1.5 text-caption font-medium text-foreground transition-colors hover:bg-hover',
-                      compact ? 'min-h-12 min-w-12 shrink-0' : 'h-6',
-                    )}
-                  >
-                    <span
-                      className="size-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: colors.lineColor }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{task.title}</span>
-                    {estimate ? <span className="shrink-0 text-micro text-muted-foreground">{estimate}</span> : null}
-                  </button>
-                );
-              })}
+              {visible.map((task) => (
+                <StackTaskChip
+                  key={task.id}
+                  task={task}
+                  colors={goalColors(task.goalId)}
+                  compact={compact}
+                  onSelectTask={onSelectTask}
+                  onContextMenu={onContextMenu}
+                />
+              ))}
               {!collapsed && tasks.length > maxVisible ? (
                 <span className="shrink-0 text-caption text-muted-foreground">+{tasks.length - maxVisible}</span>
               ) : null}

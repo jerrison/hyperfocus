@@ -5,9 +5,12 @@ import {
   blockCardInColumn,
   blockDetail,
   blockLabel,
+  blockLabelInColumn,
+  calendarHeading,
   column,
   createBlockAt,
   desktopCommand,
+  dragBlock,
   expectToast,
   launchApp,
   mondayOf,
@@ -15,6 +18,7 @@ import {
   scrollGrid,
   setView,
   todayKey,
+  viewButton,
   waitForStore,
   type AppSession,
 } from './helpers';
@@ -474,8 +478,9 @@ test('toggles display settings and protected time scope', async () => {
 
   const dow = new Date(`${today}T12:00:00`).getDay();
   const todayExpected = dow >= 1 && dow <= 5 ? 1 : 0;
+  const daysUntilSunday = (7 - dow) % 7;
   let remainingExpected = 0;
-  for (let offset = 0; offset < 7; offset += 1) {
+  for (let offset = 0; offset <= daysUntilSunday; offset += 1) {
     const date = addDaysKey(today, offset);
     const day = new Date(`${date}T12:00:00`).getDay();
     if (day >= 1 && day <= 5) remainingExpected += 1;
@@ -517,6 +522,105 @@ test('toggles display settings and protected time scope', async () => {
   await expect(blockCards.filter({ hasText: 'New block' })).toHaveCount(1);
   await page.getByRole('switch', { name: 'Show all finished tasks', exact: true }).click();
   await expect(blockCards.filter({ hasText: 'Draft the season plan' })).toHaveCount(1);
+});
+
+test('ignores calendar shortcuts while the context menu is open', async () => {
+  session = await launchApp();
+  const { page } = session;
+  const today = await todayKey(page);
+
+  await setView(page, 'Day');
+  await openSlotMenu(page, today, 15);
+  await page.keyboard.press('w');
+  await expect(viewButton(page, 'Day')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('context-menu')).toHaveCount(0);
+  await page.keyboard.press('w');
+  await expect(viewButton(page, 'Week')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('resets Block detail time inputs after toggling all-day off', async () => {
+  session = await launchApp();
+  const { page } = session;
+  const today = await todayKey(page);
+
+  await setView(page, 'Day');
+  await createBlockAt(page, today, 16);
+  const detail = blockDetail(page);
+  await detail.getByLabel('Start time').fill('15:00');
+  await detail.getByLabel('End time').fill('16:30');
+  await waitForStore(session, (value) => {
+    const blocks = Object.values(value.collections.blocks ?? {});
+    return blocks.some((block) => {
+      if (block.title !== 'New block') return false;
+      const start = new Date(String(block.startTime));
+      const end = new Date(String(block.endTime));
+      return start.getHours() === 15 && start.getMinutes() === 0 && end.getHours() === 16 && end.getMinutes() === 30;
+    });
+  });
+
+  await detail.getByRole('switch', { name: 'All-day', exact: true }).click();
+  await waitForStore(session, (value) => {
+    const blocks = Object.values(value.collections.blocks ?? {});
+    return blocks.some((block) => block.title === 'New block' && block.isAllDay === true);
+  });
+  await detail.getByRole('switch', { name: 'All-day', exact: true }).click();
+  await waitForStore(session, (value) => {
+    const blocks = Object.values(value.collections.blocks ?? {});
+    return blocks.some((block) => {
+      if (block.title !== 'New block' || block.isAllDay !== false) return false;
+      const start = new Date(String(block.startTime));
+      return start.getHours() === 9 && start.getMinutes() === 0;
+    });
+  });
+  await expect(detail.getByLabel('Start time')).toHaveValue('09:00');
+  await expect(detail.getByLabel('End time')).toHaveValue('10:00');
+});
+
+test('moves contained blocks on every occurrence when a protected series moves for all instances', async () => {
+  session = await launchApp();
+  const { page } = session;
+  const today = await todayKey(page);
+  const monday = mondayOf(today);
+  const tuesday = addDaysKey(monday, 1);
+
+  await setView(page, 'Week');
+  for (const dateKey of [monday, tuesday]) {
+    await createBlockAt(page, dateKey, 16, { detail: false });
+    await page.keyboard.press('d');
+    const detail = blockDetail(page);
+    await detail.getByLabel('Start time').fill('09:30');
+    await detail.getByLabel('End time').fill('10:30');
+    await waitForStore(session, (value) => {
+      const blocks = Object.values(value.collections.blocks ?? {});
+      return blocks.some((block) => {
+        if (block.title !== 'New block') return false;
+        const start = new Date(String(block.startTime));
+        const end = new Date(String(block.endTime));
+        return (
+          start.getHours() === 9 &&
+          start.getMinutes() === 30 &&
+          end.getHours() === 10 &&
+          end.getMinutes() === 30 &&
+          start.getDate() === new Date(`${dateKey}T12:00:00`).getDate()
+        );
+      });
+    });
+    await calendarHeading(page).click();
+    await page.keyboard.press('w');
+    await expect(viewButton(page, 'Week')).toHaveAttribute('aria-pressed', 'true');
+  }
+
+  await scrollGrid(page, 9 * 72 - 300);
+  await dragBlock(page, 'Deep work', { y: 72 }, { scrollTo: 9 * 72 - 300, grabY: 10 });
+  const scopeDialog = page.getByTestId('recurrence-scope-dialog');
+  await expect(scopeDialog).toBeVisible();
+  await scopeDialog.locator('[data-scope="series"]').click();
+
+  await expect(blockLabelInColumn(page, monday, 'Deep work')).toHaveAttribute('aria-label', 'Deep work, 10:00 - 12:00');
+  await expect(blockLabelInColumn(page, tuesday, 'Deep work')).toHaveAttribute('aria-label', 'Deep work, 10:00 - 12:00');
+  await expect(blockLabelInColumn(page, monday, 'New block')).toHaveAttribute('aria-label', 'New block, 10:30 - 11:30');
+  await expect(blockLabelInColumn(page, tuesday, 'New block')).toHaveAttribute('aria-label', 'New block, 10:30 - 11:30');
 });
 
 test('keeps the new start time when End changes before the first save resolves', async () => {

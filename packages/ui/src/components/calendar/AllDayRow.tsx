@@ -41,11 +41,17 @@ export interface AllDayRowProps {
   timeColumnWidth?: number;
 }
 
-function findSubtaskTarget(element: HTMLElement | null, taskIdForBlockId?: (blockId: BlockId) => TaskId | null): TaskId | null {
+function findSubtaskTarget(
+  element: HTMLElement | null,
+  draggedBlockId: BlockId,
+  taskIdForBlockId?: (blockId: BlockId) => TaskId | null,
+): TaskId | null {
   const stackChip = element?.closest('[data-stack-task-id]') as HTMLElement | null;
   if (stackChip?.dataset.stackTaskId) return stackChip.dataset.stackTaskId as TaskId;
   const blockCard = element?.closest('[data-block-id]') as HTMLElement | null;
-  if (blockCard?.dataset.blockId && taskIdForBlockId) return taskIdForBlockId(blockCard.dataset.blockId as BlockId);
+  if (blockCard?.dataset.blockId && blockCard.dataset.blockId !== draggedBlockId && taskIdForBlockId) {
+    return taskIdForBlockId(blockCard.dataset.blockId as BlockId);
+  }
   return null;
 }
 
@@ -99,7 +105,10 @@ export function AllDayRow({
       const element = document.elementFromPoint(upEvent.clientX, upEvent.clientY) as HTMLElement | null;
       const options: AllDayDropOptions = {
         duplicate: upEvent.altKey,
-        subtaskTargetTaskId: upEvent.metaKey ? findSubtaskTarget(element, taskIdForBlockId) : null,
+        subtaskTargetTaskId:
+          upEvent.metaKey || upEvent.ctrlKey
+            ? findSubtaskTarget(element, current.block.id, taskIdForBlockId)
+            : null,
       };
       if (options.subtaskTargetTaskId) {
         onCommitAllDay?.(current.block, current.occurrenceDate, current.occurrenceDate, options);
@@ -117,7 +126,9 @@ export function AllDayRow({
       const allDayCell = element?.closest('[data-allday-date]') as HTMLElement | null;
       if (allDayCell?.dataset.alldayDate) {
         const targetDate = allDayCell.dataset.alldayDate as DateKey;
-        if (targetDate !== current.occurrenceDate) onCommitAllDay?.(current.block, current.occurrenceDate, targetDate, options);
+        if (targetDate !== current.occurrenceDate || options.duplicate) {
+          onCommitAllDay?.(current.block, current.occurrenceDate, targetDate, options);
+        }
       }
     };
     window.addEventListener('pointermove', onMove);

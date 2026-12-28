@@ -153,7 +153,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | --- | --- | --- | --- |
 | on track from | 70 % of planned minutes done in 7 days | Accepted difference | Clone uses local rules with the same 70 % / 40 % thresholds; the original computes this server-side (HYPE-2 §7.2). `core/mechanics.test.ts` |
 | adjust from | 40 % of planned minutes done in 7 days | Accepted difference | same |
-| plan my day fits at most | 6 tasks | Match | `core/coach.test.ts`; `core/mechanics.test.ts` plan-my-day cap; daily sync summary names the capped plan and omitted count |
+| plan my day fits at most | 6 tasks | Match | `core/mechanics.test.ts`; `core/blockEditing.test.ts` plan-my-day cap; daily sync summary names the capped plan and omitted count |
 | length of a task without an estimate | 60 min | Match | `core/mechanics.test.ts` |
 
 ## Rules in words
@@ -173,7 +173,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | Copy/paste block (`mod+c`/`mod+v`), duplicate to next day (`mod+d`), undo/redo (`mod+z`/`mod+shift+z`) | Match | `core/blockEditing.test.ts`; `core/undo.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | Recurrence edit scopes: this occurrence, this & following, all instances (edit, move, delete, all-day) | Match | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | Drag modifiers: ⌥ duplicates, ⌘ adds as subtask; drag timed ↔ all-day | Match | `core/blockEditing.test.ts`; `e2e/calendar-editing.spec.ts` |
-| Stack row shortcuts: p pin, f focus, Enter done, Backspace/Delete remove, u unpin | Match | `e2e/calendar-editing.spec.ts` |
+| Stack row shortcuts: p pin, f focus, Enter done, Backspace/Delete remove, u unpin | Match | `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | Right-click context menu: new block, new task with deadline, new daily/weekly sync, copy/duplicate/delete, pin/start/complete/remove | Match | `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | Ritual calendar blocks (`dailySync` weekdays, `weeklySync` weekly, 30 min, excluded from focus score) | Match | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | Block detail Start/End edits keep the new start when End changes before the first save resolves | Match (race fixed) | `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
@@ -200,7 +200,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | Protected-time hatching: `repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in oklch, currentColor 22%, transparent) 5px 6px)` | Match | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts` |
 | Music: 6 generative stations, `office` loops an mp3, drums are mp3 samples, 4 tracks per station | Accepted difference | Clone has 7 generative WebAudio stations (office synthesized); no copied audio assets |
 | Coach 70 % / 40 % thresholds are server-side, not in the client | Accepted difference | Clone uses local rules with the same thresholds |
-| Plan my day 6-task cap and 60-minute default not found in client | Match — 60-minute default and 6-task cap implemented locally | `core/coach.test.ts`; `core/mechanics.test.ts` |
+| Plan my day 6-task cap and 60-minute default not found in client | Match — 60-minute default and 6-task cap implemented locally | `core/mechanics.test.ts`; `core/blockEditing.test.ts` |
 | Double-click 1 h handler exists; duration not confirmed in client | Match — clone creates 1 h | `e2e/calendar.spec.ts`; `e2e/mechanics.spec.ts` |
 
 ## Defects fixed in the GTD-279 PR

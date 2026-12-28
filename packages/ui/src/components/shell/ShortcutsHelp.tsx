@@ -44,8 +44,8 @@ function calendarRows(isMac: boolean): ShortcutRow[] {
     { keys: 'p', label: 'Pin hovered Stack task to calendar' },
     { keys: 'f', label: 'Start focus on hovered Stack task' },
     { keys: 'u', label: 'Unpin hovered block to Stack' },
-    { keys: '⌥ + drag', label: 'Duplicate block while dragging' },
-    { keys: '⌘ + drag', label: 'Add block as subtask while dragging' },
+    { keys: isMac ? '⌥ + drag' : 'Alt + drag', label: 'Duplicate block while dragging' },
+    { keys: isMac ? '⌘ + drag' : 'Ctrl + drag', label: 'Add block as subtask while dragging' },
   ];
 }
 

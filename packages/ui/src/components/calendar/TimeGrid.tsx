@@ -263,7 +263,11 @@ export function TimeGrid({
       }
       const element = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY) as HTMLElement | null;
       const allDayCell = element?.closest('[data-allday-date]') as HTMLElement | null;
-      const modifier: DragState['modifier'] = moveEvent.altKey ? 'duplicate' : moveEvent.metaKey ? 'subtask' : 'none';
+      const modifier: DragState['modifier'] = moveEvent.altKey
+        ? 'duplicate'
+        : moveEvent.metaKey || moveEvent.ctrlKey
+          ? 'subtask'
+          : 'none';
       current.modifier = modifier;
       current.allDayTargetDate = null;
       current.subtaskTargetTaskId = null;

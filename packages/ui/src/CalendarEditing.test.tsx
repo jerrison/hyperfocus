@@ -171,6 +171,78 @@ describe('Calendar context menu deletion', () => {
 });
 
 describe('Calendar keyboard editing', () => {
+  it('ignores calendar shortcuts while the context menu is open', async () => {
+    renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const today = todayKey();
+    expect(useUiStore.getState().view).toBe('day');
+
+    fireEvent.contextMenu(columnFor(today), { clientX: 120, clientY: 10 * 72 });
+    await screen.findByTestId('context-menu');
+    fireEvent.keyDown(document.body, { key: 'w' });
+    expect(useUiStore.getState().view).toBe('day');
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('context-menu')).toBeNull());
+    fireEvent.keyDown(document.body, { key: 'w' });
+    expect(useUiStore.getState().view).toBe('week');
+  });
+
+  it('does not unpin a non-task block with the u shortcut', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
+    fireEvent.keyDown(window, { key: 'u' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const blocks = await listBlocks(storage);
+    expect(blocks.some((block) => block.title === 'lunch')).toBe(true);
+    expect(useUiStore.getState().selectedBlockId).not.toBeNull();
+  });
+
+  it('clears the hovered Stack task when its chip unmounts after pinning', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    const today = todayKey();
+    await seedSampleData(store, today);
+    const base = (await listTasks(storage))[0]!;
+    const task: Task = {
+      ...base,
+      id: crypto.randomUUID() as Task['id'],
+      title: 'Pin once task',
+      goalId: null,
+      milestoneId: null,
+      plannedFor: today,
+      plannedOrder: 50,
+      completedAt: null,
+      deadline: null,
+      isHabit: false,
+      recurrence: null,
+      completionDates: [],
+    };
+    await store.tasks.save(task);
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const chip = () => document.querySelector(`[data-stack-task-id="${task.id}"]`) as HTMLElement | null;
+    await waitFor(() => expect(chip()).not.toBeNull());
+    fireEvent.mouseEnter(chip()!);
+    expect(useUiStore.getState().hoveredStackTaskId).toBe(task.id);
+
+    fireEvent.keyDown(window, { key: 'p' });
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      expect(blocks.filter((block) => block.taskId === task.id)).toHaveLength(1);
+    });
+    await waitFor(() => expect(chip()).toBeNull());
+    await waitFor(() => expect(useUiStore.getState().hoveredStackTaskId).toBeNull());
+
+    fireEvent.keyDown(window, { key: 'p' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const blocks = await listBlocks(storage);
+    expect(blocks.filter((block) => block.taskId === task.id)).toHaveLength(1);
+  });
+
   it('copies a block and pastes it at the hovered hour', async () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
@@ -442,6 +514,49 @@ describe('Calendar display toggles and protected time scope', () => {
     });
   });
 
+  it('keeps a deadline finished today visible until tasks finished today are hidden', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    const today = todayKey();
+    await seedSampleData(store, today);
+    const base = (await listTasks(storage))[0]!;
+    const deadlineTask: Task = {
+      ...base,
+      id: crypto.randomUUID() as Task['id'],
+      title: 'Deadline today',
+      goalId: null,
+      milestoneId: null,
+      plannedFor: null,
+      plannedOrder: null,
+      completedAt: null,
+      deadline: today,
+      isHabit: false,
+      recurrence: null,
+      completionDates: [],
+    };
+    await store.tasks.save(deadlineTask);
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const allDayRow = await screen.findByTestId('all-day-row');
+    const chip = () => within(allDayRow).queryByRole('button', { name: /Deadline today/ });
+    await waitFor(() => expect(chip()).not.toBeNull());
+
+    fireEvent.click(chip()!);
+    await waitFor(async () => {
+      const tasks = await listTasks(storage);
+      expect(tasks.find((task) => task.id === deadlineTask.id)?.completedAt).not.toBeNull();
+    });
+    await waitFor(() => expect(chip()).not.toBeNull());
+    expect(chip()!.className).toContain('line-through');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Display settings' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Show tasks finished today' }));
+    await waitFor(() => expect(chip()).toBeNull());
+    fireEvent.click(screen.getByRole('switch', { name: 'Show all finished tasks' }));
+    await waitFor(() => expect(chip()).not.toBeNull());
+  });
+
   it('filters protected time by full week, remaining week, and today', async () => {
     renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
@@ -453,8 +568,9 @@ describe('Calendar display toggles and protected time scope', () => {
 
     const dow = new Date(`${today}T12:00:00`).getDay();
     const todayExpected = dow >= 1 && dow <= 5 ? 1 : 0;
+    const daysUntilSunday = (7 - dow) % 7;
     let remainingExpected = 0;
-    for (let offset = 0; offset < 7; offset += 1) {
+    for (let offset = 0; offset <= daysUntilSunday; offset += 1) {
       const date = addDays(today, offset);
       const day = new Date(`${date}T12:00:00`).getDay();
       if (day >= 1 && day <= 5) remainingExpected += 1;
@@ -497,6 +613,67 @@ describe('Block detail editing', () => {
       expect(start.getMinutes()).toBe(0);
       expect(end.getHours()).toBe(16);
       expect(end.getMinutes()).toBe(30);
+    });
+  });
+
+  it('syncs time inputs after toggling all-day off', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const today = todayKey();
+
+    fireEvent.doubleClick(columnFor(today), { clientY: 16 * 72 });
+    const detail = await screen.findByRole('region', { name: 'Block detail' });
+    fireEvent.change(within(detail).getByLabelText('Start time'), { target: { value: '15:00' } });
+    fireEvent.change(within(detail).getByLabelText('End time'), { target: { value: '16:30' } });
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      const block = blocks.find((item) => item.title === 'New block');
+      expect(new Date(block!.startTime).getHours()).toBe(15);
+      expect(new Date(block!.endTime).getHours()).toBe(16);
+    });
+
+    fireEvent.click(within(detail).getByRole('switch', { name: 'All-day' }));
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      expect(blocks.find((item) => item.title === 'New block')?.isAllDay).toBe(true);
+    });
+    const allDayDetail = await screen.findByRole('region', { name: 'Block detail' });
+    fireEvent.click(within(allDayDetail).getByRole('switch', { name: 'All-day' }));
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      const block = blocks.find((item) => item.title === 'New block');
+      expect(block?.isAllDay).toBe(false);
+      expect(new Date(block!.startTime).getHours()).toBe(9);
+    });
+    const timedDetail = await screen.findByRole('region', { name: 'Block detail' });
+    await waitFor(() => {
+      expect(within(timedDetail).getByLabelText('Start time')).toHaveValue('09:00');
+      expect(within(timedDetail).getByLabelText('End time')).toHaveValue('10:00');
+    });
+  });
+
+  it('syncs time inputs after undoing a time edit', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const today = todayKey();
+
+    fireEvent.doubleClick(columnFor(today), { clientY: 16 * 72 });
+    const detail = await screen.findByRole('region', { name: 'Block detail' });
+    fireEvent.change(within(detail).getByLabelText('Start time'), { target: { value: '15:00' } });
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      expect(new Date(blocks.find((item) => item.title === 'New block')!.startTime).getHours()).toBe(15);
+    });
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      expect(new Date(blocks.find((item) => item.title === 'New block')!.startTime).getHours()).toBe(16);
+    });
+    const updatedDetail = await screen.findByRole('region', { name: 'Block detail' });
+    await waitFor(() => {
+      expect(within(updatedDetail).getByLabelText('Start time')).toHaveValue('16:00');
+      expect(within(updatedDetail).getByLabelText('End time')).toHaveValue('17:00');
     });
   });
 

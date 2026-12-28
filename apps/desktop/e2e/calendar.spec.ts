@@ -520,11 +520,17 @@ test('handles all-day blocks and deadlines in Week view', async () => {
   await expect(allDayRow).toContainText('Submit PMT trial paperwork');
 
   await allDayRow.getByRole('button', { name: /Submit PMT trial paperwork/ }).click();
-  await expect(allDayRow).not.toContainText('Submit PMT trial paperwork');
+  await expect(allDayRow.getByRole('button', { name: /Submit PMT trial paperwork/ })).toHaveClass(/line-through/);
   await waitForStore(session, (value) => {
     const tasks = Object.values(value.collections.tasks ?? {});
     return Boolean(tasks.find((task) => task.title === 'Submit PMT trial paperwork')?.completedAt);
   });
+  await page.getByRole('button', { name: 'Display settings', exact: true }).click();
+  await page.getByRole('switch', { name: 'Show tasks finished today', exact: true }).click();
+  await expect(allDayRow).not.toContainText('Submit PMT trial paperwork');
+  await page.getByRole('switch', { name: 'Show tasks finished today', exact: true }).click();
+  await expect(allDayRow).toContainText('Submit PMT trial paperwork');
+  await page.keyboard.press('Escape');
 
   await allDayRow.getByRole('button', { name: 'Winter break', exact: true }).click();
   await page.keyboard.press('d');
