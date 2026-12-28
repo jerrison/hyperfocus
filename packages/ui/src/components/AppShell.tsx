@@ -99,7 +99,15 @@ export function AppShell() {
       const mod = event.metaKey || event.ctrlKey;
       if (mod && !event.altKey) {
         const key = event.key.toLowerCase();
-        if (key === 'z' && !typing && !settingsOpen && !walkthroughActive && !shortcutsHelpOpen && !onboardingPending) {
+        if (
+          key === 'z' &&
+          !typing &&
+          !settingsOpen &&
+          !walkthroughActive &&
+          !shortcutsHelpOpen &&
+          !onboardingPending &&
+          !document.querySelector('[role="dialog"][aria-modal="true"]')
+        ) {
           event.preventDefault();
           if (event.shiftKey) void redo();
           else void undo();

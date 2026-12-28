@@ -148,6 +148,28 @@ describe('Calendar context menu', () => {
   });
 });
 
+describe('Calendar context menu deletion', () => {
+  it('deletes a non-recurring block with the delete toast', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const today = todayKey();
+
+    fireEvent.doubleClick(columnFor(today), { clientY: 16 * 72 });
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      expect(blocks.some((block) => block.title === 'New block')).toBe(true);
+    });
+
+    fireEvent.contextMenu(await screen.findByRole('button', { name: /^New block,/ }), { clientX: 100, clientY: 100 });
+    fireEvent.click(within(await screen.findByTestId('context-menu')).getByRole('menuitem', { name: /Delete block/ }));
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      expect(blocks.some((block) => block.title === 'New block')).toBe(false);
+    });
+    expect(await screen.findByText('Deleted block.')).toBeInTheDocument();
+  });
+});
+
 describe('Calendar keyboard editing', () => {
   it('copies a block and pastes it at the hovered hour', async () => {
     const { storage } = renderApp();
@@ -323,6 +345,27 @@ describe('Recurrence edit scopes', () => {
       const updated = blocks.find((block) => block.title === 'Lunch all');
       expect(updated?.recurrence).toBe('FREQ=DAILY');
     });
+  });
+
+  it('keeps Block detail open after converting a recurring occurrence to all-day', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const today = todayKey();
+
+    fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
+    const detail = await screen.findByRole('region', { name: 'Block detail' });
+    fireEvent.click(within(detail).getByRole('switch', { name: 'All-day' }));
+    const dialog = await screen.findByTestId('recurrence-scope-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /This occurrence/ }));
+
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      const single = blocks.find((block) => block.title === 'lunch' && block.recurrence === null);
+      expect(single?.isAllDay).toBe(true);
+      expect(toDateKey(new Date(single!.startTime))).toBe(today);
+    });
+    const updatedDetail = await screen.findByRole('region', { name: 'Block detail' });
+    expect(within(updatedDetail).getByText(`All-day · ${today}`)).toBeInTheDocument();
   });
 
   it('deletes this and following occurrences from Block detail', async () => {

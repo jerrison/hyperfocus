@@ -150,21 +150,46 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
     const start = Math.max(0, Math.min(1439, startMinutes));
     let end = Math.max(0, Math.min(1440, endMinutes));
     if (end <= start) end = Math.min(1440, start + 15);
-    startRef.current = start;
-    endRef.current = end;
-    lastSavedRef.current = { start, end };
-    setStartValue(minutesToInput(start));
-    setEndValue(minutesToInput(end));
     const baseDate = occurrenceRef.current.dateKey;
-    queueEdit({
+    const changes = {
       startTime: timestampFor(baseDate, start),
       endTime: timestampFor(baseDate, end),
-    });
+    };
+    const commit = () => {
+      startRef.current = start;
+      endRef.current = end;
+      lastSavedRef.current = { start, end };
+      setStartValue(minutesToInput(start));
+      setEndValue(minutesToInput(end));
+    };
+    if (blockRef.current.recurrence) {
+      setScopePrompt({
+        mode: 'edit',
+        block: blockRef.current,
+        occurrenceDate: baseDate,
+        apply: async (scope) => {
+          commit();
+          await runEdit(changes, 'Edited block', scope);
+        },
+      });
+      return;
+    }
+    commit();
+    saveQueueRef.current = saveQueueRef.current
+      .then(() => runEdit(changes, 'Edited block', 'occurrence'))
+      .catch(() => undefined);
   };
 
   const toggleAllDay = (checked: boolean) => {
     const run = async (scope: RecurrenceScope) => {
-      await editing.convertAllDay(blockRef.current, occurrenceRef.current.dateKey, checked, scope);
+      const currentBlock = blockRef.current;
+      const currentOccurrence = occurrenceRef.current;
+      const mutation = await editing.convertAllDay(currentBlock, currentOccurrence.dateKey, checked, scope);
+      const updated = mutation.save.find((item) => item.id !== currentBlock.id) ?? mutation.save[0];
+      if (updated) {
+        blockRef.current = updated;
+        if (updated.id !== currentBlock.id) selectBlock(updated.id, currentOccurrence.dateKey);
+      }
     };
     if (blockRef.current.recurrence) {
       setScopePrompt({
@@ -409,7 +434,11 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
           setScopePrompt(null);
           if (prompt) void prompt.apply(scope);
         }}
-        onCancel={() => setScopePrompt(null)}
+        onCancel={() => {
+          setScopePrompt(null);
+          setTitle(blockRef.current.title);
+          setNotes(blockRef.current.notes);
+        }}
       />
     </section>
   );

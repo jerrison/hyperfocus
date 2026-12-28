@@ -8,7 +8,6 @@ import {
   column,
   createBlockAt,
   desktopCommand,
-  dragBlock,
   expectToast,
   launchApp,
   mondayOf,

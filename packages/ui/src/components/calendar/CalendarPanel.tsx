@@ -367,8 +367,14 @@ export function CalendarPanel() {
     toast(`Copied “${block.title}”`);
   };
 
-  const pasteAt = async (dateKey: DateKey, startMinutes: number) => {
+  const pasteAt = async (dateKey: DateKey, startMinutes: number, allDay = false) => {
     if (!blockClipboard) return;
+    if (allDay && !blockClipboard.isAllDay) {
+      const copy = blockToAllDay(pasteBlockAt(blockClipboard, dateKey, 0), dateKey);
+      await editing.applyMutations({ save: [copy], delete: [] }, 'Pasted block');
+      selectBlock(copy.id, dateKey);
+      return;
+    }
     const pasted = await editing.pasteBlock(blockClipboard, dateKey, startMinutes);
     selectBlock(pasted.id, dateKey);
   };
@@ -406,7 +412,12 @@ export function CalendarPanel() {
 
   const requestDelete = (block: Block, occurrenceDate: DateKey) => {
     requestScope('delete', block, occurrenceDate, async (scope) => {
-      const description = scope === 'occurrence' ? 'Removed this occurrence.' : 'Deleted block.';
+      const description =
+        !block.recurrence || scope === 'series'
+          ? 'Deleted block.'
+          : scope === 'occurrence'
+            ? 'Removed this occurrence.'
+            : 'Removed this & following.';
       await editing.deleteBlock(block, occurrenceDate, scope, description);
       clearSelection();
     });
@@ -630,7 +641,12 @@ export function CalendarPanel() {
           id: 'paste-block',
           label: 'Paste block',
           shortcut: '⌘V',
-          onSelect: () => void pasteAt(target.dateKey, target.allDay ? (blockClipboard.isAllDay ? 0 : 9 * 60) : target.minutes),
+          onSelect: () =>
+            void pasteAt(
+              target.dateKey,
+              target.allDay ? (blockClipboard.isAllDay ? 0 : 9 * 60) : target.minutes,
+              target.allDay,
+            ),
         });
       }
     } else if (target.kind === 'block') {

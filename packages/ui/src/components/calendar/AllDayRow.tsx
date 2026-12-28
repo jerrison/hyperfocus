@@ -101,6 +101,10 @@ export function AllDayRow({
         duplicate: upEvent.altKey,
         subtaskTargetTaskId: upEvent.metaKey ? findSubtaskTarget(element, taskIdForBlockId) : null,
       };
+      if (options.subtaskTargetTaskId) {
+        onCommitAllDay?.(current.block, current.occurrenceDate, current.occurrenceDate, options);
+        return;
+      }
       const timeColumn = element?.closest('[data-date]') as HTMLElement | null;
       if (timeColumn?.dataset.date) {
         const targetDate = timeColumn.dataset.date as DateKey;
