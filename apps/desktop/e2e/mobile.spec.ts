@@ -132,6 +132,9 @@ async function openMobileApp(options: { onboarding?: boolean } = {}): Promise<Mo
         calls.push({ name: 'exitApp' });
       },
       getAppInfo: async () => ({ versionName: '1.2.3', versionCode: 42 }),
+      setSystemBars: async (arg: unknown) => {
+        calls.push({ name: 'setSystemBars', arg });
+      },
       saveExportFile: async (arg: { fileName: string; content: string }) => {
         calls.push({ name: 'saveExportFile', arg });
         return { path: `Downloads/Superfocus/${arg.fileName}` };
@@ -595,10 +598,13 @@ test('mobile companion: touch targets, text scaling, system theme and plain-lang
   const { page, errors } = await openMobileApp();
 
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect.poll(async () => (await nativeCalls(page, 'setSystemBars')).at(-1)?.arg).toEqual({ dark: false });
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(page.locator('html')).toHaveClass(/dark/);
+  await expect.poll(async () => (await nativeCalls(page, 'setSystemBars')).at(-1)?.arg).toEqual({ dark: true });
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.locator('html')).not.toHaveClass(/dark/);
+  await expect.poll(async () => (await nativeCalls(page, 'setSystemBars')).at(-1)?.arg).toEqual({ dark: false });
 
   for (const [tab, region] of [
     ['Calendar', 'Calendar'],

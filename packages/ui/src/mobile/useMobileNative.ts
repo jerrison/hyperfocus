@@ -13,11 +13,20 @@ import {
   type Task,
 } from '@superfocus/core';
 import type { DesktopSnapshot } from '@superfocus/core';
+import { useResolvedTheme } from '../state/uiStore';
 import { dispatchBack } from './backHandler';
 import { getNative, type MobileNative, type NativePermissionStatus } from './native';
 
 export function useNative(): MobileNative {
   return useMemo(() => getNative(), []);
+}
+
+export function useApplySystemBars(): void {
+  const native = useNative();
+  const resolved = useResolvedTheme();
+  useEffect(() => {
+    void native.setSystemBars({ dark: resolved === 'dark' }).catch(() => undefined);
+  }, [native, resolved]);
 }
 
 export function useNativeStatus(): {

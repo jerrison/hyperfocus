@@ -107,6 +107,18 @@ function overlayShowing() {
   }
 }
 
+function appWindowAttrs() {
+  try {
+    const dump = adb('shell', 'dumpsys', 'window', 'windows');
+    const block = dump
+      .split('Window #')
+      .find((part) => part.includes(`${PKG}/${PKG}.MainActivity`));
+    return block ?? '';
+  } catch {
+    return '';
+  }
+}
+
 function screenSize() {
   const size = adbShell('wm size');
   const match = /(\d+)x(\d+)/.exec(size);
@@ -191,8 +203,16 @@ async function main() {
   await settings.waitFor();
   await settings.getByRole('button', { name: 'Dark', exact: true }).click();
   await page.waitForTimeout(300);
+  await waitFor('dark system bar icons', () => {
+    const attrs = appWindowAttrs();
+    return attrs && !attrs.includes('LIGHT_STATUS_BARS') && !attrs.includes('LIGHT_NAVIGATION_BARS');
+  });
   screenshot('android-06-settings.png');
   await settings.getByRole('button', { name: 'Light', exact: true }).click();
+  await waitFor('light system bar icons', () => {
+    const attrs = appWindowAttrs();
+    return attrs.includes('LIGHT_STATUS_BARS') && attrs.includes('LIGHT_NAVIGATION_BARS');
+  });
   await settings.getByRole('button', { name: 'System', exact: true }).click();
   await settings.getByRole('button', { name: /Help & walkthrough/ }).click();
   const helpSheet = page.getByTestId('help-sheet');

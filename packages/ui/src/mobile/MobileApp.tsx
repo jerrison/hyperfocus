@@ -49,7 +49,7 @@ import { StatsScreen } from './StatsScreen';
 import { TasksScreen } from './TasksScreen';
 import { Sheet } from './ui';
 import { haptic } from './native';
-import { useMobileSync } from './useMobileNative';
+import { useApplySystemBars, useMobileSync } from './useMobileNative';
 
 type BottomTab = Extract<MobileTab, 'calendar' | 'tasks' | 'coach' | 'journal' | 'stats'>;
 
@@ -79,6 +79,7 @@ const EMPTY_GOALS: Goal[] = [];
 const EMPTY_FOCUS_SESSIONS: FocusSession[] = [];
 
 export function MobileApp() {
+  useApplySystemBars();
   const appSettingsQuery = useAppSettings();
   const blocksQuery = useBlocks();
   const tasksQuery = useTasks();

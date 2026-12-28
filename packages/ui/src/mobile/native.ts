@@ -50,6 +50,7 @@ export interface MobileNative {
   vibrate(ms?: number): Promise<void>;
   exitApp(): Promise<void>;
   getAppInfo(): Promise<{ versionName: string; versionCode: number }>;
+  setSystemBars(options: { dark: boolean }): Promise<void>;
   saveExportFile(fileName: string, content: string): Promise<string>;
   speechAvailable(): Promise<boolean>;
   startSpeech(options?: { language?: string }): Promise<void>;
@@ -69,6 +70,7 @@ interface CapacitorPluginLike {
   vibrate?: (options?: { ms?: number }) => Promise<void>;
   exitApp?: () => Promise<void>;
   getAppInfo?: () => Promise<{ versionName?: string; versionCode?: number }>;
+  setSystemBars?: (options: { dark: boolean }) => Promise<void>;
   saveExportFile?: (options: { fileName: string; content: string }) => Promise<{ path?: string } | string>;
   speechAvailable?: () => Promise<{ available: boolean }>;
   startSpeech?: (options?: { language?: string }) => Promise<void>;
@@ -135,6 +137,9 @@ function wrapCapacitorPlugin(plugin: CapacitorPluginLike): MobileNative {
     async getAppInfo() {
       const info = await plugin.getAppInfo?.();
       return { versionName: info?.versionName ?? '', versionCode: info?.versionCode ?? 0 };
+    },
+    async setSystemBars(options) {
+      await plugin.setSystemBars?.(options);
     },
     async saveExportFile(fileName, content) {
       const result = await plugin.saveExportFile?.({ fileName, content });
@@ -251,6 +256,9 @@ function createWebNative(): MobileNative {
     },
     async getAppInfo() {
       return { versionName: 'web', versionCode: 0 };
+    },
+    async setSystemBars() {
+      return undefined;
     },
     async saveExportFile(fileName, content) {
       if (typeof document !== 'undefined') {

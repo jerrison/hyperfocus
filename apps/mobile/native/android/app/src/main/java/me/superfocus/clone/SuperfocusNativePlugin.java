@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Environment;
 import android.os.Build;
@@ -18,12 +19,15 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.view.View;
+import android.view.Window;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.WindowCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -226,6 +230,34 @@ public class SuperfocusNativePlugin extends Plugin {
         } catch (Exception exception) {
             call.resolve();
         }
+    }
+
+    @PluginMethod
+    public void setSystemBars(PluginCall call) {
+        boolean dark = call.getBoolean("dark", false);
+        if (getActivity() != null) {
+            getActivity().runOnUiThread(() -> {
+                Window window = getActivity().getWindow();
+                View decor = window.getDecorView();
+                window.setStatusBarColor(Color.TRANSPARENT);
+                window.setNavigationBarColor(Color.TRANSPARENT);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.setStatusBarContrastEnforced(false);
+                    window.setNavigationBarContrastEnforced(false);
+                }
+                decor.setBackgroundColor(Color.parseColor(dark ? "#0d1117" : "#fafafa"));
+                int flags = decor.getSystemUiVisibility();
+                if (dark) {
+                    flags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                } else {
+                    flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                }
+                decor.setSystemUiVisibility(flags);
+                WindowCompat.getInsetsController(window, decor).setAppearanceLightStatusBars(!dark);
+                WindowCompat.getInsetsController(window, decor).setAppearanceLightNavigationBars(!dark);
+            });
+        }
+        call.resolve();
     }
 
     @PluginMethod

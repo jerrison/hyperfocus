@@ -74,6 +74,9 @@ function installFakeNative(options: FakeNativeOptions = {}) {
     vibrate: vi.fn(async () => undefined),
     exitApp: vi.fn(async () => undefined),
     getAppInfo: vi.fn(async () => ({ versionName: '1.2.3', versionCode: 42 })),
+    setSystemBars: vi.fn(async (arg: unknown) => {
+      calls.push({ name: 'setSystemBars', arg });
+    }),
     saveExportFile: vi.fn(async (arg: { fileName: string; content: string }) => {
       calls.push({ name: 'saveExportFile', arg });
       return { path: `Downloads/Superfocus/${arg.fileName}` };
@@ -668,12 +671,13 @@ describe('Mobile companion shell', () => {
   });
 
   it('defaults appearance to System and follows OS appearance changes', async () => {
-    installFakeNative();
+    const native = installFakeNative();
     const media = mockMatchMedia(false);
     useUiStore.setState({ theme: 'system' });
     renderMobile();
     await screen.findByRole('region', { name: 'Calendar' });
     expect(document.documentElement).not.toHaveClass('dark');
+    await waitFor(() => expect(native.plugin.setSystemBars).toHaveBeenCalledWith({ dark: false }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
     const overlay = await screen.findByTestId('overlay-settings');
@@ -681,12 +685,15 @@ describe('Mobile companion shell', () => {
 
     act(() => media.setDark(true));
     await waitFor(() => expect(document.documentElement).toHaveClass('dark'));
+    await waitFor(() => expect(native.plugin.setSystemBars).toHaveBeenLastCalledWith({ dark: true }));
 
     fireEvent.click(within(overlay).getByRole('button', { name: 'Light' }));
     await waitFor(() => expect(document.documentElement).not.toHaveClass('dark'));
+    await waitFor(() => expect(native.plugin.setSystemBars).toHaveBeenLastCalledWith({ dark: false }));
 
     fireEvent.click(within(overlay).getByRole('button', { name: 'System' }));
     await waitFor(() => expect(document.documentElement).toHaveClass('dark'));
+    await waitFor(() => expect(native.plugin.setSystemBars).toHaveBeenLastCalledWith({ dark: true }));
   });
 
   it('parses plain-language quick add into chips and saves deadline, estimate, goal and Stack', async () => {
