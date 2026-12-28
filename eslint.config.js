@@ -13,6 +13,9 @@ export default tseslint.config(
       '**/coverage/**',
       'apps/mobile/android/**',
       'apps/mobile/ios/**',
+      'apps/mobile/build/**',
+      'apps/mobile/build-device/**',
+      'ios-e2e-artifacts/**',
     ],
   },
   {

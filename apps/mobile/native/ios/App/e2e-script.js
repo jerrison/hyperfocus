@@ -134,6 +134,7 @@
   await step('coach chat answers locally', async () => {
     await openTab('Coach');
     await waitRegion('Coach');
+    await waitToastGone();
     await E.hostScreenshot('ios-04-coach');
     click(byText('button', "How's my week going?"), 'coach suggestion');
     const conversation = await waitFor('conversation', () => q('ul[aria-label="Conversation"]'));
@@ -156,6 +157,7 @@
   await step('stats shows metrics and switches periods', async () => {
     await openTab('Stats');
     await waitRegion('Stats');
+    await waitToastGone();
     await E.hostScreenshot('ios-07-stats');
     for (const period of ['Week', 'Month', 'Season', 'Today']) {
       const button = await waitFor(`stats period ${period}`, () => byText('button', period));
