@@ -32,7 +32,7 @@ public class ReminderSchedulerTest {
             new HashSet<>(Collections.singletonList("block-2:2026-12-27")),
             ReminderScheduler.snoozedIdsForDeletedBlocks(snoozed, active)
         );
-        assertEquals(snoozed, ReminderScheduler.snoozedIdsForDeletedBlocks(snoozed, Collections.emptySet()));
+        assertEquals(Collections.emptySet(), ReminderScheduler.snoozedIdsForDeletedBlocks(snoozed, Collections.emptySet()));
     }
 
     @Test

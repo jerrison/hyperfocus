@@ -237,10 +237,7 @@ public final class ReminderScheduler {
 
     static Set<String> snoozedIdsForDeletedBlocks(Set<String> snoozedIds, Set<String> activeBlockIds) {
         Set<String> result = new HashSet<>();
-        if (activeBlockIds == null || activeBlockIds.isEmpty()) {
-            result.addAll(snoozedIds);
-            return result;
-        }
+        if (activeBlockIds == null || activeBlockIds.isEmpty()) return result;
         for (String id : snoozedIds) {
             if (!activeBlockIds.contains(blockIdOfReminderId(id))) result.add(id);
         }
