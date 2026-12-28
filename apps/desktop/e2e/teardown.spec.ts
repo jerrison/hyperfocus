@@ -19,17 +19,43 @@ test.afterEach(async () => {
   }
 });
 
-const CLOSE_BOUND_MS = 12_000;
+const CLOSE_BOUND_MS = 20_000;
+
+function killProcessGroup(child: ReturnType<AppSession['app']['process']>): void {
+  if (child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // The process is already gone.
+    }
+  }
+}
 
 async function closeWithinBound(target: AppSession, label: string): Promise<void> {
   const child = target.app.process();
   const started = Date.now();
-  const outcome = await Promise.race([
-    target.close().then(() => 'closed' as const),
-    new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), CLOSE_BOUND_MS)),
-  ]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), CLOSE_BOUND_MS);
+  });
+  const outcome = await Promise.race([target.close().then(() => 'closed' as const), timeout]);
+  if (timer) clearTimeout(timer);
   if (outcome === 'timeout') {
-    child.kill('SIGKILL');
+    killProcessGroup(child);
+    await new Promise<void>((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        resolve();
+        return;
+      }
+      const exitTimer = setTimeout(resolve, 2000);
+      child.once('exit', () => {
+        clearTimeout(exitTimer);
+        resolve();
+      });
+    });
     session = undefined;
     await target.cleanup();
     throw new Error(`${label}: session.close() did not finish within ${CLOSE_BOUND_MS}ms`);

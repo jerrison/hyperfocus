@@ -48,6 +48,19 @@ function settleWithin(promise: Promise<unknown>, timeoutMs: number): Promise<voi
   });
 }
 
+function killProcessGroup(child: ChildProcess): void {
+  if (child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      // The process is already gone.
+    }
+  }
+}
+
 export interface AppSession {
   app: ElectronApplication;
   page: Page;
@@ -164,26 +177,28 @@ export async function launchApp(
   const storePath = join(userDataDir, 'store.json');
   const child = app.process();
   const close = async (): Promise<void> => {
-    if (hasExited(child)) return;
-    await settleWithin(
-      app.evaluate(({ BrowserWindow }) => {
-        for (const window of BrowserWindow.getAllWindows()) {
-          if (window.getTitle() !== 'Superfocus') window.destroy();
-        }
-      }),
-      FORCE_EXIT_TIMEOUT_MS,
-    );
-    await settleWithin(
-      app.evaluate(({ app: electronApp }) => electronApp.quit()),
-      FORCE_EXIT_TIMEOUT_MS,
-    );
-    if (!(await waitForExit(child, CLOSE_TIMEOUT_MS))) {
+    if (!hasExited(child)) {
       await settleWithin(
-        app.evaluate(({ app: electronApp }) => electronApp.exit(0)),
+        app.evaluate(({ BrowserWindow }) => {
+          for (const window of BrowserWindow.getAllWindows()) {
+            if (/\/(mini|reminder|shield|spotlight)\/index\.html$/.test(window.webContents.getURL())) {
+              window.destroy();
+            }
+          }
+        }),
         FORCE_EXIT_TIMEOUT_MS,
       );
-      if (!(await waitForExit(child, FORCE_EXIT_TIMEOUT_MS))) {
-        child.kill('SIGKILL');
+      await settleWithin(
+        app.evaluate(({ app: electronApp }) => electronApp.quit()),
+        FORCE_EXIT_TIMEOUT_MS,
+      );
+      if (!(await waitForExit(child, CLOSE_TIMEOUT_MS))) {
+        await settleWithin(
+          app.evaluate(({ app: electronApp }) => electronApp.exit(0)),
+          FORCE_EXIT_TIMEOUT_MS,
+        );
+        await waitForExit(child, FORCE_EXIT_TIMEOUT_MS);
+        killProcessGroup(child);
         await waitForExit(child, FORCE_EXIT_TIMEOUT_MS);
       }
     }
