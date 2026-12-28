@@ -1,8 +1,10 @@
 package me.superfocus.clone;
 
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.window.OnBackInvokedDispatcher;
 import androidx.appcompat.app.AppCompatActivity;
 import java.lang.ref.WeakReference;
 
@@ -18,6 +20,14 @@ public class BlockOverlayActivity extends AppCompatActivity {
         BlockingStore.BlockingConfig config = BlockingStore.getBlockingConfig(this);
         String blockedPackage = getIntent() != null ? getIntent().getStringExtra("blocked_package") : null;
         BlockOverlayController.bind(findViewById(android.R.id.content), this, config, blockedPackage);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                () -> {
+                    // Keep the blocking screen in front until focus is paused or ended.
+                }
+            );
+        }
     }
 
     @Override

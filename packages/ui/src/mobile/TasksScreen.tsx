@@ -35,11 +35,12 @@ import {
 import { useFocus } from '../focus/FocusContext';
 import { setTaskCompleted } from '../lib/blockActions';
 import { cn } from '../lib/cn';
+import { haptic } from './native';
 import { formatDateChip, formatMinutesShort, Segmented, Sheet, useNow } from './ui';
 import { AvatarButton } from './ui';
 import { resolveGoalColors } from '../lib/goalColors';
 import { goalIcon, Icon } from '../lib/icons';
-import { useUiStore } from '../state/uiStore';
+import { useResolvedTheme } from '../state/uiStore';
 
 type TaskFilter = 'all' | 'open' | 'done';
 
@@ -82,13 +83,13 @@ export function TasksScreen({
   const deleteTask = useDeleteTask();
   const focusSessions = useFocusSessions().data ?? EMPTY_FOCUS_SESSIONS;
   const { snapshot, command } = useFocus();
-  const theme = useUiStore((state) => state.theme);
-  const isDark = theme === 'dark';
+  const isDark = useResolvedTheme() === 'dark';
 
   const [filter, setFilter] = useState<TaskFilter>('open');
   const [addingGoalId, setAddingGoalId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [search, setSearch] = useState('');
+  const [taskDirty, setTaskDirty] = useState(false);
 
   const selectedTask = selectedTaskId ? (tasks.find((task) => task.id === selectedTaskId) ?? null) : null;
 
@@ -147,6 +148,7 @@ export function TasksScreen({
   const toggleTask = (task: Task) => {
     if (!canCompleteTask(task)) return;
     const done = task.isHabit ? isTaskCompletedOn(task, todayKey) : task.completedAt !== null;
+    haptic();
     void setTaskCompleted(task, !done, saveTask, todayKey);
   };
 
@@ -322,7 +324,7 @@ export function TasksScreen({
                 </div>
                 {goalTaskList.length === 0 ? (
                   <p className="mt-2 text-caption text-muted-foreground">
-                    {search.trim() ? 'No matching tasks.' : 'No tasks yet.'}
+                    {search.trim() ? 'No matching tasks.' : 'No tasks yet. Tap + to add one, or use Quick add on Calendar.'}
                   </p>
                 ) : (
                   <ul aria-label={`Tasks for ${goal.name}`} className="mt-1.5 flex flex-col">
@@ -403,9 +405,13 @@ export function TasksScreen({
 
       <Sheet
         open={selectedTask !== null}
-        onClose={() => onSelectTask(null)}
+        onClose={() => {
+          setTaskDirty(false);
+          onSelectTask(null);
+        }}
         title={selectedTask ? 'Task' : undefined}
         testId="task-detail-sheet"
+        dirty={taskDirty}
       >
         {selectedTask ? (
           <TaskDetailSheet
@@ -430,7 +436,11 @@ export function TasksScreen({
               toast('Task deleted');
             }}
             onToggleComplete={() => toggleTask(selectedTask)}
-            onClose={() => onSelectTask(null)}
+            onClose={() => {
+              setTaskDirty(false);
+              onSelectTask(null);
+            }}
+            onDirtyChange={setTaskDirty}
           />
         ) : null}
       </Sheet>
@@ -455,6 +465,7 @@ function TaskDetailSheet({
   onDelete,
   onToggleComplete,
   onClose,
+  onDirtyChange,
 }: {
   task: Task;
   goals: Goal[];
@@ -472,6 +483,7 @@ function TaskDetailSheet({
   onDelete: () => Promise<void>;
   onToggleComplete: () => void;
   onClose: () => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [title, setTitle] = useState(task.title);
   const [notes, setNotes] = useState(task.notes);
@@ -486,6 +498,15 @@ function TaskDetailSheet({
     setEstimate(task.estimatedMinutes ? String(task.estimatedMinutes) : '');
     setDeadline(task.deadline ?? '');
   }, [task.id, task.title, task.notes, task.estimatedMinutes, task.deadline]);
+
+  useEffect(() => {
+    onDirtyChange(
+      title !== task.title ||
+        notes !== task.notes ||
+        estimate !== (task.estimatedMinutes ? String(task.estimatedMinutes) : '') ||
+        deadline !== (task.deadline ?? ''),
+    );
+  }, [deadline, estimate, notes, onDirtyChange, task.deadline, task.estimatedMinutes, task.notes, task.title, title]);
 
   const commit = (changes: Partial<Task>) => onSave({ ...task, ...changes });
   const done = task.isHabit ? isTaskCompletedOn(task, todayKey) : task.completedAt !== null;
@@ -509,7 +530,7 @@ function TaskDetailSheet({
         <button
           type="button"
           onClick={onStartFocus}
-          className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-body font-medium text-primary-foreground"
+          className="inline-flex h-14 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-body font-medium text-primary-foreground"
         >
           <Play className="size-4" aria-hidden="true" />
           Start focus
@@ -616,12 +637,16 @@ function TaskDetailSheet({
           aria-label="Habit"
           aria-checked={task.isHabit}
           onClick={() => commit({ isHabit: !task.isHabit })}
-          className={cn(
-            'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
-            task.isHabit ? 'justify-end bg-primary' : 'justify-start bg-secondary',
-          )}
+          className="flex h-12 w-14 shrink-0 items-center justify-center"
         >
-          <span className="size-6 rounded-full bg-card shadow-sm" />
+          <span
+            className={cn(
+              'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
+              task.isHabit ? 'justify-end bg-primary' : 'justify-start bg-secondary',
+            )}
+          >
+            <span className="size-6 rounded-full bg-card shadow-sm" />
+          </span>
         </button>
       </div>
 

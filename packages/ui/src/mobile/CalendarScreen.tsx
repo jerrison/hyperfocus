@@ -28,7 +28,7 @@ import { setBlockOccurrenceCompleted, setTaskCompleted } from '../lib/blockActio
 import { layoutDayBlocks, shiftDate, visibleDates } from '../lib/calendar';
 import { cn } from '../lib/cn';
 import { resolveGoalColors } from '../lib/goalColors';
-import { useUiStore } from '../state/uiStore';
+import { useResolvedTheme, useUiStore } from '../state/uiStore';
 import { MonthGrid } from '../components/calendar/MonthGrid';
 import { TimeGrid } from '../components/calendar/TimeGrid';
 import type { AllDayItem, DayBlock } from '../components/calendar/types';
@@ -89,7 +89,6 @@ export function CalendarScreen({
   const saveBlock = useSaveBlock();
   const saveTask = useSaveTask();
   const saveMilestone = useSaveMilestone();
-  const theme = useUiStore((state) => state.theme);
   const currentDate = useUiStore((state) => state.currentDate);
   const setCurrentDate = useUiStore((state) => state.setCurrentDate);
   const selectedBlockId = useUiStore((state) => state.selectedBlockId);
@@ -100,7 +99,7 @@ export function CalendarScreen({
   const [view, setView] = useState<MobileCalendarView>('day');
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const weekStartsOn = appSettings?.time.weekStartsOn ?? 'monday';
-  const isDark = theme === 'dark';
+  const isDark = useResolvedTheme() === 'dark';
   const clock24 = settings.timeFormat === '24h';
 
   const dates = useMemo(() => visibleDates(view, currentDate, weekStartsOn), [view, currentDate, weekStartsOn]);
@@ -122,6 +121,7 @@ export function CalendarScreen({
   const archivedGoalIds = useMemo(() => new Set(goals.filter((goal) => goal.archived).map((goal) => goal.id)), [goals]);
 
   const occurrences = useMemo(() => expandBlocks(blocks, rangeStart, rangeEnd), [blocks, rangeStart, rangeEnd]);
+  const hasShortBlock = occurrences.some((occurrence) => occurrence.endMinutes - occurrence.startMinutes < 30);
   const filtered = useMemo(
     () =>
       occurrences.filter((occurrence) => {
@@ -461,7 +461,7 @@ export function CalendarScreen({
         </div>
       </div>
 
-      <div className="grid shrink-0 grid-cols-7 gap-0.5 px-3 pb-1" aria-label="Week days">
+      <div className="grid shrink-0 grid-cols-7 gap-0.5 px-1 pb-1" aria-label="Week days">
         {weekDays.map((dateKey, index) => {
           const selected = dateKey === currentDate;
           const isToday = dateKey === todayKey;
@@ -536,7 +536,7 @@ export function CalendarScreen({
       ) : null}
 
       {view !== 'month' && dayStack.length > 0 ? (
-        <div aria-label="Stack" className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-3 py-2">
+        <div aria-label="Stack" className="flex shrink-0 items-center gap-2 overflow-x-auto px-3 py-2">
           <span className="shrink-0 text-micro font-medium tracking-wide text-muted-foreground uppercase">Stack</span>
           {dayStack.map((task, index) => {
             const goal = task.goalId ? goals.find((item) => item.id === task.goalId) : undefined;
@@ -545,7 +545,7 @@ export function CalendarScreen({
             return (
               <div
                 key={task.id}
-                className="flex shrink-0 items-center gap-1 rounded-full border border-border bg-card py-1 pr-1 pl-2"
+                className="flex shrink-0 items-center gap-2 rounded-full border border-border bg-card py-1 pr-1 pl-2"
               >
                 <button
                   type="button"
@@ -586,43 +586,45 @@ export function CalendarScreen({
         </div>
       ) : null}
 
-      {view === 'month' ? (
-        <MonthGrid
-          dates={dates}
-          currentDate={currentDate}
-          todayKey={todayKey}
-          countsByDate={monthCounts}
-          weekStartsOn={weekStartsOn}
-          onSelectDate={(dateKey) => {
-            setCurrentDate(dateKey);
-            setView('day');
-            clearSelection();
-          }}
-        />
-      ) : (
-        <TimeGrid
-          dates={dates}
-          view={view}
-          blocksByDate={blocksByDate}
-          allDayByDate={allDayByDate}
-          stackByDate={new Map()}
-          settings={{ ...settings, showRealityLane: false }}
-          todayKey={todayKey}
-          selectedBlockId={selectedBlockId}
-          selectedOccurrenceDate={selectedOccurrenceDate}
-          goalColors={goalColors}
-          onSelectBlock={(blockId, occurrenceDate) => onOpenBlock(blockId, occurrenceDate)}
-          onClearSelection={clearSelection}
-          onCreateBlock={createBlock}
-          onCommitDrag={(block, occurrenceDate, next) => void commitDrag(block, occurrenceDate, next)}
-          onToggleBlockComplete={(block, occurrenceDate) => void toggleBlockComplete(block, occurrenceDate)}
-          onToggleTaskComplete={toggleTaskComplete}
-          onToggleMilestoneComplete={toggleMilestoneComplete}
-          onSelectJournal={(entry) => onOpenJournalEntry(entry.id)}
-          timeColumnWidth={48}
-          compact
-        />
-      )}
+      <div className="sf-calendar-grid flex min-h-0 flex-1 flex-col">
+        {view === 'month' ? (
+          <MonthGrid
+            dates={dates}
+            currentDate={currentDate}
+            todayKey={todayKey}
+            countsByDate={monthCounts}
+            weekStartsOn={weekStartsOn}
+            onSelectDate={(dateKey) => {
+              setCurrentDate(dateKey);
+              setView('day');
+              clearSelection();
+            }}
+          />
+        ) : (
+          <TimeGrid
+            dates={dates}
+            view={view}
+            blocksByDate={blocksByDate}
+            allDayByDate={allDayByDate}
+            stackByDate={new Map()}
+            settings={{ ...settings, showRealityLane: false, hourHeight: hasShortBlock ? 192 : 96 }}
+            todayKey={todayKey}
+            selectedBlockId={selectedBlockId}
+            selectedOccurrenceDate={selectedOccurrenceDate}
+            goalColors={goalColors}
+            onSelectBlock={(blockId, occurrenceDate) => onOpenBlock(blockId, occurrenceDate)}
+            onClearSelection={clearSelection}
+            onCreateBlock={createBlock}
+            onCommitDrag={(block, occurrenceDate, next) => void commitDrag(block, occurrenceDate, next)}
+            onToggleBlockComplete={(block, occurrenceDate) => void toggleBlockComplete(block, occurrenceDate)}
+            onToggleTaskComplete={toggleTaskComplete}
+            onToggleMilestoneComplete={toggleMilestoneComplete}
+            onSelectJournal={(entry) => onOpenJournalEntry(entry.id)}
+            timeColumnWidth={48}
+            compact
+          />
+        )}
+      </div>
 
       <button
         type="button"

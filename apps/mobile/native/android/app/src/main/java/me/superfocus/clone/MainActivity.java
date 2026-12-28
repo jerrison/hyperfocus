@@ -1,8 +1,12 @@
 package me.superfocus.clone;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.webkit.WebView;
+import android.window.OnBackInvokedDispatcher;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 import org.json.JSONObject;
@@ -17,8 +21,22 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         Notifications.ensureChannels(this);
+        applyFontScale();
+        registerBackCallback();
         if (savedInstanceState == null) handleIntent(getIntent());
         SuperfocusNativePlugin.dispatchIntent();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        applyFontScale();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyFontScale();
     }
 
     @Override
@@ -27,6 +45,37 @@ public class MainActivity extends BridgeActivity {
         setIntent(intent);
         handleIntent(intent);
         SuperfocusNativePlugin.dispatchIntent();
+    }
+
+    private void applyFontScale() {
+        WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+        if (webView == null) return;
+        float scale = getResources().getConfiguration().fontScale;
+        int zoom = Math.round(Math.max(1f, Math.min(2f, scale)) * 100f);
+        webView.getSettings().setTextZoom(zoom);
+    }
+
+    private void registerBackCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            this::handleBack
+        );
+    }
+
+    private void handleBack() {
+        if (getBridge() == null || !SuperfocusNativePlugin.dispatchBack()) {
+            finish();
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            handleBack();
+            return;
+        }
+        super.onBackPressed();
     }
 
     private void handleIntent(Intent intent) {

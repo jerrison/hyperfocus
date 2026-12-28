@@ -18,7 +18,7 @@ import { useAppSettings, useGoals, useSaveGoal } from '../../data/queries';
 import { cn } from '../../lib/cn';
 import { resolveGoalColors } from '../../lib/goalColors';
 import { goalIcon, Icon, type IconSvgElement } from '../../lib/icons';
-import { useUiStore } from '../../state/uiStore';
+import { useResolvedTheme, useUiStore } from '../../state/uiStore';
 import { IconButton } from '../ui/IconButton';
 import { Popover, PopoverHeading, PopoverItem } from '../ui/Popover';
 import { HelpPopover } from './popovers';
@@ -131,7 +131,6 @@ export function NavRail() {
   const resetRailWidth = useUiStore((state) => state.resetRailWidth);
   const selectedGoalId = useUiStore((state) => state.selectedGoalId);
   const toggleGoalFilter = useUiStore((state) => state.toggleGoalFilter);
-  const theme = useUiStore((state) => state.theme);
   const toggleTheme = useUiStore((state) => state.toggleTheme);
   const openSettings = useUiStore((state) => state.openSettings);
   const showCompletedGoals = useUiStore((state) => state.showCompletedGoals);
@@ -141,7 +140,7 @@ export function NavRail() {
   const goalsQuery = useGoals();
   const saveGoal = useSaveGoal();
   const appSettings = useAppSettings().data;
-  const isDark = theme === 'dark';
+  const isDark = useResolvedTheme() === 'dark';
   const displayName = appSettings?.profile.displayName.trim() || 'Friend';
   const showTasksShortcut = appSettings?.sidebarTasksShortcut ?? true;
 

@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   createJournalEntry,
   createTask,
+  formatQuickTaskWhen,
   goalTasks,
   newBlockId,
   nextOrder,
+  parseQuickTask,
+  quickTaskDateKey,
   timestampFor,
   toDateKey,
   type Block,
@@ -13,7 +16,8 @@ import {
 } from '@superfocus/core';
 import { useGoals, useSaveBlock, useSaveJournalEntry, useSaveTask, useTasks } from '../data/queries';
 import { cn } from '../lib/cn';
-import { Sheet, useNow } from './ui';
+import { haptic } from './native';
+import { Sheet, formatDateChip, formatMinutesShort, useNow } from './ui';
 
 type QuickMode = 'task' | 'block' | 'note';
 
@@ -35,8 +39,6 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
   const [mode, setMode] = useState<QuickMode>('task');
   const [title, setTitle] = useState('');
   const [goalId, setGoalId] = useState('');
-  const [estimate, setEstimate] = useState('');
-  const [deadline, setDeadline] = useState('');
   const [planToday, setPlanToday] = useState(true);
   const [blockDate, setBlockDate] = useState(defaultDate);
   const [startTime, setStartTime] = useState('09:00');
@@ -49,8 +51,6 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
     setMode('task');
     setTitle('');
     setGoalId(goals.find((goal) => goal.kind === 'inbox')?.id ?? goals[0]?.id ?? '');
-    setEstimate('');
-    setDeadline('');
     setPlanToday(true);
     setBlockDate(defaultDate);
     setStartTime('09:00');
@@ -60,28 +60,60 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
   }, [open, defaultDate]);
 
   const goalOptions = goals.filter((goal) => !goal.archived);
+  const defaultGoalId = goalOptions.find((goal) => goal.kind === 'inbox')?.id ?? goalOptions[0]?.id ?? '';
+  const defaultGoalName = goalOptions.find((goal) => goal.id === defaultGoalId)?.name ?? 'Inbox';
+  const parserGoals = useMemo(() => goalOptions.map((goal) => ({ id: goal.id, name: goal.name })), [goalOptions]);
+  const parsed = useMemo(() => parseQuickTask(title, { now, goals: parserGoals }), [title, now, parserGoals]);
+  const parsedDateKey = quickTaskDateKey(parsed) as DateKey | null;
+  const parsedIsDeadline = parsed.dateKind === 'deadline';
+  const parsedGoalId = (parsed.goalId ?? defaultGoalId) as Block['goalId'];
+  const parsedGoalName = parsed.goalTitle ?? defaultGoalName;
+  const plannedFor: DateKey | null = parsedIsDeadline
+    ? null
+    : parsedDateKey
+      ? parsedDateKey
+      : planToday
+        ? todayKey
+        : null;
+  const taskDeadline: DateKey | null = parsedIsDeadline ? parsedDateKey : null;
+  const taskEstimate = parsed.durationMinutes;
+  const parsedChips: string[] = [];
+  if (title.trim()) {
+    parsedChips.push(`Task: ${parsed.title}`);
+    if (parsedIsDeadline && parsedDateKey) parsedChips.push(`Due ${formatDateChip(parsedDateKey, todayKey)}`);
+    else {
+      const when = formatQuickTaskWhen(parsed);
+      if (when) parsedChips.push(when);
+    }
+    if (taskEstimate) parsedChips.push(formatMinutesShort(taskEstimate) || `${taskEstimate} min`);
+    parsedChips.push(`Goal: ${parsedGoalName}`);
+    if (plannedFor) parsedChips.push(plannedFor === todayKey ? 'In Stack today' : `Planned ${formatDateChip(plannedFor, todayKey)}`);
+    else if (parsedIsDeadline) parsedChips.push('Deadline only');
+    else parsedChips.push('Not in Stack');
+  }
 
   const addTask = async () => {
-    const trimmed = title.trim();
+    const trimmed = parsed.title.trim();
     if (!trimmed || saving) return;
     setSaving(true);
     try {
-      const targetGoalId = (goalId || null) as Block['goalId'];
-      const order = nextOrder(goalTasks(tasks, targetGoalId as never));
-      const plannedOrder = planToday
-        ? nextOrder(tasks.filter((task) => task.plannedFor === todayKey).map((task) => ({ order: task.plannedOrder ?? 0 })))
-        : null;
+      const order = nextOrder(goalTasks(tasks, parsedGoalId as never));
+      const plannedOrder =
+        plannedFor === todayKey
+          ? nextOrder(tasks.filter((task) => task.plannedFor === todayKey).map((task) => ({ order: task.plannedOrder ?? 0 })))
+          : null;
       const task = createTask({
         title: trimmed,
-        goalId: targetGoalId,
-        estimatedMinutes: estimate ? Number(estimate) : null,
-        deadline: (deadline || null) as DateKey | null,
-        plannedFor: planToday ? todayKey : null,
+        goalId: parsedGoalId,
+        estimatedMinutes: taskEstimate,
+        deadline: taskDeadline,
+        plannedFor,
         plannedOrder,
         order,
         now,
       });
       await saveTask.mutateAsync(task);
+      haptic();
       toast('Task added');
       onClose();
     } catch {
@@ -119,6 +151,7 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
         externalId: null,
       };
       await saveBlock.mutateAsync(block);
+      haptic();
       toast('Block added');
       onClose();
     } catch {
@@ -135,6 +168,7 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
     try {
       const entry = createJournalEntry({ body: trimmed, date: todayKey, kind: 'note', format: 'plain', now });
       await saveEntry.mutateAsync(entry);
+      haptic();
       toast('Journal note added');
       onClose();
     } catch {
@@ -144,10 +178,12 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
     }
   };
 
+  const dirty = mode === 'task' ? title.trim().length > 0 : mode === 'block' ? title.trim().length > 0 : note.trim().length > 0;
+
   return (
-    <Sheet open={open} onClose={onClose} title="Quick add" testId="quick-add-sheet">
+    <Sheet open={open} onClose={onClose} title="Quick add" testId="quick-add-sheet" dirty={dirty}>
       <div className="flex flex-col gap-3 p-4 pb-6">
-        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Quick add type">
+        <div className="grid grid-cols-3 gap-2" role="group" aria-label="Quick add type">
           {(
             [
               { value: 'task', label: 'Task' },
@@ -161,7 +197,7 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
               aria-pressed={mode === item.value}
               onClick={() => setMode(item.value)}
               className={cn(
-                'h-9 rounded-full border text-caption font-medium',
+                'h-12 rounded-full border text-caption font-medium',
                 mode === item.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground',
               )}
             >
@@ -179,72 +215,50 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
               onKeyDown={(event) => {
                 if (event.key === 'Enter') void addTask();
               }}
-              placeholder="What needs doing?"
-              className="h-11 rounded-xl border border-border bg-card px-3 text-body text-foreground outline-none"
+              placeholder='Try "Write report Friday 2pm for 1h #Work"'
+              className="h-12 rounded-xl border border-border bg-card px-3 text-body text-foreground outline-none"
             />
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col gap-1 text-caption text-muted-foreground">
-                Goal
-                <select
-                  aria-label="Task goal"
-                  value={goalId}
-                  onChange={(event) => setGoalId(event.target.value)}
-                  className="h-10 rounded-xl border border-border bg-card px-2 text-body text-foreground"
-                >
-                  <option value="">No goal</option>
-                  {goalOptions.map((goal) => (
-                    <option key={goal.id} value={goal.id}>
-                      {goal.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-caption text-muted-foreground">
-                Estimate (min)
-                <input
-                  type="number"
-                  min={5}
-                  step={5}
-                  aria-label="Task estimate"
-                  value={estimate}
-                  onChange={(event) => setEstimate(event.target.value)}
-                  className="h-10 rounded-xl border border-border bg-card px-3 text-body text-foreground"
-                />
-              </label>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col gap-1 text-caption text-muted-foreground">
-                Deadline
-                <input
-                  type="date"
-                  aria-label="Task deadline"
-                  value={deadline}
-                  onChange={(event) => setDeadline(event.target.value)}
-                  className="h-10 rounded-xl border border-border bg-card px-3 text-body text-foreground"
-                />
-              </label>
-              <div className="flex items-end">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-label="Add to today's Stack"
-                  aria-checked={planToday}
-                  onClick={() => setPlanToday((value) => !value)}
-                  className={cn(
-                    'flex h-10 w-full items-center justify-between rounded-xl border px-3 text-caption font-medium',
-                    planToday ? 'border-primary bg-selected text-foreground' : 'border-border bg-card text-muted-foreground',
-                  )}
-                >
-                  In Stack today
-                  <span className={cn('size-4 rounded-full border', planToday ? 'border-primary bg-primary' : 'border-border-strong')} />
-                </button>
+            {title.trim() ? (
+              <div
+                aria-label="Parsed task details"
+                data-testid="parsed-task-chips"
+                className="flex flex-wrap gap-2"
+              >
+                {parsedChips.map((chip, index) => (
+                  <span
+                    key={`${index}:${chip}`}
+                    className="inline-flex min-h-8 items-center rounded-full border border-border bg-surface-2 px-3 text-caption font-medium text-foreground"
+                  >
+                    {chip}
+                  </span>
+                ))}
               </div>
-            </div>
+            ) : (
+              <p className="text-caption text-muted-foreground">
+                Plain language works: “Write report Friday”, “Write report due Friday”, or “Write report Friday 2pm for 1h #Work”.
+              </p>
+            )}
+            {!parsed.startTime ? (
+              <button
+                type="button"
+                role="switch"
+                aria-label="Add to today's Stack"
+                aria-checked={planToday}
+                onClick={() => setPlanToday((value) => !value)}
+                className={cn(
+                  'flex h-12 w-full items-center justify-between rounded-xl border px-3 text-caption font-medium',
+                  planToday ? 'border-primary bg-selected text-foreground' : 'border-border bg-card text-muted-foreground',
+                )}
+              >
+                In Stack today
+                <span className={cn('size-4 rounded-full border', planToday ? 'border-primary bg-primary' : 'border-border-strong')} />
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={!title.trim() || saving}
               onClick={() => void addTask()}
-              className="h-11 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-40"
+              className="h-14 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-40"
             >
               Add task
             </button>
@@ -258,7 +272,7 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="Block title"
-              className="h-11 rounded-xl border border-border bg-card px-3 text-body text-foreground outline-none"
+              className="h-12 rounded-xl border border-border bg-card px-3 text-body text-foreground outline-none"
             />
             <div className="grid grid-cols-2 gap-2">
               <label className="flex flex-col gap-1 text-caption text-muted-foreground">
@@ -268,7 +282,7 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
                   aria-label="Block date"
                   value={blockDate}
                   onChange={(event) => setBlockDate((event.target.value || defaultDate) as DateKey)}
-                  className="h-10 rounded-xl border border-border bg-card px-3 text-body text-foreground"
+                  className="h-12 rounded-xl border border-border bg-card px-3 text-body text-foreground"
                 />
               </label>
               <label className="flex flex-col gap-1 text-caption text-muted-foreground">
@@ -278,11 +292,11 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
                   aria-label="Block start"
                   value={startTime}
                   onChange={(event) => setStartTime(event.target.value || '09:00')}
-                  className="h-10 rounded-xl border border-border bg-card px-3 text-body text-foreground"
+                  className="h-12 rounded-xl border border-border bg-card px-3 text-body text-foreground"
                 />
               </label>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               {[30, 60, 90, 120].map((minutes) => (
                 <button
                   key={minutes}
@@ -290,7 +304,7 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
                   aria-pressed={duration === minutes}
                   onClick={() => setDuration(minutes)}
                   className={cn(
-                    'h-8 flex-1 rounded-full border text-caption font-medium',
+                    'h-12 flex-1 rounded-full border text-caption font-medium',
                     duration === minutes ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground',
                   )}
                 >
@@ -304,7 +318,7 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
                 aria-label="Block goal"
                 value={goalId}
                 onChange={(event) => setGoalId(event.target.value)}
-                className="h-10 rounded-xl border border-border bg-card px-2 text-body text-foreground"
+                className="h-12 rounded-xl border border-border bg-card px-2 text-body text-foreground"
               >
                 <option value="">No goal</option>
                 {goalOptions.map((goal) => (
@@ -318,7 +332,7 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
               type="button"
               disabled={!title.trim() || saving}
               onClick={() => void addBlock()}
-              className="h-11 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-40"
+              className="h-14 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-40"
             >
               Add block
             </button>
@@ -339,7 +353,7 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
               type="button"
               disabled={!note.trim() || saving}
               onClick={() => void addNote()}
-              className="h-11 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-40"
+              className="h-14 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-40"
             >
               Save journal note
             </button>
@@ -352,7 +366,7 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
             onClose();
             onOpenBraindump();
           }}
-          className="h-10 rounded-full border border-border bg-card text-caption font-medium text-foreground"
+          className="h-12 rounded-full border border-border bg-card text-caption font-medium text-foreground"
         >
           Brain dump instead
         </button>

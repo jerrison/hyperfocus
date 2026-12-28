@@ -10,9 +10,16 @@ public class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (intent == null) return;
         String action = intent.getAction();
-        if (Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+        if (
+            Intent.ACTION_BOOT_COMPLETED.equals(action) ||
+            Intent.ACTION_MY_PACKAGE_REPLACED.equals(action) ||
+            Intent.ACTION_TIMEZONE_CHANGED.equals(action) ||
+            Intent.ACTION_TIME_CHANGED.equals(action) ||
+            Intent.ACTION_DATE_CHANGED.equals(action)
+        ) {
             ReminderScheduler.reschedule(context, BlockingStore.getReminders(context));
             WidgetUpdater.updateAll(context, BlockingStore.getWidgetSnapshot(context));
+            Notifications.updateFocusNotification(context, BlockingStore.getBlockingConfig(context));
         }
     }
 }

@@ -13,6 +13,7 @@ import {
   type Task,
 } from '@superfocus/core';
 import type { DesktopSnapshot } from '@superfocus/core';
+import { dispatchBack } from './backHandler';
 import { getNative, type MobileNative, type NativePermissionStatus } from './native';
 
 export function useNative(): MobileNative {
@@ -205,7 +206,8 @@ export function useMobileSync(input: MobileSyncInput): void {
           resolved.toggleHabitId ||
           resolved.startFocusBlockId ||
           resolved.openTaskId ||
-          resolved.focusAction
+          resolved.focusAction ||
+          resolved.quickAdd
         ) {
           onIntentRef.current(resolved);
         }
@@ -222,10 +224,21 @@ export function useMobileSync(input: MobileSyncInput): void {
     window.addEventListener('focus', onVisible);
     window.addEventListener('superfocus-intent', onIntentEvent);
     let handle: { remove: () => Promise<void> | void } | null = null;
+    let backHandle: { remove: () => Promise<void> | void } | null = null;
     void Promise.resolve(native.addListener('intent', () => void consume()))
       .then((value) => {
         if (cancelled) void value.remove();
         else handle = value;
+      })
+      .catch(() => undefined);
+    void Promise.resolve(
+      native.addListener('backButton', () => {
+        if (!dispatchBack()) void native.exitApp().catch(() => undefined);
+      }),
+    )
+      .then((value) => {
+        if (cancelled) void value.remove();
+        else backHandle = value;
       })
       .catch(() => undefined);
     return () => {
@@ -234,6 +247,7 @@ export function useMobileSync(input: MobileSyncInput): void {
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('superfocus-intent', onIntentEvent);
       void handle?.remove();
+      void backHandle?.remove();
     };
   }, [native, ready]);
 }
@@ -321,7 +335,7 @@ export function useSpeechInput(options: SpeechInputOptions): {
           return;
         }
       }
-      await native.startSpeech({ language: 'en-US' });
+      await native.startSpeech({ language: 'auto' });
     } catch {
       setListening(false);
       optionsRef.current.onError?.('Speech recognition could not start.');

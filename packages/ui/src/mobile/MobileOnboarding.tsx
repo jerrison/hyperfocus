@@ -14,6 +14,7 @@ import {
 import { useLocalStore } from '../data/LocalStoreContext';
 import { useAppSettings } from '../data/queries';
 import { cn } from '../lib/cn';
+import { HelpSheet } from './HelpSheet';
 
 export function MobileOnboarding() {
   const store = useLocalStore();
@@ -22,6 +23,7 @@ export function MobileOnboarding() {
   const [choice, setChoice] = useState<'sample' | 'fresh'>('sample');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const finish = async () => {
     if (busy) return;
@@ -101,18 +103,28 @@ export function MobileOnboarding() {
         </label>
 
         <p className="mt-4 text-caption text-muted-foreground">
-          Season planning, coaching kickoff and calendar connections stay on desktop/web.
+          This companion keeps your calendar, tasks, journal, focus and blocking on your phone. Season planning, coaching
+          kickoff, calendar connections and website blocking stay on desktop/web. No account needed.
         </p>
+
+        <button
+          type="button"
+          onClick={() => setHelpOpen(true)}
+          className="mt-2 h-12 rounded-full border border-border bg-card text-caption font-medium text-foreground"
+        >
+          How it works
+        </button>
 
         <button
           type="button"
           disabled={busy}
           onClick={() => void finish()}
-          className="mt-auto h-12 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-50"
+          className="mt-auto h-14 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-50"
         >
           {busy ? 'Setting up…' : 'Continue'}
         </button>
       </div>
+      <HelpSheet open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }

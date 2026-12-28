@@ -68,6 +68,7 @@ export function JournalScreen({
   const [search, setSearch] = useState('');
   const [quickNote, setQuickNote] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
+  const [composerDirty, setComposerDirty] = useState(false);
   const [editing, setEditing] = useState<JournalEntry | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const entryRefs = useRef(new Map<string, HTMLElement>());
@@ -111,7 +112,7 @@ export function JournalScreen({
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-4">
         <AvatarButton name={displayName} onClick={onOpenSettings} />
         <h1 className="text-body font-semibold text-foreground">Journal</h1>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             aria-label="Brain dump"
@@ -125,6 +126,7 @@ export function JournalScreen({
             aria-label="New journal entry"
             onClick={() => {
               setEditing(null);
+              setComposerDirty(false);
               setComposerOpen(true);
             }}
             className="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground"
@@ -175,7 +177,7 @@ export function JournalScreen({
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-24">
         {filtered.length === 0 ? (
           <EmptyState>
-            {kindFilter !== 'all' || search.trim() ? 'No entries match your filters.' : 'No entries yet. Your notes and reflections show up here.'}
+            {kindFilter !== 'all' || search.trim() ? 'No entries match your filters.' : 'No entries yet. Tap the compose button to write a note, or use Brain dump on Calendar.'}
           </EmptyState>
         ) : (
           <ul aria-label="Journal entries" className="flex flex-col gap-3">
@@ -207,7 +209,7 @@ export function JournalScreen({
                           On calendar
                         </span>
                       ) : null}
-                      <div className="ml-auto flex items-center gap-1">
+                      <div className="ml-auto flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => void toggleCalendar(entry)}
@@ -219,6 +221,7 @@ export function JournalScreen({
                           type="button"
                           onClick={() => {
                             setEditing(entry);
+                            setComposerDirty(false);
                             setComposerOpen(true);
                           }}
                           className="rounded-full px-2 py-1 text-micro font-medium text-muted-foreground"
@@ -294,19 +297,23 @@ export function JournalScreen({
         open={composerOpen}
         onClose={() => {
           setComposerOpen(false);
+          setComposerDirty(false);
           setEditing(null);
         }}
         title={editing ? 'Edit entry' : 'New entry'}
         fullScreen
         testId="journal-composer"
+        dirty={composerDirty}
       >
         <JournalComposerSheet
           entry={editing}
           todayKey={todayKey}
           onClose={() => {
             setComposerOpen(false);
+            setComposerDirty(false);
             setEditing(null);
           }}
+          onDirtyChange={setComposerDirty}
         />
       </Sheet>
     </section>
@@ -317,10 +324,12 @@ function JournalComposerSheet({
   entry,
   todayKey,
   onClose,
+  onDirtyChange,
 }: {
   entry: JournalEntry | null;
   todayKey: DateKey;
   onClose: () => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const saveEntry = useSaveJournalEntry();
   const [body, setBody] = useState(entry?.body ?? '');
@@ -328,6 +337,23 @@ function JournalComposerSheet({
   const [kind, setKind] = useState<JournalEntryKind>(entry?.kind ?? 'note');
   const [showOnCalendar, setShowOnCalendar] = useState(entry?.showOnCalendar ?? false);
   const [attachments, setAttachments] = useState<JournalAttachment[]>(entry?.attachments ?? []);
+  const initialRef = useRef({
+    body: entry?.body ?? '',
+    date: entry?.date ?? todayKey,
+    kind: entry?.kind ?? 'note',
+    showOnCalendar: entry?.showOnCalendar ?? false,
+    attachments: entry?.attachments ?? [],
+  });
+  useEffect(() => {
+    const initial = initialRef.current;
+    onDirtyChange(
+      body !== initial.body ||
+        date !== initial.date ||
+        kind !== initial.kind ||
+        showOnCalendar !== initial.showOnCalendar ||
+        attachments.length !== initial.attachments.length,
+    );
+  }, [attachments.length, body, date, kind, onDirtyChange, showOnCalendar]);
   const [saving, setSaving] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -523,12 +549,16 @@ function JournalComposerSheet({
           aria-label="Show on calendar"
           aria-checked={showOnCalendar}
           onClick={() => setShowOnCalendar((value) => !value)}
-          className={cn(
-            'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
-            showOnCalendar ? 'justify-end bg-primary' : 'justify-start bg-secondary',
-          )}
+          className="flex h-12 w-14 shrink-0 items-center justify-center"
         >
-          <span className="size-6 rounded-full bg-card shadow-sm" />
+          <span
+            className={cn(
+              'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
+              showOnCalendar ? 'justify-end bg-primary' : 'justify-start bg-secondary',
+            )}
+          >
+            <span className="size-6 rounded-full bg-card shadow-sm" />
+          </span>
         </button>
       </div>
 

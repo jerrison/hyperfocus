@@ -11,6 +11,10 @@
     <string name="notification_channel_reminders">Block reminders</string>
     <string name="notification_channel_reminders_description">Reminders before a scheduled block starts.</string>
     <string name="notification_action_start_focus">Start focus</string>
+    <string name="notification_action_snooze">Snooze 5 min</string>
+    <string name="notification_action_dismiss">Dismiss</string>
+    <string name="notification_channel_focus_timer">Focus timer</string>
+    <string name="notification_channel_focus_timer_description">Shows the active focus session timer on the lock screen.</string>
 
     <string name="block_overlay_title">Stay focused</string>
     <string name="block_overlay_message">%1$s is blocked while you focus.</string>
@@ -30,4 +34,17 @@
     <string name="widget_habit_grid_description">The last 7 days of habit check-ins.</string>
     <string name="widget_disabled_title">Widgets are off</string>
     <string name="widget_disabled_body">Turn on in Settings</string>
+    <string name="widget_stale_title">Open Superfocus to refresh</string>
+    <string name="widget_stale_body">Today’s data needs a refresh</string>
+    <string name="widget_focus_action">Focus</string>
+    <string name="widget_habit_check">Check in %1$s</string>
+
+    <string name="shortcut_add_task">Add task</string>
+    <string name="shortcut_add_task_long">Quick add a task</string>
+    <string name="shortcut_brain_dump">Brain dump</string>
+    <string name="shortcut_brain_dump_long">Brain dump to tasks</string>
+    <string name="shortcut_start_focus">Start focus</string>
+    <string name="shortcut_start_focus_long">Start a focus session</string>
+    <string name="shortcut_coach">Coach</string>
+    <string name="shortcut_coach_long">Ask your coach</string>
 </resources>

@@ -5,7 +5,7 @@ import type { MobileBlockingSettings } from '@superfocus/core';
 import { useMobileSettings, useSaveMobileSettings } from '../data/queries';
 import { cn } from '../lib/cn';
 import type { NativeInstalledApp } from './native';
-import { Segmented } from './ui';
+import { Segmented, Sheet } from './ui';
 import { useNativeStatus } from './useMobileNative';
 
 export interface BlockingScreenProps {
@@ -20,6 +20,7 @@ export function BlockingScreen({ onBack }: BlockingScreenProps) {
   const [loadingApps, setLoadingApps] = useState(true);
   const [search, setSearch] = useState('');
   const [appsOverride, setAppsOverride] = useState<MobileBlockingSettings['apps'] | null>(null);
+  const [disclosure, setDisclosure] = useState<'accessibility' | 'overlay' | null>(null);
   const pendingSavesRef = useRef(0);
 
   useEffect(() => {
@@ -69,13 +70,14 @@ export function BlockingScreen({ onBack }: BlockingScreenProps) {
     );
   };
 
-  const requestPermissions = async () => {
+  const requestNotifications = async () => {
     try {
-      await native.requestPermissions({ notifications: true, microphone: true, camera: true });
+      const next = await native.requestPermissions({ notifications: true });
       await refresh();
-      toast('Permissions updated');
+      if (next.notifications) toast('Notifications allowed');
+      else toast('Notifications are off in system settings. Reminders stay off until you allow them.');
     } catch {
-      toast("Couldn't request permissions.");
+      toast("Couldn't request notifications.");
     }
   };
 
@@ -89,33 +91,46 @@ export function BlockingScreen({ onBack }: BlockingScreenProps) {
       key: 'accessibility',
       label: 'Accessibility service',
       target: 'accessibility',
-      description: 'Detects the foreground app during focus sessions.',
+      description: 'Detects the foreground app only during focus sessions so chosen apps can be blocked.',
     },
     {
       key: 'overlay',
       label: 'Display over other apps',
       target: 'overlay',
-      description: 'Shows the blocking screen over distracting apps.',
+      description: 'Shows the blocking screen over apps you choose during focus.',
     },
     {
       key: 'notifications',
       label: 'Notifications',
       target: 'notifications',
-      description: 'Pre-block reminders that open the block when tapped.',
+      description: 'One reminder before each block you schedule, with its title and start time. Optional.',
     },
     {
       key: 'exactAlarm',
       label: 'Exact reminders',
       target: 'exactAlarm',
-      description: 'Delivers pre-block reminders on time.',
+      description: 'Exact alarms keep pre-block reminders on time. If denied, reminders may arrive a few minutes late.',
     },
     {
       key: 'batteryUnrestricted',
-      label: 'Run at startup & stay awake',
+      label: 'Battery optimization',
       target: 'appDetails',
-      description: 'Keeps blocking and reminders working after a reboot.',
+      description:
+        'Optional: helps blocking and reminders keep working after a reboot or when the phone is idle. Blocking still works while the app is running without it.',
     },
   ];
+
+  const openPermission = (row: (typeof permissionRows)[number]) => {
+    if (row.key === 'accessibility' || row.key === 'overlay') {
+      setDisclosure(row.key);
+      return;
+    }
+    if (row.key === 'notifications' && !status.notifications) {
+      void requestNotifications();
+      return;
+    }
+    void native.openSettings(row.target);
+  };
 
   return (
     <section aria-label="App blocking" className="flex h-full min-h-0 flex-1 flex-col bg-card">
@@ -138,38 +153,39 @@ export function BlockingScreen({ onBack }: BlockingScreenProps) {
             <div className="flex items-center gap-2">
               <Shield className="size-4 text-foreground" aria-hidden="true" />
               <h2 className="text-body font-semibold text-foreground">Permissions</h2>
-              <button
-                type="button"
-                onClick={() => void requestPermissions()}
-                className="ml-auto h-7 rounded-full border border-border bg-card px-2.5 text-caption font-medium text-foreground"
-              >
-                Request
-              </button>
             </div>
+            <p className="mt-2 text-caption text-muted-foreground">
+              Each permission is optional and requested only when you use that feature. You can change them anytime in Android
+              Settings.
+            </p>
             <ul className="mt-2 flex flex-col gap-2">
               {permissionRows.map((row) => {
                 const granted = status[row.key];
+                const actionLabel =
+                  row.key === 'notifications' && !granted ? 'Allow notifications' : `Open ${row.label} settings`;
                 return (
-                  <li key={row.key} className="flex items-center gap-2 rounded-lg border border-border-subtle bg-card p-2.5">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-body text-foreground">{row.label}</p>
-                      <p className="text-caption text-muted-foreground">{row.description}</p>
+                  <li key={row.key} className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-card p-3">
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-body text-foreground">{row.label}</p>
+                        <p className="text-caption text-muted-foreground">{row.description}</p>
+                      </div>
+                      <span
+                        className={cn(
+                          'shrink-0 rounded-full px-2 py-0.5 text-micro font-medium',
+                          granted ? 'bg-success-surface text-success-text' : 'bg-warning-surface text-warning-text',
+                        )}
+                      >
+                        {granted ? 'On' : 'Off'}
+                      </span>
                     </div>
-                    <span
-                      className={cn(
-                        'shrink-0 rounded-full px-2 py-0.5 text-micro font-medium',
-                        granted ? 'bg-success-surface text-success-text' : 'bg-warning-surface text-warning-text',
-                      )}
-                    >
-                      {granted ? 'On' : 'Off'}
-                    </span>
                     <button
                       type="button"
-                      aria-label={`Open ${row.label} settings`}
-                      onClick={() => void native.openSettings(row.target)}
-                      className="h-7 shrink-0 rounded-full border border-border bg-card px-2.5 text-caption font-medium text-foreground"
+                      aria-label={actionLabel}
+                      onClick={() => openPermission(row)}
+                      className="h-12 w-full shrink-0 rounded-full border border-border bg-card px-3 text-caption font-medium text-foreground"
                     >
-                      Open
+                      {row.key === 'notifications' && !granted ? 'Allow' : 'Open'}
                     </button>
                   </li>
                 );
@@ -193,12 +209,16 @@ export function BlockingScreen({ onBack }: BlockingScreenProps) {
               aria-label="Block distracting apps during focus"
               aria-checked={blocking?.enabled ?? false}
               onClick={() => saveSettings.mutate({ blocking: { enabled: !(blocking?.enabled ?? false) } })}
-              className={cn(
-                'flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition-colors',
-                blocking?.enabled ? 'justify-end bg-primary' : 'justify-start bg-secondary',
-              )}
+              className="flex h-12 w-14 shrink-0 items-center justify-center"
             >
-              <span className="size-6 rounded-full bg-card shadow-sm" />
+              <span
+                className={cn(
+                  'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
+                  blocking?.enabled ? 'justify-end bg-primary' : 'justify-start bg-secondary',
+                )}
+              >
+                <span className="size-6 rounded-full bg-card shadow-sm" />
+              </span>
             </button>
           </div>
 
@@ -247,7 +267,7 @@ export function BlockingScreen({ onBack }: BlockingScreenProps) {
                   : 'No apps match that search.'}
               </p>
             ) : (
-              <ul aria-label="Installed apps" className="flex flex-col gap-1">
+              <ul aria-label="Installed apps" className="flex flex-col gap-2">
                 {filteredApps.map((app) => {
                   const checked = selected.has(app.packageName);
                   return (
@@ -296,6 +316,81 @@ export function BlockingScreen({ onBack }: BlockingScreenProps) {
           </p>
         </div>
       </div>
+
+      <Sheet
+        open={disclosure === 'accessibility'}
+        onClose={() => setDisclosure(null)}
+        title="Before you enable Accessibility"
+        testId="accessibility-disclosure"
+      >
+        <div className="flex flex-col gap-3 p-4 pb-6">
+          <p className="text-body text-foreground">
+            Superfocus uses Android&apos;s Accessibility Service only while a focus session is active. It checks which app is
+            in the foreground and shows the blocking screen over apps you chose to block.
+          </p>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-muted-foreground">
+            <li>It does not read screen content, collect text or track activity outside focus sessions.</li>
+            <li>It does not change other apps or settings.</li>
+            <li>You can turn it off anytime in Android Settings → Accessibility.</li>
+          </ul>
+          <p className="text-caption text-muted-foreground">
+            This is the same disclosure shown in the app listing. Blocking only works while the service is enabled.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setDisclosure(null);
+              void native.openSettings('accessibility');
+            }}
+            className="h-12 rounded-full bg-primary text-body font-medium text-primary-foreground"
+          >
+            Open Accessibility settings
+          </button>
+          <button
+            type="button"
+            onClick={() => setDisclosure(null)}
+            className="h-12 rounded-full border border-border bg-card text-body font-medium text-foreground"
+          >
+            Not now
+          </button>
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={disclosure === 'overlay'}
+        onClose={() => setDisclosure(null)}
+        title="Before you allow display over other apps"
+        testId="overlay-disclosure"
+      >
+        <div className="flex flex-col gap-3 p-4 pb-6">
+          <p className="text-body text-foreground">
+            Superfocus shows a full-screen blocking screen over apps you choose while a focus session is active. It does not
+            read or change other apps.
+          </p>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-body text-muted-foreground">
+            <li>The blocking screen appears only during focus and only over apps you selected.</li>
+            <li>Pause or end focus from the blocking screen at any time.</li>
+            <li>You can turn this permission off anytime in Android Settings.</li>
+          </ul>
+          <button
+            type="button"
+            onClick={() => {
+              setDisclosure(null);
+              void native.openSettings('overlay');
+            }}
+            className="h-12 rounded-full bg-primary text-body font-medium text-primary-foreground"
+          >
+            Open display settings
+          </button>
+          <button
+            type="button"
+            onClick={() => setDisclosure(null)}
+            className="h-12 rounded-full border border-border bg-card text-body font-medium text-foreground"
+          >
+            Not now
+          </button>
+        </div>
+      </Sheet>
     </section>
   );
 }

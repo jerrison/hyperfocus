@@ -48,6 +48,9 @@ export interface MobileNative {
   scheduleReminders(reminders: MobileReminder[]): Promise<void>;
   getLaunchIntent(): Promise<MobileIntent | null>;
   vibrate(ms?: number): Promise<void>;
+  exitApp(): Promise<void>;
+  getAppInfo(): Promise<{ versionName: string; versionCode: number }>;
+  saveExportFile(fileName: string, content: string): Promise<string>;
   speechAvailable(): Promise<boolean>;
   startSpeech(options?: { language?: string }): Promise<void>;
   stopSpeech(): Promise<void>;
@@ -64,6 +67,9 @@ interface CapacitorPluginLike {
   scheduleReminders?: (options: { reminders: MobileReminder[] }) => Promise<void>;
   getLaunchIntent?: () => Promise<MobileIntent | null>;
   vibrate?: (options?: { ms?: number }) => Promise<void>;
+  exitApp?: () => Promise<void>;
+  getAppInfo?: () => Promise<{ versionName?: string; versionCode?: number }>;
+  saveExportFile?: (options: { fileName: string; content: string }) => Promise<{ path?: string } | string>;
   speechAvailable?: () => Promise<{ available: boolean }>;
   startSpeech?: (options?: { language?: string }) => Promise<void>;
   stopSpeech?: () => Promise<void>;
@@ -122,6 +128,18 @@ function wrapCapacitorPlugin(plugin: CapacitorPluginLike): MobileNative {
     },
     async vibrate(ms) {
       await plugin.vibrate?.({ ms });
+    },
+    async exitApp() {
+      await plugin.exitApp?.();
+    },
+    async getAppInfo() {
+      const info = await plugin.getAppInfo?.();
+      return { versionName: info?.versionName ?? '', versionCode: info?.versionCode ?? 0 };
+    },
+    async saveExportFile(fileName, content) {
+      const result = await plugin.saveExportFile?.({ fileName, content });
+      if (typeof result === 'string') return result;
+      return result?.path ?? fileName;
     },
     async speechAvailable() {
       return Boolean((await plugin.speechAvailable?.())?.available);
@@ -228,6 +246,26 @@ function createWebNative(): MobileNative {
         navigator.vibrate(ms ?? 20);
       }
     },
+    async exitApp() {
+      return undefined;
+    },
+    async getAppInfo() {
+      return { versionName: 'web', versionCode: 0 };
+    },
+    async saveExportFile(fileName, content) {
+      if (typeof document !== 'undefined') {
+        const blob = new Blob([content], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = fileName;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+      }
+      return fileName;
+    },
     async speechAvailable() {
       return speechRecognitionCtor() !== null;
     },
@@ -242,7 +280,10 @@ function createWebNative(): MobileNative {
       const instance = new Ctor();
       instance.continuous = true;
       instance.interimResults = true;
-      instance.lang = options?.language && options.language !== 'auto' ? options.language : 'en-US';
+      instance.lang =
+        options?.language && options.language !== 'auto'
+          ? options.language
+          : (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
       instance.onresult = (event) => {
         let interim = '';
         let finalText = '';
@@ -294,6 +335,12 @@ export function getNative(): MobileNative {
   if (plugin) return wrapCapacitorPlugin(plugin);
   if (!webNative) webNative = createWebNative();
   return webNative;
+}
+
+export function haptic(ms = 10): void {
+  void getNative()
+    .vibrate(ms)
+    .catch(() => undefined);
 }
 
 export function resetNativeForTests(): void {

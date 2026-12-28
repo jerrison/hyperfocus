@@ -17,6 +17,7 @@ export interface AllDayRowProps {
   onToggleTaskComplete: (task: Task) => void;
   onToggleMilestoneComplete: (milestone: Milestone) => void;
   onSelectJournal?: (entry: JournalEntry) => void;
+  compact?: boolean;
 }
 
 export function AllDayRow({
@@ -29,6 +30,7 @@ export function AllDayRow({
   onToggleTaskComplete,
   onToggleMilestoneComplete,
   onSelectJournal,
+  compact = false,
 }: AllDayRowProps) {
   const collapsed = useUiStore((state) => state.allDayCollapsed);
   const toggleAllDay = useUiStore((state) => state.toggleAllDay);
@@ -36,7 +38,7 @@ export function AllDayRow({
   return (
     <div
       className="flex shrink-0 border-b border-border-subtle"
-      style={{ height: ALL_DAY_ROW_HEIGHT }}
+      style={{ height: compact ? 56 : ALL_DAY_ROW_HEIGHT }}
       data-testid="all-day-row"
     >
       <div className="flex shrink-0 items-center justify-end pr-2" style={{ width: TIME_COLUMN_WIDTH }}>
@@ -45,7 +47,10 @@ export function AllDayRow({
           aria-label={collapsed ? 'Expand all-day row' : 'Collapse all-day row'}
           aria-expanded={!collapsed}
           onClick={toggleAllDay}
-          className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+          className={cn(
+            'inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground',
+            compact ? 'size-12' : 'size-5',
+          )}
         >
           <Icon icon={collapsed ? ChevronDown : ChevronUp} size={12} />
         </button>
@@ -74,7 +79,10 @@ export function AllDayRow({
                       type="button"
                       title={`${task.title} — deadline. Click to mark done.`}
                       onClick={() => onToggleTaskComplete(task)}
-                      className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border border-dashed border-border bg-card px-1.5 text-caption text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+                      className={cn(
+                        'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-dashed border-border bg-card px-1.5 text-caption text-muted-foreground transition-colors hover:bg-hover hover:text-foreground',
+                        compact ? 'min-h-12' : 'h-6',
+                      )}
                     >
                       <Icon icon={Flag01Icon} size={11} style={{ color: colors.lineColor }} />
                       <span className="truncate">{task.title}</span>
@@ -90,7 +98,10 @@ export function AllDayRow({
                       type="button"
                       title={`${milestone.title} — milestone. Click to mark done.`}
                       onClick={() => onToggleMilestoneComplete(milestone)}
-                      className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border px-1.5 text-caption font-medium"
+                      className={cn(
+                        'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border px-1.5 text-caption font-medium',
+                        compact ? 'min-h-12' : 'h-6',
+                      )}
                       style={{
                         backgroundColor: colors.eventColor,
                         borderColor: colors.lineColor,
@@ -110,7 +121,10 @@ export function AllDayRow({
                       type="button"
                       title={`${item.title} — journal entry`}
                       onClick={() => onSelectJournal?.(entry)}
-                      className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border border-border bg-surface-1 px-1.5 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+                      className={cn(
+                        'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-border bg-surface-1 px-1.5 text-caption font-medium text-foreground transition-colors hover:bg-hover',
+                        compact ? 'min-h-12' : 'h-6',
+                      )}
                     >
                       <Icon icon={BookOpen} size={11} />
                       <span className="truncate">{item.title}</span>
@@ -126,7 +140,10 @@ export function AllDayRow({
                     onClick={() => {
                       if (item.block && item.occurrenceDate) onSelectBlock(item.block.id, item.occurrenceDate);
                     }}
-                    className="inline-flex h-6 min-w-0 max-w-full items-center gap-1 rounded-md border px-1.5 text-caption font-medium"
+                    className={cn(
+                        'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border px-1.5 text-caption font-medium',
+                        compact ? 'min-h-12' : 'h-6',
+                      )}
                     style={{
                       backgroundColor: colors.eventColor,
                       borderColor: colors.lineColor,

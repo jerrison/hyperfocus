@@ -7,12 +7,14 @@ import android.content.Intent;
 import android.os.Build;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.TimeZone;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class ReminderScheduler {
 
     private static final int MAX_REMINDERS = 64;
+    private static final int REFRESH_REQUEST_CODE = 0x5F0C;
 
     private ReminderScheduler() {}
 
@@ -27,11 +29,21 @@ public final class ReminderScheduler {
             try {
                 JSONArray array = new JSONArray(remindersJson);
                 long now = System.currentTimeMillis();
+                TimeZone zone = TimeZone.getDefault();
                 int count = 0;
                 for (int index = 0; index < array.length() && count < MAX_REMINDERS; index += 1) {
                     JSONObject reminder = array.optJSONObject(index);
                     if (reminder == null) continue;
                     long atMs = reminder.optLong("atMs", 0L);
+                    if (reminder.has("startMinutes")) {
+                        long localAtMs = ReminderTime.atMs(
+                            reminder.optString("occurrenceDate", ""),
+                            reminder.optInt("startMinutes", 0),
+                            reminder.optInt("leadSeconds", 0),
+                            zone
+                        );
+                        if (localAtMs > 0L) atMs = localAtMs;
+                    }
                     if (atMs <= now) continue;
                     String id = reminder.optString("id", "reminder-" + index);
                     Intent intent = new Intent(context, ReminderReceiver.class);
@@ -64,6 +76,24 @@ public final class ReminderScheduler {
             }
         }
         BlockingStore.setReminderIds(context, scheduled);
+        scheduleDailyRefresh(context, alarmManager);
+    }
+
+    private static void scheduleDailyRefresh(Context context, AlarmManager alarmManager) {
+        Intent intent = new Intent(context, ReminderRefreshReceiver.class);
+        intent.setAction(ReminderRefreshReceiver.ACTION_REFRESH);
+        PendingIntent pendingIntent = PendingIntent.getBroadcast(
+            context,
+            REFRESH_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        long next = ReminderTime.nextDailyRefreshMs(System.currentTimeMillis(), TimeZone.getDefault());
+        try {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pendingIntent);
+        } catch (SecurityException exception) {
+            alarmManager.set(AlarmManager.RTC_WAKEUP, next, pendingIntent);
+        }
     }
 
     private static void cancel(Context context, AlarmManager alarmManager, String id) {

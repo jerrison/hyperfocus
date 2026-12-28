@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_focus"
+        android:shortcutId="add_task"
+        android:shortcutLongLabel="@string/shortcut_add_task_long"
+        android:shortcutShortLabel="@string/shortcut_add_task">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="superfocus://quick-add" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_focus"
+        android:shortcutId="brain_dump"
+        android:shortcutLongLabel="@string/shortcut_brain_dump_long"
+        android:shortcutShortLabel="@string/shortcut_brain_dump">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="superfocus://braindump" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_focus"
+        android:shortcutId="start_focus"
+        android:shortcutLongLabel="@string/shortcut_start_focus_long"
+        android:shortcutShortLabel="@string/shortcut_start_focus">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="superfocus://focus" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_focus"
+        android:shortcutId="coach"
+        android:shortcutLongLabel="@string/shortcut_coach_long"
+        android:shortcutShortLabel="@string/shortcut_coach">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="superfocus://coach" />
+    </shortcut>
+</shortcuts>

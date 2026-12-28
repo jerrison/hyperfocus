@@ -23,9 +23,10 @@ import {
 } from '../data/queries';
 import { useFocus, useFocusClock } from '../focus/FocusContext';
 import { cn } from '../lib/cn';
+import { haptic } from './native';
 import { resolveGoalColors } from '../lib/goalColors';
 import { goalIcon, Icon } from '../lib/icons';
-import { useUiStore } from '../state/uiStore';
+import { useResolvedTheme } from '../state/uiStore';
 import { FocusRing } from '../components/focus/FocusRing';
 import { formatClockTime, useNow } from './ui';
 
@@ -49,8 +50,7 @@ export function FocusScreen({ onClose, onOpenBlocking }: FocusScreenProps) {
   const sessions = useFocusSessions().data ?? [];
   const focusSettings = useFocusSettings().data;
   const mobileSettings = useMobileSettings().data;
-  const theme = useUiStore((state) => state.theme);
-  const isDark = theme === 'dark';
+  const isDark = useResolvedTheme() === 'dark';
   const [subtaskTitle, setSubtaskTitle] = useState('');
 
   const running = snapshot.status !== 'idle';
@@ -93,9 +93,11 @@ export function FocusScreen({ onClose, onOpenBlocking }: FocusScreenProps) {
     .sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt));
 
   const startBlock = (occurrence: BlockOccurrence) => {
+    haptic();
     void command({ type: 'startBlock', blockId: occurrence.block.id, occurrenceDate: occurrence.dateKey });
   };
   const startTask = (task: Task) => {
+    haptic();
     void command({ type: 'startTask', taskId: task.id });
   };
 
@@ -204,7 +206,7 @@ export function FocusScreen({ onClose, onOpenBlocking }: FocusScreenProps) {
               </ul>
             )}
             {taskId ? (
-              <div className="mt-2 flex items-center gap-1.5">
+              <div className="mt-2 flex items-center gap-2">
                 <input
                   aria-label="Add subtask"
                   value={subtaskTitle}
@@ -238,8 +240,11 @@ export function FocusScreen({ onClose, onOpenBlocking }: FocusScreenProps) {
           <div className="mt-6 flex w-full max-w-sm items-center gap-2">
             <button
               type="button"
-              onClick={() => void command({ type: 'finish', origin: 'main' })}
-              className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full border border-border bg-card text-body font-medium text-foreground"
+              onClick={() => {
+                haptic();
+                void command({ type: 'finish', origin: 'main' });
+              }}
+              className="inline-flex h-14 flex-1 items-center justify-center gap-2 rounded-full border border-border bg-card text-body font-medium text-foreground"
             >
               <Check className="size-4" aria-hidden="true" />
               Complete
@@ -247,8 +252,11 @@ export function FocusScreen({ onClose, onOpenBlocking }: FocusScreenProps) {
             {paused ? (
               <button
                 type="button"
-                onClick={() => void command({ type: 'resume' })}
-                className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-body font-medium text-primary-foreground"
+                onClick={() => {
+                haptic();
+                void command({ type: 'resume' });
+              }}
+                className="inline-flex h-14 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-body font-medium text-primary-foreground"
               >
                 <Play className="size-4" aria-hidden="true" />
                 {resumeLabel(snapshot)}
@@ -256,8 +264,11 @@ export function FocusScreen({ onClose, onOpenBlocking }: FocusScreenProps) {
             ) : (
               <button
                 type="button"
-                onClick={() => void command({ type: 'pause' })}
-                className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-body font-medium text-primary-foreground"
+                onClick={() => {
+                haptic();
+                void command({ type: 'pause' });
+              }}
+                className="inline-flex h-14 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-body font-medium text-primary-foreground"
               >
                 <Pause className="size-4" aria-hidden="true" />
                 Pause
@@ -324,7 +335,7 @@ export function FocusScreen({ onClose, onOpenBlocking }: FocusScreenProps) {
 
           <section aria-label="Break rhythm" className="rounded-xl border border-border bg-card p-3">
             <p className="text-caption font-medium text-muted-foreground">Break rhythm</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
                 aria-pressed={!pomodoro.enabled}
@@ -360,7 +371,7 @@ export function FocusScreen({ onClose, onOpenBlocking }: FocusScreenProps) {
           <section aria-label="Today's blocks" className="flex flex-col gap-1.5">
             <h2 className="text-caption font-medium text-muted-foreground">Today&apos;s blocks</h2>
             {todayBlocks.length === 0 ? (
-              <p className="text-caption text-muted-foreground">No blocks scheduled for today.</p>
+              <p className="text-caption text-muted-foreground">No blocks scheduled for today. Add a block from Calendar.</p>
             ) : (
               <ul className="flex flex-col gap-1.5">
                 {todayBlocks.map((occurrence) => {
@@ -396,7 +407,7 @@ export function FocusScreen({ onClose, onOpenBlocking }: FocusScreenProps) {
           <section aria-label="Planned tasks" className="flex flex-col gap-1.5">
             <h2 className="text-caption font-medium text-muted-foreground">Planned tasks</h2>
             {plannedTasks.length === 0 ? (
-              <p className="text-caption text-muted-foreground">No tasks planned for today.</p>
+              <p className="text-caption text-muted-foreground">No tasks planned for today. Add tasks to your Stack from Tasks.</p>
             ) : (
               <ul className="flex flex-col gap-1.5">
                 {plannedTasks.map((task) => (

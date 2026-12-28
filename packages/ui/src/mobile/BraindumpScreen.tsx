@@ -20,7 +20,7 @@ import { useAppSettings, useGoals } from '../data/queries';
 import { cn } from '../lib/cn';
 import { resolveGoalColors } from '../lib/goalColors';
 import { goalIcon, Icon } from '../lib/icons';
-import { useUiStore } from '../state/uiStore';
+import { useResolvedTheme } from '../state/uiStore';
 import { fileToPhotoAttachment } from './attachments';
 import { formatDateChip, formatMinutesShort, useNow } from './ui';
 import { useSpeechInput } from './useMobileNative';
@@ -39,8 +39,7 @@ export function BraindumpScreen({ initialText, onClose }: BraindumpScreenProps) 
   const todayKey = toDateKey(now);
   const goals = useGoals().data ?? EMPTY_GOALS;
   const appSettings = useAppSettings().data;
-  const theme = useUiStore((state) => state.theme);
-  const isDark = theme === 'dark';
+  const isDark = useResolvedTheme() === 'dark';
 
   const [text, setText] = useState(initialText ?? '');
   const [partial, setPartial] = useState('');
@@ -290,7 +289,7 @@ export function BraindumpScreen({ initialText, onClose }: BraindumpScreenProps) 
                       <Trash2 className="size-4" aria-hidden="true" />
                     </button>
                   </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 pl-10">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-10">
                     {draft.deadline ? (
                       <span className="rounded-md bg-secondary px-2 py-1 text-caption text-muted-foreground">
                         {formatDateChip(draft.deadline, todayKey)}

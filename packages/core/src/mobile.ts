@@ -91,6 +91,8 @@ export interface MobileReminder {
   body: string;
   atMs: number;
   startMs: number;
+  startMinutes: number;
+  leadSeconds: number;
   goalId: string | null;
 }
 
@@ -149,6 +151,8 @@ export function buildReminderSchedule(input: ReminderScheduleInput): MobileRemin
       body: `${leadCopy(input.leadSeconds)} · ${formatMinutes(occurrence.startMinutes, input.clock24 ?? true)}`,
       atMs,
       startMs,
+      startMinutes: occurrence.startMinutes,
+      leadSeconds: input.leadSeconds,
       goalId: block.goalId,
     });
   }
@@ -333,6 +337,7 @@ export interface MobileIntentResult {
   startFocusBlockId: string | null;
   openTaskId: string | null;
   focusAction: 'pause' | 'end' | null;
+  quickAdd: boolean;
 }
 
 const TAB_NAMES: readonly MobileTab[] = [
@@ -382,6 +387,7 @@ export function resolveMobileIntent(intent: MobileIntent | null | undefined): Mo
     startFocusBlockId: null,
     openTaskId: null,
     focusAction: null,
+    quickAdd: false,
   };
   if (!intent) return result;
   const action = (intent.action ?? '').trim();
@@ -445,6 +451,8 @@ export function resolveMobileIntent(intent: MobileIntent | null | undefined): Mo
     } else if (head === 'braindump') {
       result.tab = 'braindump';
       result.brainDumpText = params.get('text');
+    } else if (head === 'quick-add' || head === 'quickadd') {
+      result.quickAdd = true;
     } else {
       result.tab = asTab(head);
     }

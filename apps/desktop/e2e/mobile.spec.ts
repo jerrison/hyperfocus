@@ -128,6 +128,14 @@ async function openMobileApp(options: { onboarding?: boolean } = {}): Promise<Mo
         return intent;
       },
       vibrate: async () => undefined,
+      exitApp: async () => {
+        calls.push({ name: 'exitApp' });
+      },
+      getAppInfo: async () => ({ versionName: '1.2.3', versionCode: 42 }),
+      saveExportFile: async (arg: { fileName: string; content: string }) => {
+        calls.push({ name: 'saveExportFile', arg });
+        return { path: `Downloads/Superfocus/${arg.fileName}` };
+      },
       speechAvailable: async () => ({ available: true }),
       startSpeech: async () => {
         calls.push({ name: 'startSpeech' });
@@ -160,6 +168,10 @@ async function openMobileApp(options: { onboarding?: boolean } = {}): Promise<Mo
       launchIntent = intent;
       emit('intent', {});
     };
+    (window as unknown as { __emitNative: (event: string, data: unknown) => void }).__emitNative = (event, data) => {
+      emit(event, data);
+    };
+    (window as unknown as { __nativeStatus: typeof status }).__nativeStatus = status;
     class FakeMediaRecorder {
       static isTypeSupported = () => true;
       mimeType: string;
@@ -439,7 +451,22 @@ test('mobile companion: settings, app blocking, native sync and habit intent', a
   await blocking.getByRole('checkbox', { name: 'Instagram' }).click();
   await blocking.getByRole('button', { name: 'Allow only selected apps' }).click();
   await blocking.getByRole('button', { name: 'Open Accessibility service settings' }).click();
-  await blocking.getByRole('button', { name: 'Request' }).click();
+  const accessibilityDisclosure = page.getByTestId('accessibility-disclosure');
+  await expect(accessibilityDisclosure).toBeVisible();
+  await expect(accessibilityDisclosure).toContainText(/does not read screen content/i);
+  await accessibilityDisclosure.getByRole('button', { name: 'Open Accessibility settings' }).click();
+  await expect(accessibilityDisclosure).toBeHidden();
+  await blocking.getByRole('button', { name: 'Open Display over other apps settings' }).click();
+  const overlayDisclosure = page.getByTestId('overlay-disclosure');
+  await expect(overlayDisclosure).toBeVisible();
+  await overlayDisclosure.getByRole('button', { name: 'Open display settings' }).click();
+  await expect(overlayDisclosure).toBeHidden();
+  await page.evaluate(() => {
+    (window as unknown as { __nativeStatus: { notifications: boolean } }).__nativeStatus.notifications = false;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(blocking.getByRole('button', { name: 'Allow notifications' })).toBeVisible();
+  await blocking.getByRole('button', { name: 'Allow notifications' }).click();
 
   await expect
     .poll(async () => {
@@ -454,6 +481,8 @@ test('mobile companion: settings, app blocking, native sync and habit intent', a
   expect(openSettingsCalls.some((call) => (call.arg as { target?: string }).target === 'accessibility')).toBe(true);
   const permissionCalls = await nativeCalls(page, 'requestPermissions');
   expect(permissionCalls.some((call) => (call.arg as { notifications?: boolean }).notifications === true)).toBe(true);
+  expect(permissionCalls.every((call) => !(call.arg as { microphone?: boolean }).microphone)).toBe(true);
+  expect(permissionCalls.every((call) => !(call.arg as { camera?: boolean }).camera)).toBe(true);
 
   await blocking.getByRole('button', { name: 'Back' }).click();
   await expect(blocking).toBeHidden();
@@ -529,4 +558,254 @@ test('mobile companion: settings, app blocking, native sync and habit intent', a
     .toBe(true);
 
   expect(errors).toEqual([]);
+});
+
+async function smallTouchTargets(page: Page): Promise<{ tag: string; label: string; w: number; h: number }[]> {
+  return page.evaluate(() => {
+    const roots = [
+      document.querySelector('[data-testid="mobile-app"]'),
+      ...Array.from(document.querySelectorAll('[data-mobile-sheet]')),
+    ].filter(Boolean) as Element[];
+    const selector =
+      'button, [role="button"], [role="switch"], [role="checkbox"], input:not([type="checkbox"]):not([type="radio"]), select, textarea';
+    const results: { tag: string; label: string; w: number; h: number }[] = [];
+    for (const root of roots) {
+      for (const element of Array.from(root.querySelectorAll(selector))) {
+        const html = element as HTMLElement;
+        if (html.hidden || html.getAttribute('aria-hidden') === 'true') continue;
+        const style = getComputedStyle(html);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        const rect = html.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        if (rect.width < 47.5 || rect.height < 47.5) {
+          results.push({
+            tag: html.tagName,
+            label: html.getAttribute('aria-label') || html.textContent?.trim().slice(0, 40) || '',
+            w: Math.round(rect.width),
+            h: Math.round(rect.height),
+          });
+        }
+      }
+    }
+    return results;
+  });
+}
+
+test('mobile companion: touch targets, text scaling, system theme and plain-language quick add', async () => {
+  const { page, errors } = await openMobileApp();
+
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).not.toHaveClass(/dark/);
+
+  for (const [tab, region] of [
+    ['Calendar', 'Calendar'],
+    ['Tasks', 'My tasks'],
+    ['Coach', 'Coach'],
+    ['Journal', 'Journal'],
+    ['Stats', 'Stats'],
+  ] as const) {
+    await openTab(page, tab);
+    await expect(page.getByRole('region', { name: region })).toBeVisible();
+    expect(await smallTouchTargets(page)).toEqual([]);
+  }
+
+  await openTab(page, 'Calendar');
+  await page.getByRole('button', { name: 'Quick add' }).click();
+  const sheet = page.getByTestId('quick-add-sheet');
+  await expect(sheet).toBeVisible();
+  expect(await smallTouchTargets(page)).toEqual([]);
+
+  const goal = await page.evaluate(() => {
+    const raw = window.localStorage.getItem('superfocus-clone:store:v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      collections: { goals?: Record<string, { id: string; name: string; kind?: string; archived?: boolean }> };
+    };
+    const goals = Object.values(parsed.collections.goals ?? {});
+    return goals.find((item) => item.kind !== 'inbox' && !item.archived) ?? goals[0] ?? null;
+  });
+  expect(goal).not.toBeNull();
+  const token = `#${goal!.name.replace(/\s+/g, '-')}`;
+  await sheet.getByLabel('Task title').fill(`Write report Friday 2pm for 1h ${token}`);
+  const chips = sheet.getByTestId('parsed-task-chips');
+  await expect(chips).toContainText('Task: Write report');
+  await expect(chips).toContainText('1h');
+  await expect(chips).toContainText(`Goal: ${goal!.name}`);
+  await sheet.getByRole('button', { name: 'Add task' }).click();
+  await expect(sheet).toBeHidden();
+
+  const stored = await page.evaluate(() => {
+    const raw = window.localStorage.getItem('superfocus-clone:store:v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      collections: { tasks?: Record<string, { title: string; estimatedMinutes?: number; goalId?: string; plannedFor?: string }> };
+    };
+    return Object.values(parsed.collections.tasks ?? {}).find((task) => task.title === 'Write report') ?? null;
+  });
+  expect(stored?.estimatedMinutes).toBe(60);
+  expect(stored?.goalId).toBe(goal!.id);
+  expect(stored?.plannedFor).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    const computed = getComputedStyle(root);
+    for (const token of [
+      '--text-micro',
+      '--text-caption',
+      '--text-body',
+      '--text-heading-sm',
+      '--text-heading',
+      '--text-heading-lg',
+      '--text-display',
+    ]) {
+      const value = computed.getPropertyValue(token).trim();
+      const size = Number.parseFloat(value);
+      if (!Number.isNaN(size)) root.style.setProperty(token, `${size * 2}rem`);
+    }
+  });
+  for (const [tab, region] of [
+    ['Calendar', 'Calendar'],
+    ['Tasks', 'My tasks'],
+    ['Coach', 'Coach'],
+    ['Journal', 'Journal'],
+    ['Stats', 'Stats'],
+  ] as const) {
+    await openTab(page, tab);
+    await expect(page.getByRole('region', { name: region })).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('mobile companion: export, help, back button and settings', async () => {
+  const { page, errors } = await openMobileApp();
+
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const settings = page.getByTestId('overlay-settings');
+  await expect(settings).toBeVisible();
+  await expect(settings.getByRole('button', { name: 'System', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await settings.getByRole('button', { name: /Help & walkthrough/ }).click();
+  const help = page.getByTestId('help-sheet');
+  await expect(help).toBeVisible();
+  await help.getByRole('button', { name: 'Next' }).click();
+  await expect(help).toContainText('Capture in seconds');
+  await help.getByRole('button', { name: 'Skip' }).click();
+  await expect(help).toBeHidden();
+
+  await settings.getByRole('button', { name: 'Export JSON' }).click();
+  await expect.poll(async () => (await nativeCalls(page, 'saveExportFile')).length).toBeGreaterThan(0);
+  const exportCall = (await nativeCalls(page, 'saveExportFile'))[0];
+  expect((exportCall?.arg as { fileName?: string }).fileName).toMatch(/^superfocus-data-\d{4}-\d{2}-\d{2}\.json$/);
+
+  await page.evaluate(() => {
+    (window as unknown as { __emitNative: (event: string, data: unknown) => void }).__emitNative('backButton', {});
+  });
+  await expect(settings).toBeHidden();
+
+  await page.getByRole('button', { name: 'Quick add' }).click();
+  const sheet = page.getByTestId('quick-add-sheet');
+  await expect(sheet).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { __emitNative: (event: string, data: unknown) => void }).__emitNative('backButton', {});
+  });
+  await expect(sheet).toBeHidden();
+
+  await openTab(page, 'Tasks');
+  await expect(page.getByRole('region', { name: 'My tasks' })).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { __emitNative: (event: string, data: unknown) => void }).__emitNative('backButton', {});
+  });
+  await expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { __emitNative: (event: string, data: unknown) => void }).__emitNative('backButton', {});
+  });
+  await expect.poll(async () => (await nativeCalls(page, 'exitApp')).length).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+test('mobile companion: text contrast in light and dark', async () => {
+  const { page } = await openMobileApp();
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.waitForTimeout(50);
+    for (const [tab, region] of [
+      ['Calendar', 'Calendar'],
+      ['Tasks', 'My tasks'],
+      ['Coach', 'Coach'],
+      ['Journal', 'Journal'],
+      ['Stats', 'Stats'],
+    ] as const) {
+      await openTab(page, tab);
+      await expect(page.getByRole('region', { name: region })).toBeVisible();
+      const failures = await page.evaluate(() => {
+        const parse = (value: string): [number, number, number, number] | null => {
+          const match = /rgba?\(([^)]+)\)/.exec(value);
+          if (!match) return null;
+          const parts = (match[1] ?? '').split(/[,\s/]+/).filter(Boolean).map(Number);
+          if (parts.length < 3 || parts.some((part) => Number.isNaN(part))) return null;
+          return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+        };
+        const luminance = ([r, g, b]: [number, number, number, number]) => {
+          const channel = (value: number) => {
+            const normalized = value / 255;
+            return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+          };
+          return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+        };
+        const ratio = (a: [number, number, number, number], b: [number, number, number, number]) => {
+          const l1 = luminance(a);
+          const l2 = luminance(b);
+          return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        };
+        const background = (element: Element): [number, number, number, number] => {
+          let current: Element | null = element;
+          while (current) {
+            const style = getComputedStyle(current);
+            const parsed = parse(style.backgroundColor);
+            if (parsed && parsed[3] > 0.5) return parsed;
+            current = current.parentElement;
+          }
+          return [255, 255, 255, 1];
+        };
+        const root = document.querySelector('[data-testid="mobile-app"]');
+        if (!root) return [];
+        const failures: { text: string; ratio: number; color: string; background: string }[] = [];
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const text = node.textContent?.trim() ?? '';
+          if (!text) continue;
+          const element = node.parentElement;
+          if (!element) continue;
+          if (element.closest('button:disabled, input:disabled, select:disabled, [aria-hidden="true"]')) continue;
+          const style = getComputedStyle(element);
+          if (style.visibility === 'hidden' || style.display === 'none' || Number.parseFloat(style.opacity) === 0) continue;
+          const rect = element.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          const foreground = parse(style.color);
+          if (!foreground || foreground[3] < 0.5) continue;
+          const bg = background(element);
+          const value = ratio(foreground, bg);
+          const size = Number.parseFloat(style.fontSize);
+          const bold = Number.parseInt(style.fontWeight, 10) >= 700;
+          const large = size >= 24 || (size >= 18.66 && bold);
+          const minimum = large ? 3 : 4.5;
+          if (value + 0.01 < minimum) {
+            failures.push({
+              text: text.slice(0, 40),
+              ratio: Number(value.toFixed(2)),
+              color: style.color,
+              background: `rgb(${bg[0]}, ${bg[1]}, ${bg[2]})`,
+            });
+          }
+        }
+        return failures.slice(0, 12);
+      });
+      expect(failures, `${scheme} ${tab}`).toEqual([]);
+    }
+  }
 });

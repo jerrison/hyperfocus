@@ -329,6 +329,7 @@ export function TimeGrid({
           onToggleTaskComplete={onToggleTaskComplete}
           onToggleMilestoneComplete={onToggleMilestoneComplete}
           onSelectJournal={onSelectJournal}
+          compact={compact}
         />
       ) : null}
       <div ref={scrollRef} className="calendar-content relative min-h-0 flex-1 overflow-y-auto">

@@ -188,6 +188,8 @@ describe('mobile reminder schedule', () => {
     expect(reminders[0]?.atMs).toBe(Date.parse(timestampFor('2026-12-27', 11 * 60)) - 120_000);
     expect(reminders[0]?.body).toBe('Starts in 2 minutes · 11:00');
     expect(reminders[0]?.occurrenceDate).toBe('2026-12-27');
+    expect(reminders[0]?.startMinutes).toBe(11 * 60);
+    expect(reminders[0]?.leadSeconds).toBe(120);
     expect(reminders[1]?.atMs).toBe(Date.parse(timestampFor('2026-12-28', 9 * 60)) - 120_000);
   });
 
@@ -321,6 +323,8 @@ describe('mobile intents and links', () => {
       openBlock: { blockId: 'b1', occurrenceDate: '2026-12-27' },
     });
     expect(resolveMobileIntent({ url: 'superfocus://stats' })).toMatchObject({ tab: 'stats' });
+    expect(resolveMobileIntent({ url: 'superfocus://quick-add' })).toMatchObject({ quickAdd: true, tab: null });
+    expect(resolveMobileIntent({ url: 'superfocus://quickadd' })).toMatchObject({ quickAdd: true });
     expect(resolveMobileIntent({ url: 'superfocus://habit/t1' })).toMatchObject({ tab: 'tasks', toggleHabitId: 't1' });
     expect(resolveMobileIntent({ action: 'toggleHabit', taskId: 't1' })).toMatchObject({ tab: 'tasks', toggleHabitId: 't1' });
     expect(resolveMobileIntent({ url: 'superfocus://braindump?text=Call%20Mom' })).toMatchObject({

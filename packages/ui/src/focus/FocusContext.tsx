@@ -28,7 +28,7 @@ import {
   type SpotlightMode,
 } from '@superfocus/core';
 import type { DesktopBridge } from '../lib/windows';
-import { useUiStore } from '../state/uiStore';
+import { useResolvedTheme } from '../state/uiStore';
 
 export interface FocusChime {
   style: ChimeStyle;
@@ -57,7 +57,7 @@ export interface FocusProviderProps {
 }
 
 export function FocusProvider({ bridge, store, children }: FocusProviderProps) {
-  const theme = useUiStore((state) => state.theme);
+  const theme = useResolvedTheme();
   const queryClient = useContext(QueryClientContext);
   const isDesktop = Boolean(bridge?.getSnapshot && bridge?.command);
   const [snapshot, setSnapshot] = useState<DesktopSnapshot>(() => emptyDesktopSnapshot(theme));

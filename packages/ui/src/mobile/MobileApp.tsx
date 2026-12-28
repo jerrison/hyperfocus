@@ -34,6 +34,7 @@ import {
 import { useFocus, useFocusClock } from '../focus/FocusContext';
 import { cn } from '../lib/cn';
 import { useUiStore } from '../state/uiStore';
+import { useBackHandler } from './backHandler';
 import { BlockingScreen } from './BlockingScreen';
 import { BraindumpScreen } from './BraindumpScreen';
 import { CalendarScreen } from './CalendarScreen';
@@ -47,6 +48,7 @@ import { SettingsScreen } from './SettingsScreen';
 import { StatsScreen } from './StatsScreen';
 import { TasksScreen } from './TasksScreen';
 import { Sheet } from './ui';
+import { haptic } from './native';
 import { useMobileSync } from './useMobileNative';
 
 type BottomTab = Extract<MobileTab, 'calendar' | 'tasks' | 'coach' | 'journal' | 'stats'>;
@@ -54,7 +56,7 @@ type BottomTab = Extract<MobileTab, 'calendar' | 'tasks' | 'coach' | 'journal' |
 type Overlay =
   | { kind: 'focus' }
   | { kind: 'settings' }
-  | { kind: 'blocking' }
+  | { kind: 'blocking'; returnTo?: 'settings' | 'focus' }
   | { kind: 'braindump'; initialText: string | null; key: number };
 
 let overlayKey = 0;
@@ -118,7 +120,7 @@ export function MobileApp() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   const pushOverlay = useCallback((overlay: Overlay) => {
-    setOverlays((current) => [...current, overlay]);
+    setOverlays([overlay]);
   }, []);
   const popOverlay = useCallback(() => {
     setOverlays((current) => current.slice(0, -1));
@@ -140,6 +142,10 @@ export function MobileApp() {
       if (result.focusAction === 'end') {
         void command({ type: 'finish', origin: 'main' }).catch(() => toast("Couldn't end focus."));
         return;
+      }
+      if (result.quickAdd) {
+        setOverlays([]);
+        setQuickAddOpen(true);
       }
       if (result.tab) {
         if (result.tab === 'focus' && !result.startFocusBlockId) pushOverlay({ kind: 'focus' });
@@ -180,6 +186,7 @@ export function MobileApp() {
           const todayKey = toDateKey(new Date());
           const next = !isTaskCompletedOn(task, todayKey);
           saveTask.mutate(setTaskCompletion(task, next, todayKey));
+          haptic();
           toast(next ? 'Habit checked in' : 'Habit unchecked');
         }
       }
@@ -206,6 +213,36 @@ export function MobileApp() {
   const openSettings = useCallback(() => pushOverlay({ kind: 'settings' }), [pushOverlay]);
   const openFocus = useCallback(() => pushOverlay({ kind: 'focus' }), [pushOverlay]);
   const openBraindump = useCallback(() => pushBraindump(null), [pushBraindump]);
+  const openBlocking = useCallback(
+    (returnTo?: 'settings' | 'focus') => pushOverlay({ kind: 'blocking', returnTo }),
+    [pushOverlay],
+  );
+
+  useBackHandler(() => {
+    if (overlays.length > 0) {
+      const top = overlays[overlays.length - 1];
+      if (top?.kind === 'blocking' && top.returnTo) setOverlays([{ kind: top.returnTo }]);
+      else popOverlay();
+      return true;
+    }
+    if (quickAddOpen) {
+      setQuickAddOpen(false);
+      return true;
+    }
+    if (selectedBlockId && tab === 'calendar') {
+      clearSelection();
+      return true;
+    }
+    if (selectedTaskId) {
+      selectTask(null);
+      return true;
+    }
+    if (tab !== 'calendar') {
+      setTab('calendar');
+      return true;
+    }
+    return false;
+  });
 
   const openTaskFromCalendar = useCallback(
     (taskId: string) => {
@@ -340,7 +377,7 @@ export function MobileApp() {
                 <span
                   className={cn(
                     'flex h-7 w-12 items-center justify-center rounded-full transition-colors',
-                    active ? 'bg-selected text-primary' : 'text-muted-foreground',
+                    active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
                   )}
                 >
                   <Icon className="size-4.5" aria-hidden="true" />
@@ -358,12 +395,19 @@ export function MobileApp() {
           className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-card pt-[env(safe-area-inset-top)]"
         >
           {topOverlay.kind === 'focus' ? (
-            <FocusScreen onClose={popOverlay} onOpenBlocking={() => pushOverlay({ kind: 'blocking' })} />
+            <FocusScreen onClose={popOverlay} onOpenBlocking={() => openBlocking('focus')} />
           ) : null}
           {topOverlay.kind === 'settings' ? (
-            <SettingsScreen onClose={popOverlay} onOpenBlocking={() => pushOverlay({ kind: 'blocking' })} />
+            <SettingsScreen onClose={popOverlay} onOpenBlocking={() => openBlocking('settings')} />
           ) : null}
-          {topOverlay.kind === 'blocking' ? <BlockingScreen onBack={popOverlay} /> : null}
+          {topOverlay.kind === 'blocking' ? (
+            <BlockingScreen
+              onBack={() => {
+                if (topOverlay.returnTo) setOverlays([{ kind: topOverlay.returnTo }]);
+                else popOverlay();
+              }}
+            />
+          ) : null}
           {topOverlay.kind === 'braindump' ? (
             <BraindumpScreen key={topOverlay.key} initialText={topOverlay.initialText} onClose={popOverlay} />
           ) : null}

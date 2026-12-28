@@ -2,17 +2,21 @@ package me.superfocus.clone;
 
 import android.Manifest;
 import android.app.AlarmManager;
+import android.content.ContentValues;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.os.Environment;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
@@ -28,6 +32,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -40,8 +48,7 @@ import org.json.JSONObject;
     name = "SuperfocusNative",
     permissions = {
         @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS }),
-        @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO }),
-        @Permission(alias = "camera", strings = { Manifest.permission.CAMERA })
+        @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO })
     }
 )
 public class SuperfocusNativePlugin extends Plugin {
@@ -62,6 +69,17 @@ public class SuperfocusNativePlugin extends Plugin {
             plugin.notifyListeners("intent", new JSObject());
         } catch (Exception ignored) {
             // The web view may not be ready yet; the pending intent stays queued in BlockingStore.
+        }
+    }
+
+    public static boolean dispatchBack() {
+        SuperfocusNativePlugin plugin = activeInstance;
+        if (plugin == null) return false;
+        try {
+            plugin.notifyListeners("backButton", new JSObject());
+            return true;
+        } catch (Exception exception) {
+            return false;
         }
     }
 
@@ -117,9 +135,6 @@ public class SuperfocusNativePlugin extends Plugin {
         if (Boolean.TRUE.equals(call.getBoolean("microphone", false)) && !hasPermission(context, Manifest.permission.RECORD_AUDIO)) {
             aliases.add("microphone");
         }
-        if (Boolean.TRUE.equals(call.getBoolean("camera", false)) && !hasPermission(context, Manifest.permission.CAMERA)) {
-            aliases.add("camera");
-        }
         if (aliases.isEmpty()) {
             call.resolve(buildStatus());
             return;
@@ -166,6 +181,7 @@ public class SuperfocusNativePlugin extends Plugin {
         try {
             JSONObject options = new JSONObject(call.getData().toString());
             BlockingStore.saveBlockingConfig(getContext(), options);
+            Notifications.updateFocusNotification(getContext(), BlockingStore.getBlockingConfig(getContext()));
             call.resolve();
         } catch (Exception exception) {
             call.reject("Invalid blocking config", "INVALID_CONFIG");
@@ -210,6 +226,69 @@ public class SuperfocusNativePlugin extends Plugin {
         } catch (Exception exception) {
             call.resolve();
         }
+    }
+
+    @PluginMethod
+    public void getAppInfo(PluginCall call) {
+        try {
+            PackageInfo info = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            JSObject result = new JSObject();
+            result.put("versionName", info.versionName != null ? info.versionName : "");
+            result.put("versionCode", Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? info.getLongVersionCode() : info.versionCode);
+            call.resolve(result);
+        } catch (Exception exception) {
+            call.reject("Could not read app info", "UNAVAILABLE");
+        }
+    }
+
+    @PluginMethod
+    public void exitApp(PluginCall call) {
+        AppCompatActivity activity = getActivity();
+        call.resolve();
+        if (activity != null) {
+            activity.runOnUiThread(activity::finish);
+        }
+    }
+
+    @PluginMethod
+    public void saveExportFile(PluginCall call) {
+        String fileName = call.getString("fileName", "superfocus-data.json");
+        String content = call.getString("content", "");
+        Context context = getContext();
+        try {
+            String path = writeExportFile(context, fileName, content);
+            JSObject result = new JSObject();
+            result.put("path", path);
+            call.resolve(result);
+        } catch (Exception exception) {
+            call.reject("Could not save export", "EXPORT_FAILED");
+        }
+    }
+
+    private static String writeExportFile(Context context, String fileName, String content) throws Exception {
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+            values.put(MediaStore.Downloads.MIME_TYPE, "application/json");
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Superfocus");
+            Uri uri = context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri != null) {
+                try (OutputStream stream = context.getContentResolver().openOutputStream(uri)) {
+                    if (stream != null) stream.write(bytes);
+                }
+                return "Downloads/Superfocus/" + fileName;
+            }
+        }
+        File directory = new File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Superfocus");
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw new Exception("Could not create export directory");
+        }
+        File file = new File(directory, fileName);
+        try (FileOutputStream stream = new FileOutputStream(file)) {
+            stream.write(bytes);
+        }
+        return file.getAbsolutePath();
     }
 
     @PluginMethod
@@ -383,7 +462,7 @@ public class SuperfocusNativePlugin extends Plugin {
         status.put("notifications", NotificationManagerCompat.from(context).areNotificationsEnabled());
         status.put("exactAlarm", canScheduleExactAlarms(context));
         status.put("microphone", hasPermission(context, Manifest.permission.RECORD_AUDIO));
-        status.put("camera", hasPermission(context, Manifest.permission.CAMERA));
+        status.put("camera", false);
         status.put("batteryUnrestricted", isIgnoringBatteryOptimizations(context));
         return status;
     }

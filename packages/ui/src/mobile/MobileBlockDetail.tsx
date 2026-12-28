@@ -156,14 +156,14 @@ export function MobileBlockDetail({ blockId, occurrenceDate, onClose, onStartFoc
         <button
           type="button"
           onClick={() => void startFocus()}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-primary text-body font-medium text-primary-foreground"
+          className="inline-flex h-14 items-center justify-center gap-2 rounded-full bg-primary text-body font-medium text-primary-foreground"
         >
           <Play className="size-4" aria-hidden="true" />
           {snapshot.status === 'idle' ? 'Start focus' : 'Open focus session'}
         </button>
       ) : null}
 
-      <div className="grid grid-cols-3 gap-1" role="group" aria-label="Block type">
+      <div className="grid grid-cols-3 gap-2" role="group" aria-label="Block type">
         {BLOCK_TYPES.map((type) => (
           <button
             key={type.value}
@@ -264,13 +264,17 @@ export function MobileBlockDetail({ blockId, occurrenceDate, onClose, onStartFoc
           aria-label="Completed"
           aria-checked={block.isCompleted}
           onClick={() => void toggleCompleted(!block.isCompleted)}
-          className={cn(
-            'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
-            block.isCompleted ? 'justify-end bg-success-strong' : 'justify-start bg-secondary',
-          )}
+          className="flex h-12 w-14 shrink-0 items-center justify-center"
         >
-          <span className="flex size-6 items-center justify-center rounded-full bg-card text-foreground shadow-sm">
-            {block.isCompleted ? <Check className="size-3.5" aria-hidden="true" /> : null}
+          <span
+            className={cn(
+              'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
+              block.isCompleted ? 'justify-end bg-success-strong' : 'justify-start bg-secondary',
+            )}
+          >
+            <span className="flex size-6 items-center justify-center rounded-full bg-card text-foreground shadow-sm">
+              {block.isCompleted ? <Check className="size-3.5" aria-hidden="true" /> : null}
+            </span>
           </span>
         </button>
       </div>
@@ -284,12 +288,16 @@ export function MobileBlockDetail({ blockId, occurrenceDate, onClose, onStartFoc
             aria-label="All-day"
             aria-checked={block.isAllDay}
             onClick={() => toggleAllDay(!block.isAllDay)}
-            className={cn(
-              'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
-              block.isAllDay ? 'justify-end bg-primary' : 'justify-start bg-secondary',
-            )}
+            className="flex h-12 w-14 shrink-0 items-center justify-center"
           >
-            <span className="size-6 rounded-full bg-card shadow-sm" />
+            <span
+              className={cn(
+                'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
+                block.isAllDay ? 'justify-end bg-primary' : 'justify-start bg-secondary',
+              )}
+            >
+              <span className="size-6 rounded-full bg-card shadow-sm" />
+            </span>
           </button>
         </div>
       ) : null}
@@ -298,7 +306,7 @@ export function MobileBlockDetail({ blockId, occurrenceDate, onClose, onStartFoc
         <button
           type="button"
           onClick={() => onOpenTask(block.taskId as string)}
-          className="h-10 rounded-full border border-border bg-card text-body font-medium text-foreground"
+          className="h-12 rounded-full border border-border bg-card text-body font-medium text-foreground"
         >
           Open task
         </button>
@@ -307,7 +315,7 @@ export function MobileBlockDetail({ blockId, occurrenceDate, onClose, onStartFoc
       <button
         type="button"
         onClick={() => void remove()}
-        className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-destructive-surface text-body font-medium text-destructive-text"
+        className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-destructive-surface text-body font-medium text-destructive-text"
       >
         <Trash2 className="size-4" aria-hidden="true" />
         {block.recurrence ? 'Delete this occurrence' : 'Delete block'}

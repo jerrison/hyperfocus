@@ -1,12 +1,16 @@
 import { createMemoryHistory } from '@tanstack/react-router';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MemoryStorageAdapter,
   defaultAppSettings,
+  createLocalStore,
+  exportAllData,
+  serializeDataExport,
   toDateKey,
   type AppSettings,
   type Block,
+  type Goal,
   type JournalEntry,
   type MobileIntent,
   type MobileSettings,
@@ -68,6 +72,12 @@ function installFakeNative(options: FakeNativeOptions = {}) {
       return intent;
     }),
     vibrate: vi.fn(async () => undefined),
+    exitApp: vi.fn(async () => undefined),
+    getAppInfo: vi.fn(async () => ({ versionName: '1.2.3', versionCode: 42 })),
+    saveExportFile: vi.fn(async (arg: { fileName: string; content: string }) => {
+      calls.push({ name: 'saveExportFile', arg });
+      return { path: `Downloads/Superfocus/${arg.fileName}` };
+    }),
     speechAvailable: vi.fn(async () => ({ available: true })),
     startSpeech: vi.fn(async () => undefined),
     stopSpeech: vi.fn(async () => undefined),
@@ -113,6 +123,32 @@ async function openTab(name: 'Calendar' | 'Tasks' | 'Coach' | 'Journal' | 'Stats
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('button', { name }));
 }
 
+function mockMatchMedia(initialDark: boolean) {
+  let matches = initialDark;
+  const listeners = new Set<(event: MediaQueryListEvent) => void>();
+  const query = {
+    get matches() {
+      return matches;
+    },
+    media: '(prefers-color-scheme: dark)',
+    onchange: null,
+    addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+    removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
+    addListener: (listener: (event: MediaQueryListEvent) => void) => listeners.add(listener),
+    removeListener: (listener: (event: MediaQueryListEvent) => void) => listeners.delete(listener),
+    dispatchEvent: () => true,
+  };
+  window.matchMedia = vi.fn((media: string) =>
+    media.includes('prefers-color-scheme') ? (query as unknown as MediaQueryList) : ({ ...query, matches: false } as unknown as MediaQueryList),
+  );
+  return {
+    setDark(value: boolean) {
+      matches = value;
+      for (const listener of listeners) listener({ matches: value } as MediaQueryListEvent);
+    },
+  };
+}
+
 beforeEach(() => {
   useUiStore.setState({
     theme: 'light',
@@ -133,6 +169,7 @@ beforeEach(() => {
 afterEach(() => {
   resetNativeForTests();
   delete (window as unknown as { Capacitor?: unknown }).Capacitor;
+  delete (window as unknown as { matchMedia?: unknown }).matchMedia;
 });
 
 describe('Mobile companion shell', () => {
@@ -461,14 +498,23 @@ describe('Mobile companion shell', () => {
     });
 
     fireEvent.click(within(overlay).getByRole('button', { name: 'Open Accessibility service settings' }));
+    const accessibilityDisclosure = await screen.findByTestId('accessibility-disclosure');
+    expect(within(accessibilityDisclosure).getByText(/does not read screen content/i)).toBeInTheDocument();
+    fireEvent.click(within(accessibilityDisclosure).getByRole('button', { name: 'Open Accessibility settings' }));
     expect(native.plugin.openSettings).toHaveBeenCalledWith({ target: 'accessibility' });
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Open Display over other apps settings' }));
+    const overlayDisclosure = await screen.findByTestId('overlay-disclosure');
+    fireEvent.click(within(overlayDisclosure).getByRole('button', { name: 'Open display settings' }));
+    expect(native.plugin.openSettings).toHaveBeenCalledWith({ target: 'overlay' });
+
     fireEvent.click(within(overlay).getByRole('button', { name: 'Open Exact reminders settings' }));
     expect(native.plugin.openSettings).toHaveBeenCalledWith({ target: 'exactAlarm' });
+    expect(within(overlay).getByText(/If denied, reminders may arrive a few minutes late/i)).toBeInTheDocument();
 
-    fireEvent.click(within(overlay).getByRole('button', { name: 'Request' }));
-    await waitFor(() =>
-      expect(native.plugin.requestPermissions).toHaveBeenCalledWith({ notifications: true, microphone: true, camera: true }),
-    );
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Open Notifications settings' }));
+    expect(native.plugin.openSettings).toHaveBeenCalledWith({ target: 'notifications' });
+    expect(within(overlay).queryByRole('button', { name: 'Request' })).not.toBeInTheDocument();
 
     fireEvent.click(within(overlay).getByRole('button', { name: 'Back' }));
     expect(await screen.findByTestId('overlay-settings')).toBeInTheDocument();
@@ -532,6 +578,11 @@ describe('Mobile companion shell', () => {
       expect((call?.arg as { snapshot?: { enabled?: boolean } } | undefined)?.snapshot?.enabled).toBe(false);
     });
 
+    expect(await within(overlay).findByText('Version 1.2.3 (42)')).toBeInTheDocument();
+    expect(within(overlay).getByRole('link', { name: 'Privacy and data notes' })).toHaveAttribute(
+      'href',
+      'https://github.com/jerrison/hyperfocus/blob/main/apps/mobile/README.md#privacy-and-data',
+    );
     fireEvent.click(within(overlay).getByRole('button', { name: 'Close settings' }));
     await waitFor(() => expect(screen.queryByTestId('overlay-settings')).not.toBeInTheDocument());
   });
@@ -614,6 +665,223 @@ describe('Mobile companion shell', () => {
     await waitFor(() => expect(within(overlay).getByRole('region', { name: 'Focus session' })).toBeInTheDocument());
     fireEvent.click(within(overlay).getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(screen.queryByTestId('overlay-focus')).not.toBeInTheDocument());
+  });
+
+  it('defaults appearance to System and follows OS appearance changes', async () => {
+    installFakeNative();
+    const media = mockMatchMedia(false);
+    useUiStore.setState({ theme: 'system' });
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    expect(document.documentElement).not.toHaveClass('dark');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    const overlay = await screen.findByTestId('overlay-settings');
+    expect(within(overlay).getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true');
+
+    act(() => media.setDark(true));
+    await waitFor(() => expect(document.documentElement).toHaveClass('dark'));
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Light' }));
+    await waitFor(() => expect(document.documentElement).not.toHaveClass('dark'));
+
+    fireEvent.click(within(overlay).getByRole('button', { name: 'System' }));
+    await waitFor(() => expect(document.documentElement).toHaveClass('dark'));
+  });
+
+  it('parses plain-language quick add into chips and saves deadline, estimate, goal and Stack', async () => {
+    installFakeNative();
+    const { storage } = renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const goals = await listCollection<Goal>(storage, 'goals');
+    const work = goals.find((goal) => goal.kind !== 'inbox' && !goal.archived) ?? goals[0];
+    if (!work) throw new Error('Expected a goal in sample data');
+    const token = `#${work.name.replace(/\s+/g, '-')}`;
+    const now = new Date();
+    const friday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ((5 - now.getDay() + 7) % 7));
+    const fridayKey = toDateKey(friday);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    let sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.change(within(sheet).getByLabelText('Task title'), {
+      target: { value: `Write report Friday 2pm for 1h ${token}` },
+    });
+    const chips = await within(sheet).findByTestId('parsed-task-chips');
+    expect(chips).toHaveTextContent('Task: Write report');
+    expect(chips).toHaveTextContent('1h');
+    expect(chips).toHaveTextContent(`Goal: ${work.name}`);
+    expect(chips).toHaveTextContent(fridayKey === toDateKey(now) ? 'In Stack today' : /Planned/);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add task' }));
+    await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
+    let tasks = await listCollection<Task>(storage, 'tasks');
+    let created = tasks.find((task) => task.title === 'Write report');
+    expect(created?.estimatedMinutes).toBe(60);
+    expect(created?.goalId).toBe(work.id);
+    expect(created?.plannedFor).toBe(fridayKey);
+    expect(created?.deadline).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.change(within(sheet).getByLabelText('Task title'), { target: { value: 'Submit taxes due Friday' } });
+    expect(await within(sheet).findByTestId('parsed-task-chips')).toHaveTextContent(/Due/);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add task' }));
+    await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
+    tasks = await listCollection<Task>(storage, 'tasks');
+    created = tasks.find((task) => task.title === 'Submit taxes');
+    expect(created?.deadline).toBe(fridayKey);
+    expect(created?.plannedFor).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.change(within(sheet).getByLabelText('Task title'), { target: { value: 'Plan offsite Friday' } });
+    expect(await within(sheet).findByTestId('parsed-task-chips')).toHaveTextContent(/Planned|In Stack/);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add task' }));
+    await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
+    tasks = await listCollection<Task>(storage, 'tasks');
+    created = tasks.find((task) => task.title === 'Plan offsite');
+    expect(created?.plannedFor).toBe(fridayKey);
+    expect(created?.deadline).toBeNull();
+  });
+
+  it('requests notifications alone and explains each permission', async () => {
+    const native = installFakeNative({ status: { notifications: false } });
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    const settingsOverlay = await screen.findByTestId('overlay-settings');
+    expect(within(settingsOverlay).getByText(/one reminder before each block/i)).toBeInTheDocument();
+    fireEvent.click(within(settingsOverlay).getByRole('button', { name: /App blocking/ }));
+    const overlay = await screen.findByTestId('overlay-blocking');
+    expect(within(overlay).getByText(/If denied, reminders may arrive a few minutes late/i)).toBeInTheDocument();
+    expect(within(overlay).getByText(/Blocking still works while the app is running/i)).toBeInTheDocument();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Allow notifications' }));
+    await waitFor(() => expect(native.plugin.requestPermissions).toHaveBeenCalledWith({ notifications: true }));
+    expect(native.plugin.requestPermissions).not.toHaveBeenCalledWith(expect.objectContaining({ microphone: true }));
+    expect(native.plugin.requestPermissions).not.toHaveBeenCalledWith(expect.objectContaining({ camera: true }));
+  });
+
+  it('exports and imports a JSON backup from settings', async () => {
+    const native = installFakeNative();
+    const { storage } = renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    await waitFor(async () => expect((await listCollection(storage, 'tasks')).length).toBeGreaterThan(0));
+    const backup = serializeDataExport(await exportAllData(createLocalStore(storage), new Date()));
+    const taskCount = (await listCollection<Task>(storage, 'tasks')).length;
+    for (const task of await listCollection<Task>(storage, 'tasks')) await storage.delete('tasks', task.id);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    const overlay = await screen.findByTestId('overlay-settings');
+    expect(within(overlay).getByText(/Export a JSON backup before switching phones/i)).toBeInTheDocument();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Export JSON' }));
+    await waitFor(() => expect(native.plugin.saveExportFile).toHaveBeenCalled());
+    const exportArg = native.plugin.saveExportFile.mock.calls[0]?.[0] as { fileName: string; content: string };
+    expect(exportArg.fileName).toMatch(/^superfocus-data-\d{4}-\d{2}-\d{2}\.json$/);
+    expect(JSON.parse(exportArg.content).format).toBe('superfocus-clone-export');
+
+    const input = within(overlay).getByLabelText('Import data file');
+    fireEvent.change(input, { target: { files: [new File([backup], 'backup.json', { type: 'application/json' })] } });
+    const confirm = await screen.findByTestId('import-confirm-sheet');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Import and replace' }));
+    await waitFor(async () => expect((await listCollection(storage, 'tasks')).length).toBe(taskCount));
+  });
+
+  it('traps focus, confirms unsaved changes, closes on swipe-down and restores focus', async () => {
+    installFakeNative();
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const trigger = screen.getByRole('button', { name: 'Quick add' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    await waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
+    expect(Array.from(document.body.children).some((child) => child instanceof HTMLElement && child.inert)).toBe(true);
+    const panel = sheet.querySelector('[data-mobile-sheet]') as HTMLElement;
+    const focusable = Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'));
+    const firstFocusable = focusable[0] as HTMLElement;
+    const lastFocusable = focusable[focusable.length - 1] as HTMLElement;
+    lastFocusable.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(firstFocusable);
+    const input = within(sheet).getByLabelText('Task title');
+    input.focus();
+    fireEvent.change(input, { target: { value: 'Unsaved task' } });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    const confirm = await screen.findByRole('alertdialog', { name: 'Discard changes?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByTestId('quick-add-sheet')).toBeInTheDocument();
+
+    fireEvent.pointerDown(panel, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(panel, { pointerId: 1, clientX: 100, clientY: 220 });
+    fireEvent.pointerUp(panel, { pointerId: 1, clientX: 100, clientY: 220 });
+    const confirm2 = await screen.findByRole('alertdialog', { name: 'Discard changes?' });
+    fireEvent.click(within(confirm2).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
+    expect(Array.from(document.body.children).some((child) => child instanceof HTMLElement && child.inert)).toBe(false);
+    await waitFor(() => expect(trigger).toHaveFocus());
+
+    fireEvent.click(trigger);
+    await screen.findByTestId('quick-add-sheet');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
+  });
+
+  it('handles Android Back for overlays, tabs and root exit', async () => {
+    const native = installFakeNative();
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    const settingsOverlay = await screen.findByTestId('overlay-settings');
+    fireEvent.click(within(settingsOverlay).getByRole('button', { name: /App blocking/ }));
+    await screen.findByTestId('overlay-blocking');
+    native.emit('backButton', {});
+    await waitFor(() => expect(screen.queryByTestId('overlay-blocking')).not.toBeInTheDocument());
+    expect(await screen.findByTestId('overlay-settings')).toBeInTheDocument();
+    native.emit('backButton', {});
+    await waitFor(() => expect(screen.queryByTestId('overlay-settings')).not.toBeInTheDocument());
+
+    await openTab('Tasks');
+    await screen.findByRole('region', { name: 'My tasks' });
+    native.emit('backButton', {});
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Calendar' })).toBeInTheDocument());
+    native.emit('backButton', {});
+    await waitFor(() => expect(native.plugin.exitApp).toHaveBeenCalled());
+  });
+
+  it('opens quick add from an app shortcut deep link', async () => {
+    const native = installFakeNative();
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    native.setLaunchIntent({ url: 'superfocus://quick-add' });
+    native.emit('intent', {});
+    expect(await screen.findByTestId('quick-add-sheet')).toBeInTheDocument();
+  });
+
+  it('explains companion scope and opens the walkthrough from onboarding', async () => {
+    installFakeNative();
+    renderMobile({ seeded: false });
+    expect(
+      await screen.findByText(/Season planning, coaching kickoff, calendar connections and website blocking stay on desktop\/web/i),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'How it works' }));
+    const help = await screen.findByTestId('help-sheet');
+    expect(within(help).getByText('Welcome to your companion')).toBeInTheDocument();
+    fireEvent.click(within(help).getByRole('button', { name: 'Next' }));
+    expect(within(help).getByText('Capture in seconds')).toBeInTheDocument();
+    fireEvent.click(within(help).getByRole('button', { name: 'Skip' }));
+    await waitFor(() => expect(screen.queryByTestId('help-sheet')).not.toBeInTheDocument());
+  });
+
+  it('guides next steps in empty states after starting fresh', async () => {
+    installFakeNative();
+    renderMobile({ seeded: false });
+    await screen.findByRole('heading', { name: 'Make the most of your time.' });
+    fireEvent.click(screen.getByRole('button', { name: /Start fresh/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('navigation', { name: 'Primary' });
+    await openTab('Tasks');
+    expect(await screen.findByText(/No tasks yet\. Tap \+ to add one/)).toBeInTheDocument();
+    await openTab('Journal');
+    expect(await screen.findByText(/No entries yet\. Tap the compose button/)).toBeInTheDocument();
   });
 
   it('keeps the desktop shell at desktop widths on the web platform', async () => {

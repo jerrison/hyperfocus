@@ -25,7 +25,7 @@ import {
 } from '../data/queries';
 import { cn } from '../lib/cn';
 import { resolveGoalColors } from '../lib/goalColors';
-import { useUiStore } from '../state/uiStore';
+import { useResolvedTheme } from '../state/uiStore';
 import { AvatarButton, EmptyState, formatFocusedTime, Segmented, useNow } from './ui';
 
 const EMPTY_SEASONS: Season[] = [];
@@ -50,8 +50,7 @@ export function StatsScreen({ displayName, onOpenSettings }: StatsScreenProps) {
   const blocks = useBlocks().data ?? EMPTY_BLOCKS;
   const focusSessions = useFocusSessions().data ?? EMPTY_FOCUS_SESSIONS;
   const appSettings = useAppSettings().data;
-  const theme = useUiStore((state) => state.theme);
-  const isDark = theme === 'dark';
+  const isDark = useResolvedTheme() === 'dark';
   const [period, setPeriod] = useState<StatsPeriod>('week');
 
   const stats = useMemo(
@@ -168,7 +167,7 @@ export function StatsScreen({ displayName, onOpenSettings }: StatsScreenProps) {
           <section aria-label="Where time went" className="rounded-xl border border-border bg-card p-3.5">
             <h2 className="text-body font-semibold text-foreground">Where time went</h2>
             {stats.whereTimeWent.length === 0 ? (
-              <p className="mt-2 text-caption text-muted-foreground">No focused time or completed blocks in this period yet.</p>
+              <p className="mt-2 text-caption text-muted-foreground">No focused time or completed blocks in this period yet. Start a focus session from a block or task.</p>
             ) : (
               <ul className="mt-2.5 flex flex-col gap-2.5">
                 {stats.whereTimeWent.map((entry) => {
@@ -197,7 +196,7 @@ export function StatsScreen({ displayName, onOpenSettings }: StatsScreenProps) {
           <section aria-label="Focus by day" className="rounded-xl border border-border bg-card p-3.5">
             <h2 className="text-body font-semibold text-foreground">Focus by day</h2>
             {stats.focusedMinutes === 0 ? (
-              <p className="mt-2 text-caption text-muted-foreground">No focus sessions in this period yet.</p>
+              <p className="mt-2 text-caption text-muted-foreground">No focus sessions in this period yet. Start one from a block or task.</p>
             ) : (
               <div className="mt-3 flex h-24 items-end gap-1" aria-label="Daily focused minutes">
                 {stats.daily.map((day) => (
@@ -257,7 +256,7 @@ export function StatsScreen({ displayName, onOpenSettings }: StatsScreenProps) {
             )}
           </section>
 
-          {stats.daily.length === 0 ? <EmptyState>No data for this period.</EmptyState> : null}
+          {stats.daily.length === 0 ? <EmptyState>No data for this period. Start a focus session or complete a block to see stats.</EmptyState> : null}
         </div>
       </div>
     </section>

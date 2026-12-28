@@ -396,7 +396,7 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
                     ) : null}
                   </div>
                   {message.role === 'coach' && message.suggestions.length > 0 ? (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
+                    <div className="mt-2 flex flex-wrap gap-2">
                       {message.suggestions.map((suggestion) => (
                         <button
                           key={suggestion}
@@ -481,7 +481,7 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
 
             <div className="flex flex-col gap-2">
               <p className="text-caption font-medium text-muted-foreground">Try asking</p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {COACH_SUGGESTIONS.map((suggestion) => (
                   <button
                     key={suggestion.id}
@@ -548,7 +548,7 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
           </p>
         ) : null}
         {speechError ? <p className="mb-1 text-caption text-muted-foreground">{speechError}</p> : null}
-        <div className="flex items-end gap-1.5">
+        <div className="flex items-end gap-2">
           <input
             ref={photoInputRef}
             type="file"
@@ -619,7 +619,7 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
             New conversation
           </button>
           {threads.length === 0 ? (
-            <p className="py-4 text-center text-body text-muted-foreground">No conversations yet.</p>
+            <p className="py-4 text-center text-body text-muted-foreground">No conversations yet. Ask a question below or tap a suggestion.</p>
           ) : (
             <ul className="flex flex-col gap-1.5">
               {[...threads]

@@ -120,7 +120,7 @@ async function main() {
   adb('wait-for-device');
   adb('install', '-r', APK);
   adb('shell', 'pm', 'clear', PKG);
-  for (const permission of ['POST_NOTIFICATIONS', 'RECORD_AUDIO', 'CAMERA']) {
+  for (const permission of ['POST_NOTIFICATIONS', 'RECORD_AUDIO']) {
     try {
       adb('shell', 'pm', 'grant', PKG, `android.permission.${permission}`);
     } catch {
@@ -193,6 +193,21 @@ async function main() {
   await page.waitForTimeout(300);
   screenshot('android-06-settings.png');
   await settings.getByRole('button', { name: 'Light', exact: true }).click();
+  await settings.getByRole('button', { name: 'System', exact: true }).click();
+  await settings.getByRole('button', { name: /Help & walkthrough/ }).click();
+  const helpSheet = page.getByTestId('help-sheet');
+  await helpSheet.waitFor();
+  await helpSheet.getByRole('button', { name: 'Next' }).click();
+  await helpSheet.getByRole('button', { name: 'Skip' }).click();
+  await helpSheet.waitFor({ state: 'hidden' });
+  await settings.getByRole('button', { name: 'Export JSON' }).click();
+  await waitFor('export file written to Downloads', () => {
+    try {
+      return adbShell('ls /sdcard/Download/Superfocus').includes('superfocus-data-');
+    } catch {
+      return false;
+    }
+  }, 15_000);
   await settings.getByLabel('Reminder lead time').selectOption('0');
   await settings.getByRole('switch', { name: 'Home-screen widgets' }).click();
   await waitFor('widgets disabled snapshot synced', () => prefValue(readPrefs(), 'widget_snapshot')?.includes('"enabled":false'));
@@ -207,6 +222,16 @@ async function main() {
   const appCount = await blocking.getByRole('checkbox').count();
   if (appCount < 1) throw new Error('Expected installed apps from the native package manager');
   const appLabel = await firstApp.getAttribute('aria-label');
+  await blocking.getByRole('button', { name: 'Open Accessibility service settings' }).click();
+  const accessibilityDisclosure = page.getByTestId('accessibility-disclosure');
+  await accessibilityDisclosure.waitFor();
+  await accessibilityDisclosure.getByRole('button', { name: 'Not now' }).click();
+  await accessibilityDisclosure.waitFor({ state: 'hidden' });
+  await blocking.getByRole('button', { name: 'Open Display over other apps settings' }).click();
+  const overlayDisclosure = page.getByTestId('overlay-disclosure');
+  await overlayDisclosure.waitFor();
+  await overlayDisclosure.getByRole('button', { name: 'Not now' }).click();
+  await overlayDisclosure.waitFor({ state: 'hidden' });
   await blocking.getByRole('switch', { name: 'Block distracting apps during focus' }).click();
   await firstApp.click();
   await waitFor('blocking config saved to native prefs', () => {
@@ -224,7 +249,22 @@ async function main() {
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Calendar', exact: true }).click();
   await page.getByRole('button', { name: 'Quick add' }).click();
   const quickAdd = page.getByTestId('quick-add-sheet');
-  await quickAdd.getByLabel('Task title').fill('Android E2E task');
+  await quickAdd.waitFor();
+  adbShell('input keyevent 4');
+  await quickAdd.waitFor({ state: 'hidden' });
+  const resumed = adbShell('dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity"');
+  if (!resumed.includes(PKG)) {
+    throw new Error('Back from quick add must not exit the app');
+  }
+  await page.getByRole('button', { name: 'Quick add' }).click();
+  await quickAdd.waitFor();
+  await quickAdd.getByLabel('Task title').fill('Android E2E task today 2pm for 1h #Inbox');
+  const parsedChips = quickAdd.getByTestId('parsed-task-chips');
+  await parsedChips.waitFor();
+  const chipText = await parsedChips.innerText();
+  if (!chipText.includes('Task: Android E2E task') || !chipText.includes('1h') || !chipText.includes('Goal: Inbox')) {
+    throw new Error(`Quick add parsed chips missing expected values: ${chipText}`);
+  }
   await quickAdd.getByRole('button', { name: 'Add task' }).click();
   await quickAdd.waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'Android E2E task', exact: true }).first().waitFor();
@@ -237,6 +277,10 @@ async function main() {
     const xml = readPrefs();
     return prefBoolean(xml, 'focus_active') && prefBoolean(xml, 'blocking_enabled');
   });
+  await waitFor('ongoing focus timer notification posted', () => {
+    const dump = adb('shell', 'dumpsys', 'notification', '--noredact');
+    return dump.includes('focus_timer') && dump.includes('Focus in progress');
+  }, 15_000);
   await waitFor('widget snapshot synced', () => {
     const xml = readPrefs();
     const snapshot = prefValue(xml, 'widget_snapshot');
@@ -274,6 +318,11 @@ async function main() {
   await page.getByRole('region', { name: 'Stats' }).waitFor({ timeout: 15_000 });
   await page.waitForTimeout(300);
 
+  adbShell(`am start -n ${ACTIVITY} -a android.intent.action.VIEW -d superfocus://quick-add`);
+  await quickAdd.waitFor({ timeout: 15_000 });
+  adbShell('input keyevent 4');
+  await quickAdd.waitFor({ state: 'hidden' });
+
   const deviceSeconds = Number(adbShell('date +%s'));
   let reminderEpoch = (Math.floor(deviceSeconds / 60) + 1) * 60;
   if (reminderEpoch - deviceSeconds < 15) reminderEpoch += 60;
@@ -287,6 +336,10 @@ async function main() {
   await quickAdd.waitFor({ state: 'hidden' });
   await waitFor('reminder scheduled in native prefs', () => prefValue(readPrefs(), 'reminders_json')?.includes('Reminder E2E'), 15_000);
   await waitFor('reminder notification posted', () => adb('shell', 'dumpsys', 'notification', '--noredact').includes('Reminder E2E'), 120_000, 1000);
+  const reminderDump = adb('shell', 'dumpsys', 'notification', '--noredact');
+  for (const action of ['Start focus', 'Snooze 5 min', 'Dismiss']) {
+    if (!reminderDump.includes(action)) throw new Error(`Reminder notification missing action: ${action}`);
+  }
   adb('shell', 'cmd', 'statusbar', 'expand-notifications');
   await sleep(1200);
   screenshot('android-10-notification.png');
@@ -357,6 +410,7 @@ async function main() {
   await summary.getByRole('button', { name: 'Close' }).click();
   await summary.waitFor({ state: 'hidden' });
   await waitFor('focus ended in native prefs', () => !prefBoolean(readPrefs(), 'focus_active'), 15_000);
+  await waitFor('ongoing focus timer notification cleared', () => !adb('shell', 'dumpsys', 'notification', '--noredact').includes('Focus in progress'), 15_000);
   await focusOverlay.getByRole('button', { name: 'Back', exact: true }).click();
   await focusOverlay.waitFor({ state: 'hidden' });
 
