@@ -528,15 +528,22 @@ function formatMinutesLabel(minutes: number): string {
 
 export function computeDailyPlan(ctx: CoachContext): DailyPlan {
   const archivedGoalIds = new Set(ctx.goals.filter((goal) => goal.archived).map((goal) => goal.id));
+  const taskById = new Map(ctx.tasks.map((task) => [task.id, task]));
   const todayBlocks = expandBlocks(ctx.blocks, ctx.todayKey, ctx.todayKey)
-    .filter(
-      (occurrence) =>
-        occurrence.dateKey === ctx.todayKey &&
-        !occurrence.block.isCompleted &&
-        !occurrence.block.isAllDay &&
-        occurrence.block.type !== 'protected' &&
-        (!occurrence.block.goalId || !archivedGoalIds.has(occurrence.block.goalId)),
-    )
+    .filter((occurrence) => {
+      if (occurrence.dateKey !== ctx.todayKey) return false;
+      if (occurrence.block.isCompleted || occurrence.block.isAllDay) return false;
+      if (occurrence.block.type === 'protected' || occurrence.block.type === 'ritual') return false;
+      if (occurrence.block.goalId && archivedGoalIds.has(occurrence.block.goalId)) return false;
+      const linkedTask = occurrence.block.taskId ? taskById.get(occurrence.block.taskId) : undefined;
+      if (linkedTask) {
+        const completed = linkedTask.isHabit
+          ? isTaskCompletedOn(linkedTask, ctx.todayKey)
+          : linkedTask.completedAt !== null;
+        if (completed) return false;
+      }
+      return true;
+    })
     .sort((a, b) => a.startMinutes - b.startMinutes || a.block.id.localeCompare(b.block.id));
   const plannedTasks = ctx.tasks
     .filter(
@@ -611,19 +618,29 @@ export function planMyDay(ctx: CoachContext): PlanMyDay {
     seenTitles.add(key);
     items.push(item);
   };
+  const taskById = new Map(ctx.tasks.map((task) => [task.id, task]));
   const todayBlocks = expandBlocks(ctx.blocks, ctx.todayKey, ctx.todayKey)
-    .filter(
-      (occurrence) =>
-        occurrence.dateKey === ctx.todayKey &&
-        !occurrence.block.isCompleted &&
-        !occurrence.block.isAllDay &&
-        occurrence.block.type !== 'protected' &&
-        occurrence.block.type !== 'ritual' &&
-        (occurrence.block.type === 'task' ||
-          occurrence.block.type === 'habit' ||
-          occurrence.block.taskId !== null) &&
-        (!occurrence.block.goalId || !archivedGoalIds.has(occurrence.block.goalId)),
-    )
+    .filter((occurrence) => {
+      if (occurrence.dateKey !== ctx.todayKey) return false;
+      if (occurrence.block.isCompleted || occurrence.block.isAllDay) return false;
+      if (occurrence.block.type === 'protected' || occurrence.block.type === 'ritual') return false;
+      if (
+        occurrence.block.type !== 'task' &&
+        occurrence.block.type !== 'habit' &&
+        occurrence.block.taskId === null
+      ) {
+        return false;
+      }
+      if (occurrence.block.goalId && archivedGoalIds.has(occurrence.block.goalId)) return false;
+      const linkedTask = occurrence.block.taskId ? taskById.get(occurrence.block.taskId) : undefined;
+      if (linkedTask) {
+        const completed = linkedTask.isHabit
+          ? isTaskCompletedOn(linkedTask, ctx.todayKey)
+          : linkedTask.completedAt !== null;
+        if (completed) return false;
+      }
+      return true;
+    })
     .sort((a, b) => a.startMinutes - b.startMinutes || a.block.id.localeCompare(b.block.id));
   for (const occurrence of todayBlocks) {
     push({

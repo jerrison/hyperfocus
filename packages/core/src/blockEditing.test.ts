@@ -10,8 +10,10 @@ import {
   applyBlockDelete,
   applyBlockEdit,
   applyBlockMove,
+  applyContainedBlockMoves,
   blockFromAllDay,
   blockToAllDay,
+  computeDailyPlan,
   countOccurrencesBefore,
   createBlock,
   createBlockInStore,
@@ -33,8 +35,11 @@ import {
   pasteBlockInStore,
   pinTaskToCalendarInStore,
   planMyDay,
+  setBlockCompletionInStore,
+  setTaskCompletionInStore,
   splitSeriesForFollowing,
   startSync,
+  timestampFor,
   truncateSeriesBefore,
   unpinBlockToStackInStore,
   withRecurrenceCount,
@@ -143,6 +148,26 @@ describe('block builders', () => {
     expect(allDayCopy.isAllDay).toBe(true);
     expect(new Date(allDayCopy.startTime).getDate()).toBe(26);
     expect(new Date(allDayCopy.endTime).getDate()).toBe(27);
+  });
+
+  it('duplicates a resized block with the new end time and keeps multi-day all-day spans', () => {
+    const source = lunch();
+    const copy = pasteBlockAt(source, TUESDAY, 14 * 60, 16 * 60);
+    expect(new Date(copy.startTime).getHours()).toBe(14);
+    expect(new Date(copy.endTime).getHours()).toBe(16);
+    const multi = {
+      ...createBlock({
+        title: 'Trip',
+        dateKey: MONDAY,
+        startMinutes: 0,
+        endMinutes: 1440,
+        isAllDay: true,
+      }),
+      endTime: timestampFor(addDays(MONDAY, 3), 0),
+    };
+    const moved = blockToAllDay(multi, THURSDAY);
+    expect(new Date(moved.startTime).getDate()).toBe(24);
+    expect(new Date(moved.endTime).getDate()).toBe(27);
   });
 
   it('pastes a block at a target date and hour, clamping to the day', () => {
@@ -415,6 +440,101 @@ describe('recurrence expansion and scopes', () => {
     expect(new Date(updated.endTime).getDate()).toBe(23);
   });
 
+  it('moves this-and-following to dates that are not part of the recurrence', () => {
+    const series = createBlock({
+      title: 'Standup',
+      dateKey: MONDAY,
+      startMinutes: 9 * 60,
+      endMinutes: 10 * 60,
+      recurrence: 'FREQ=WEEKLY;BYDAY=MO,WE,FR',
+    });
+    const earlier = applyBlockMove(
+      series,
+      WEDNESDAY,
+      { dateKey: TUESDAY, startMinutes: 10 * 60, endMinutes: 11 * 60 },
+      'following',
+    );
+    const before = earlier.save.find((item) => item.id === series.id) as Block;
+    const after = earlier.save.find((item) => item.id !== series.id) as Block;
+    expect(expandBlocks([before], MONDAY, FRIDAY).map((item) => item.dateKey)).toEqual([MONDAY]);
+    const earlierOccurrences = expandBlocks([after], MONDAY, FRIDAY);
+    expect(earlierOccurrences.map((item) => item.dateKey)).toEqual([TUESDAY, WEDNESDAY, FRIDAY]);
+    expect(earlierOccurrences.find((item) => item.dateKey === TUESDAY)?.startMinutes).toBe(10 * 60);
+
+    const later = applyBlockMove(
+      series,
+      WEDNESDAY,
+      { dateKey: '2026-12-26', startMinutes: 10 * 60, endMinutes: 11 * 60 },
+      'following',
+    );
+    const beforeLater = later.save.find((item) => item.id === series.id) as Block;
+    const afterLater = later.save.find((item) => item.id !== series.id) as Block;
+    expect(expandBlocks([beforeLater], MONDAY, '2026-12-27').map((item) => item.dateKey)).toEqual([MONDAY]);
+    const laterDates = expandBlocks([afterLater], MONDAY, '2026-12-31').map((item) => item.dateKey);
+    expect(laterDates).toContain('2026-12-26');
+    expect(laterDates).toContain('2026-12-28');
+    expect(laterDates).not.toContain(WEDNESDAY);
+  });
+
+  it('moves recurring contained blocks once per occurrence without duplicating them', () => {
+    const protectedBlock = weekdayProtected();
+    const standup = createBlock({
+      title: 'Standup',
+      dateKey: MONDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+    });
+    const blocks = [protectedBlock, standup];
+    const mutation = applyContainedBlockMoves(
+      blocks,
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: WEDNESDAY, startMinutes: 10 * 60, endMinutes: 12 * 60 },
+      'series',
+    );
+    const merged = mergeBlockMutations(mutation);
+    const series = merged.save.find((item) => item.id === standup.id) as Block;
+    expect(series.recurrenceExceptions).toEqual([]);
+    expect(merged.save.filter((item) => item.title === 'Standup' && item.recurrence === null)).toHaveLength(0);
+    const occurrences = expandBlocks([protectedBlock, series], MONDAY, FRIDAY).filter(
+      (item) => item.block.title === 'Standup',
+    );
+    expect(occurrences).toHaveLength(5);
+    expect(occurrences.every((item) => item.startMinutes === 10 * 60 + 30 && item.endMinutes === 11 * 60 + 30)).toBe(
+      true,
+    );
+
+    const following = mergeBlockMutations(
+      applyContainedBlockMoves(
+        blocks,
+        protectedBlock,
+        WEDNESDAY,
+        { dateKey: WEDNESDAY, startMinutes: 10 * 60, endMinutes: 12 * 60 },
+        'following',
+      ),
+    );
+    const followingOccurrences = expandBlocks(following.save, MONDAY, FRIDAY).filter(
+      (item) => item.block.title === 'Standup',
+    );
+    expect(followingOccurrences.map((item) => [item.dateKey, item.startMinutes])).toEqual([
+      [MONDAY, 9 * 60 + 30],
+      [TUESDAY, 9 * 60 + 30],
+      [WEDNESDAY, 10 * 60 + 30],
+      [THURSDAY, 10 * 60 + 30],
+      [FRIDAY, 10 * 60 + 30],
+    ]);
+    expect(
+      applyContainedBlockMoves(
+        blocks,
+        protectedBlock,
+        WEDNESDAY,
+        { dateKey: WEDNESDAY, startMinutes: 9 * 60, endMinutes: 12 * 60 },
+        'series',
+      ),
+    ).toEqual({ save: [], delete: [] });
+  });
+
   it('normalizes shortcut recurrence rules when truncating or splitting', () => {
     const daily = lunch({ recurrence: 'daily' });
     const truncated = truncateSeriesBefore(daily, WEDNESDAY);
@@ -658,6 +778,31 @@ describe('block visibility on the calendar', () => {
     expect(check(MONDAY, { showAllFinishedTasks: true })).toBe(true);
   });
 
+  it('hides today’s occurrence of a recurring task finished on an earlier day', () => {
+    const linked = task({
+      title: 'Daily report',
+      completedAt: new Date(2026, 11, 22, 12, 0).toISOString(),
+    });
+    const block = createBlock({
+      title: 'Daily report',
+      dateKey: MONDAY,
+      startMinutes: 9 * 60,
+      endMinutes: 10 * 60,
+      taskId: linked.id,
+      recurrence: 'FREQ=DAILY',
+    });
+    const check = (settings: Partial<typeof defaultCalendarSettings> = {}) =>
+      isOccurrenceVisible({
+        block,
+        occurrenceDate: TODAY,
+        todayKey: TODAY,
+        settings: { ...defaultCalendarSettings, ...settings },
+        task: linked,
+      });
+    expect(check()).toBe(false);
+    expect(check({ showAllFinishedTasks: true })).toBe(true);
+  });
+
   it('shows a task block completed today even when its occurrence is on another date', () => {
     const linked = task({ title: 'Past block', completedAt: new Date(2026, 11, 23, 12, 0).toISOString() });
     const block = createBlock({
@@ -828,6 +973,55 @@ describe('undoable block operations in the store', () => {
     expect((await store.blocks.get(block.id))?.recurrenceExceptions).toEqual([]);
   });
 
+  it('records habit completion on the completed occurrence date', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const habit = task({ title: 'Morning run', isHabit: true });
+    await store.tasks.save(habit);
+    const block = createBlock({
+      title: 'Morning run',
+      dateKey: MONDAY,
+      startMinutes: 7 * 60,
+      endMinutes: 8 * 60,
+      type: 'habit',
+      taskId: habit.id,
+      recurrence: 'FREQ=DAILY',
+    });
+    await store.blocks.save(block);
+    const now = new Date(2026, 11, 23, 9, 0);
+    const result = await setBlockCompletionInStore(store, block, MONDAY, true, habit, now);
+    expect(result.task?.completionDates).toEqual([MONDAY]);
+    expect(result.task?.completedAt).toBeNull();
+    expect(
+      isOccurrenceVisible({
+        block,
+        occurrenceDate: TODAY,
+        todayKey: TODAY,
+        settings: defaultCalendarSettings,
+        task: result.task,
+      }),
+    ).toBe(true);
+  });
+
+  it('does not split a recurring task block when completing the task from the Stack', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const linked = task({ title: 'Daily report', plannedFor: TODAY });
+    await store.tasks.save(linked);
+    const block = createBlock({
+      title: 'Daily report',
+      dateKey: MONDAY,
+      startMinutes: 9 * 60,
+      endMinutes: 10 * 60,
+      taskId: linked.id,
+      recurrence: 'FREQ=DAILY',
+    });
+    await store.blocks.save(block);
+    const result = await setTaskCompletionInStore(store, linked, true, [block], TODAY, new Date(2026, 11, 23, 9, 0));
+    const blocks = await store.blocks.list();
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toEqual(block);
+    expect(result.task.completedAt).not.toBeNull();
+  });
+
   it('creates a task with a deadline and a ritual block with undo', async () => {
     const { store, history } = await setup();
     const created = await createTaskWithDeadlineInStore(store, FRIDAY, { title: 'New task' });
@@ -898,6 +1092,28 @@ describe('plan my day cap', () => {
     expect(plan.tasks).toHaveLength(6);
     expect(plan.omitted).toBe(1);
     expect(new Set(plan.tasks.map((item) => item.title)).size).toBe(6);
+  });
+
+  it('skips completed linked task blocks and ritual blocks in daily planning', () => {
+    const done = task({
+      title: 'Done task',
+      plannedFor: TODAY,
+      completedAt: new Date(2026, 11, 23, 8, 0).toISOString(),
+    });
+    const block = createBlock({
+      title: 'Done task',
+      dateKey: TODAY,
+      startMinutes: 9 * 60,
+      endMinutes: 10 * 60,
+      taskId: done.id,
+    });
+    const ritual = createRitualBlock('dailySync', TODAY, 8 * 60);
+    const ctx = context([done], [block, ritual]);
+    expect(planMyDay(ctx).tasks.map((item) => item.title)).not.toContain('Done task');
+    expect(planMyDay(ctx).tasks.map((item) => item.title)).not.toContain('Daily sync');
+    const plan = computeDailyPlan(ctx);
+    expect(plan.todayBlocks.map((item) => item.block.title)).not.toContain('Done task');
+    expect(plan.todayBlocks.map((item) => item.block.title)).not.toContain('Daily sync');
   });
 
   it('mentions the capped plan in the daily sync summary', async () => {
