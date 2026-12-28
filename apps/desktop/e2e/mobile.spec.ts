@@ -874,7 +874,11 @@ test('mobile companion: iOS Screen Time blocking, quiet hours, Live Activity syn
   await settings.getByRole('switch', { name: 'Quiet hours' }).click();
   await settings.getByLabel('Quiet hours start').fill('23:30');
   await settings.getByLabel('Quiet hours end').fill('06:15');
-  await settings.getByRole('switch', { name: 'Hide block details in notifications' }).click();
+  const hideDetails = settings.getByRole('switch', { name: 'Hide block details in notifications' });
+  await expect(hideDetails).toHaveAttribute('aria-checked', 'true');
+  await hideDetails.click();
+  await expect(hideDetails).toHaveAttribute('aria-checked', 'false');
+  await hideDetails.click();
   await expect
     .poll(async () =>
       page.evaluate(() => {

@@ -75,12 +75,17 @@ async function main() {
   } catch {
     // Not running.
   }
+  try {
+    simctl('uninstall', device.udid, BUNDLE_ID);
+  } catch {
+    // Not installed yet.
+  }
   simctl('install', device.udid, APP_PATH);
-  const launchOutput = simctl('launch', device.udid, BUNDLE_ID, '--e2e');
-  console.log(`Launched ${BUNDLE_ID}: ${launchOutput}`);
-
   const container = simctl('get_app_container', device.udid, BUNDLE_ID, 'data');
   const e2eDir = join(container, 'Documents', 'e2e');
+  rmSync(e2eDir, { recursive: true, force: true });
+  const launchOutput = simctl('launch', device.udid, BUNDLE_ID, '--e2e');
+  console.log(`Launched ${BUNDLE_ID}: ${launchOutput}`);
   const started = Date.now();
   let lastRequest = '';
   let result = null;

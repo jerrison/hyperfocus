@@ -352,7 +352,7 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshot 
     generatedAt: now.toISOString(),
     todayKey,
     enabled: input.enabled ?? true,
-    schedule: { next, items: items.slice(0, 8) },
+    schedule: { next, items },
     progress: {
       focusScore: score.score,
       focusedMinutes: Math.round(focusedMs / 60_000),

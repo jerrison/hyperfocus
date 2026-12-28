@@ -13,6 +13,7 @@ final class SpeechController {
     private var onEnd: (() -> Void)?
     private var finished = false
     private var tapInstalled = false
+    private var generation = 0
 
     static func requestPermissions(completion: @escaping () -> Void) {
         let group = DispatchGroup()
@@ -46,6 +47,8 @@ final class SpeechController {
         onEnd: @escaping () -> Void
     ) {
         stop()
+        generation += 1
+        let current = generation
         self.onPartial = onPartial
         self.onFinal = onFinal
         self.onError = onError
@@ -88,7 +91,7 @@ final class SpeechController {
             return
         }
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            guard let self else { return }
+            guard let self, current == self.generation, !self.finished else { return }
             if let result {
                 let text = result.bestTranscription.formattedString
                 if result.isFinal {
@@ -104,6 +107,8 @@ final class SpeechController {
     }
 
     func stop() {
+        generation += 1
+        finished = true
         if audioEngine.isRunning {
             audioEngine.stop()
         }

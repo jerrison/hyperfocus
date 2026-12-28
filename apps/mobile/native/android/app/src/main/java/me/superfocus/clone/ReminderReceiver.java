@@ -100,7 +100,12 @@ public class ReminderReceiver extends BroadcastReceiver {
         int startMinutes = source.getIntExtra("startMinutes", 0);
         boolean clock24 = source.getBooleanExtra("clock24", true);
         long startMs = source.getLongExtra("startMs", 0L);
-        intent.putExtra("body", ReminderTime.snoozeBody(startMinutes, clock24, startMs, now));
+        intent.putExtra(
+            "body",
+            BlockingStore.getHideDetails(context)
+                ? ReminderTime.hiddenSnoozeBody()
+                : ReminderTime.snoozeBody(startMinutes, clock24, startMs, now)
+        );
         Set<String> snoozedIds = BlockingStore.getSnoozedIds(context);
         if (id != null) snoozedIds.add(id);
         BlockingStore.setSnoozedIds(context, snoozedIds);

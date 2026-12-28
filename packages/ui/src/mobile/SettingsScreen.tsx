@@ -380,14 +380,14 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
                 type="button"
                 role="switch"
                 aria-label="Hide block details in notifications"
-                aria-checked={notifications?.hideDetails ?? false}
-                onClick={() => saveMobile.mutate({ notifications: { hideDetails: !(notifications?.hideDetails ?? false) } })}
+                aria-checked={notifications?.hideDetails ?? true}
+                onClick={() => saveMobile.mutate({ notifications: { hideDetails: !(notifications?.hideDetails ?? true) } })}
                 className="flex h-12 w-14 shrink-0 items-center justify-center"
               >
                 <span
                   className={cn(
                     'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
-                    notifications?.hideDetails ? 'justify-end bg-primary' : 'justify-start bg-secondary',
+                    (notifications?.hideDetails ?? true) ? 'justify-end bg-primary' : 'justify-start bg-secondary',
                   )}
                 >
                   <span className="size-6 rounded-full bg-card shadow-sm" />

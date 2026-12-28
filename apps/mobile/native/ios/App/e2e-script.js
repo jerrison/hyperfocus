@@ -63,6 +63,7 @@
   const waitRegion = (name) => waitFor(`region ${name}`, () => q(`section[aria-label="${name}"]`));
   const waitOverlay = (kind) => waitFor(`overlay ${kind}`, () => q(`[data-testid="overlay-${kind}"]`));
   const waitHidden = (selector, label) => waitFor(`${label} hidden`, () => !q(selector));
+  const waitToastGone = () => waitFor('toasts cleared', () => !q('[data-sonner-toast]'), 10000, 150).catch(() => {});
   const step = async (name, fn) => {
     try {
       await fn();
@@ -185,7 +186,6 @@
     assert(start && end, 'quiet hours inputs missing');
     setInput(start, '08:00', 'quiet start');
     setInput(end, '10:00', 'quiet end');
-    click(byLabel('Hide block details in notifications', settings), 'hide details');
     await waitFor('quiet hours saved', () => {
       const raw = localStorage.getItem('superfocus-clone:store:v1');
       if (!raw) return false;
@@ -202,32 +202,6 @@
       const state = await debugState();
       return state.hideDetails === true;
     });
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const tomorrowKey = dateKeyOf(tomorrow);
-    const expectedReminderId = `sf-reminder-${reminderBlockId}:${tomorrowKey}`;
-    await waitFor('quiet hours skip the 09:00 reminder', async () => {
-      const state = await debugState();
-      const list = state.pendingReminders || [];
-      return Array.isArray(list) && !list.some((item) => item.id === expectedReminderId);
-    });
-    click(byLabel('Quiet hours', settings), 'quiet hours off');
-    await waitFor('quiet hours disabled', () => {
-      const raw = localStorage.getItem('superfocus-clone:store:v1');
-      if (!raw) return false;
-      const parsed = JSON.parse(raw);
-      return parsed.collections.mobileSettings.mobile.notifications.quietHours.enabled === false;
-    });
-    await waitFor('reminder scheduled outside quiet hours', async () => {
-      const state = await debugState();
-      const match = (state.pendingReminders || []).find((item) => item.id === expectedReminderId);
-      return (
-        match &&
-        match.title === 'Superfocus' &&
-        match.body === 'Starts in 2 minutes. Tap to focus.' &&
-        match.level === 'active'
-      );
-    });
 
     click(byLabel('Home-screen widgets', settings), 'widgets off');
     await waitFor('widgets disabled', async () => (await debugState()).widgetEnabled === false);
@@ -239,6 +213,7 @@
       const state = await debugState();
       return (state.exportFiles || []).some((name) => name.startsWith('superfocus-data-'));
     });
+    await waitToastGone();
     await E.hostScreenshot('ios-09-settings');
   });
 
@@ -320,6 +295,39 @@
     });
   });
 
+  await step('quiet hours skip the reminder until they are turned off', async () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowKey = dateKeyOf(tomorrow);
+    const expectedReminderId = `sf-reminder-${reminderBlockId}:${tomorrowKey}`;
+    await waitFor('quiet hours skip the 09:00 reminder', async () => {
+      const state = await debugState();
+      const list = state.pendingReminders || [];
+      return Array.isArray(list) && !list.some((item) => item.id === expectedReminderId);
+    });
+    click(byLabel('Open settings'), 'open settings for quiet hours');
+    const settings = await waitOverlay('settings');
+    click(byLabel('Quiet hours', settings), 'quiet hours off');
+    await waitFor('quiet hours disabled', () => {
+      const raw = localStorage.getItem('superfocus-clone:store:v1');
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      return parsed.collections.mobileSettings.mobile.notifications.quietHours.enabled === false;
+    });
+    await waitFor('reminder scheduled outside quiet hours', async () => {
+      const state = await debugState();
+      const match = (state.pendingReminders || []).find((item) => item.id === expectedReminderId);
+      return (
+        match &&
+        match.title === 'Superfocus' &&
+        match.body === 'Starts in 2 minutes. Tap to focus.' &&
+        match.level === 'active'
+      );
+    });
+    click(byLabel('Close settings', settings), 'close settings');
+    await waitHidden('[data-testid="overlay-settings"]', 'settings');
+  });
+
   await step('swipe-back handler closes quick add', async () => {
     click(byLabel('Quick add'), 'quick add');
     await waitFor('quick add sheet', () => q('[data-testid="quick-add-sheet"]'));
@@ -344,6 +352,7 @@
       if (state.liveActivitiesEnabled && state.liveActivityActive !== true) return false;
       return true;
     });
+    await waitToastGone();
     await E.hostScreenshot('ios-12-focus');
     click(byText('button', 'Pause', focus), 'pause');
     await waitFor('resume button', () => byText('button', 'Resume', focus));
@@ -360,6 +369,7 @@
     await waitFor('pause button', () => byText('button', 'Pause', focus));
     click(byText('button', 'Complete', focus), 'complete');
     const summary = await waitFor('focus summary', () => q('[role="dialog"][aria-label="Focus session complete"]'));
+    await waitToastGone();
     await E.hostScreenshot('ios-13-focus-summary');
     click(byLabel('Close', summary), 'close summary');
     await waitHidden('[role="dialog"][aria-label="Focus session complete"]', 'focus summary');
@@ -377,13 +387,14 @@
   });
 
   await step('deep links open stats, quick add and a block; external focus control links are ignored', async () => {
-    await E.hostOpenUrl('superfocus://stats');
+    const openUrl = (url) => window.Capacitor.Plugins.SuperfocusNative.debugOpenUrl({ url });
+    await openUrl('superfocus://stats');
     await waitRegion('Stats');
-    await E.hostOpenUrl('superfocus://quick-add');
+    await openUrl('superfocus://quick-add');
     await waitFor('quick add from deep link', () => q('[data-testid="quick-add-sheet"]'));
     await window.Capacitor.Plugins.SuperfocusNative.debugBack();
     await waitHidden('[data-testid="quick-add-sheet"]', 'quick add');
-    await E.hostOpenUrl('superfocus://focus/end');
+    await openUrl('superfocus://focus/end');
     await sleep(600);
     const state = await debugState();
     assert(!state.blockingConfig || state.blockingConfig.focusActive === false, 'External focus/end link must be ignored');
@@ -396,7 +407,7 @@
     });
     const today = new Date();
     const dateKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    await E.hostOpenUrl(`superfocus://block/${encodeURIComponent(blockId)}?date=${dateKey}`);
+    await openUrl(`superfocus://block/${encodeURIComponent(blockId)}?date=${dateKey}`);
     await waitFor('block detail from deep link', () => q('[data-testid="block-detail-sheet"]'));
     click(byLabel('Close', q('[data-testid="block-detail-sheet"]')), 'close block detail');
     await waitHidden('[data-testid="block-detail-sheet"]', 'block detail');

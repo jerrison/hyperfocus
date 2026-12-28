@@ -31,12 +31,13 @@ public final class ReminderScheduler {
                 JSONArray array = new JSONArray(remindersJson);
                 long now = System.currentTimeMillis();
                 TimeZone zone = TimeZone.getDefault();
+                boolean hideDetails = BlockingStore.getHideDetails(context);
                 int count = 0;
                 for (int index = 0; index < array.length() && count < MAX_REMINDERS; index += 1) {
                     JSONObject reminder = array.optJSONObject(index);
                     if (reminder == null) continue;
                     String id = reminder.optString("id", "reminder-" + index);
-                    String title = reminder.optString("title", "Up next");
+                    String title = hideDetails ? "Superfocus" : reminder.optString("title", "Up next");
                     String blockId = reminder.optString("blockId", "");
                     String occurrenceDate = reminder.optString("occurrenceDate", "");
                     boolean hasStartMinutes = reminder.has("startMinutes");
@@ -70,9 +71,11 @@ public final class ReminderScheduler {
                     }
                     if (atMs <= now) continue;
                     if (scheduled.contains(id)) continue;
-                    String body = hasStartMinutes
-                        ? ReminderTime.body(leadSeconds, startMinutes, clock24)
-                        : reminder.optString("body", "");
+                    String body = hideDetails
+                        ? ReminderTime.hiddenBody(leadSeconds)
+                        : hasStartMinutes
+                            ? ReminderTime.body(leadSeconds, startMinutes, clock24)
+                            : reminder.optString("body", "");
                     long startMs = reminder.optLong("startMs", 0L);
                     if (hasStartMinutes) {
                         startMs = ReminderTime.atMs(occurrenceDate, startMinutes, 0, zone);
@@ -166,12 +169,13 @@ public final class ReminderScheduler {
         BlockingStore.setReminderIds(context, nextReminderIds(BlockingStore.getReminderIds(context), id, nextId));
         cancelSnoozed(context, alarmManager, id);
         if (!nextId.equals(id)) cancelSnoozed(context, alarmManager, nextId);
+        boolean hideDetails = BlockingStore.getHideDetails(context);
         scheduleReminder(
             context,
             alarmManager,
             nextId,
-            title != null ? title : "Up next",
-            ReminderTime.body(leadSeconds, startMinutes, clock24),
+            hideDetails ? "Superfocus" : (title != null ? title : "Up next"),
+            hideDetails ? ReminderTime.hiddenBody(leadSeconds) : ReminderTime.body(leadSeconds, startMinutes, clock24),
             blockId != null ? blockId : "",
             nextDate,
             startMinutes,

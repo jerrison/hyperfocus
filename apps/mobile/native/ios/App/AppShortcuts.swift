@@ -30,13 +30,13 @@ struct SuperfocusShortcuts: AppShortcutsProvider {
             systemImageName: "timer"
         )
         AppShortcut(
-            intent: OpenStatsIntent(),
+            intent: CoachIntent(),
             phrases: [
-                "Open stats in \(.applicationName)",
-                "Show my stats in \(.applicationName)",
+                "Talk to my coach in \(.applicationName)",
+                "Open coach in \(.applicationName)",
             ],
-            shortTitle: "Open stats",
-            systemImageName: "chart.bar"
+            shortTitle: "Coach",
+            systemImageName: "bubble.left.and.bubble.right"
         )
     }
 }

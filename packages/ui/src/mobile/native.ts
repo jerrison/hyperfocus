@@ -148,7 +148,7 @@ function capacitorPlatform(): NativePlatform {
   const cap = (window as unknown as { Capacitor?: { getPlatform?: () => string } }).Capacitor;
   const platform = cap?.getPlatform?.();
   if (platform === 'ios' || platform === 'android') return platform;
-  return 'android';
+  return 'web';
 }
 
 function wrapCapacitorPlugin(plugin: CapacitorPluginLike): MobileNative {

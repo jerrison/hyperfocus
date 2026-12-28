@@ -811,7 +811,7 @@ export const mobileNotificationSettingsSchema = z.object({
   enabled: z.boolean().default(true),
   leadSeconds: z.number().int().min(0).max(3600).default(120),
   quietHours: mobileQuietHoursSchema.default({ enabled: false, startMinutes: 1320, endMinutes: 420 }),
-  hideDetails: z.boolean().default(false),
+  hideDetails: z.boolean().default(true),
 });
 export type MobileNotificationSettings = z.infer<typeof mobileNotificationSettingsSchema>;
 
@@ -833,7 +833,7 @@ export const mobileSettingsSchema = z.object({
     enabled: true,
     leadSeconds: 120,
     quietHours: { enabled: false, startMinutes: 1320, endMinutes: 420 },
-    hideDetails: false,
+    hideDetails: true,
   }),
   widgets: mobileWidgetSettingsSchema.default({ enabled: true }),
 });

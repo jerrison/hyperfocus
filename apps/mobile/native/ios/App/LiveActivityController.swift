@@ -22,7 +22,7 @@ final class LiveActivityController {
             chronometerBase: state.chronometerBase,
             status: state.status
         )
-        if let activity = Activity<FocusActivityAttributes>.activities.first {
+        if let activity = Activity<FocusActivityAttributes>.activities.first(where: { $0.activityState == .active }) {
             Task {
                 await activity.update(ActivityContent(state: contentState, staleDate: nil))
             }
@@ -52,14 +52,14 @@ final class LiveActivityController {
     func endAll() {
         Task {
             let dismissal = Date().addingTimeInterval(15 * 60)
-            for activity in Activity<FocusActivityAttributes>.activities {
+            for activity in Activity<FocusActivityAttributes>.activities where activity.activityState == .active {
                 await activity.end(nil, dismissalPolicy: .after(dismissal))
             }
         }
     }
 
     var activeCount: Int {
-        Activity<FocusActivityAttributes>.activities.count
+        Activity<FocusActivityAttributes>.activities.filter { $0.activityState == .active }.count
     }
 
     var activitiesEnabled: Bool {

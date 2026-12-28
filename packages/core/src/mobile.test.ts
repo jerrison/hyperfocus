@@ -109,7 +109,7 @@ describe('mobile settings', () => {
       enabled: true,
       leadSeconds: 120,
       quietHours: { enabled: false, startMinutes: 1320, endMinutes: 420 },
-      hideDetails: false,
+      hideDetails: true,
     });
     expect(settings.widgets.enabled).toBe(true);
   });
@@ -126,7 +126,7 @@ describe('mobile settings', () => {
       enabled: true,
       leadSeconds: 300,
       quietHours: { enabled: false, startMinutes: 1320, endMinutes: 420 },
-      hideDetails: false,
+      hideDetails: true,
     });
     expect(await getMobileSettings(store)).toEqual(next);
   });
@@ -355,6 +355,35 @@ describe('mobile widget snapshot', () => {
       '2026-12-27',
     ]);
     expect(snapshot.habitGrid.habits[0]?.cells).toEqual([false, false, false, false, true, true, true]);
+  });
+
+  it('keeps every block in the schedule so the next block survives a busy day', () => {
+    const blocks = Array.from({ length: 10 }, (_, index) =>
+      block({
+        title: `Block ${index + 1}`,
+        startTime: timestampFor('2026-12-27', 8 * 60 + index * 60),
+        endTime: timestampFor('2026-12-27', 9 * 60 + index * 60),
+      }),
+    );
+    const snapshot = buildWidgetSnapshot({
+      todayKey: '2026-12-27',
+      now: new Date(timestampFor('2026-12-27', 8 * 60 + 30)),
+      blocks,
+      tasks: [],
+      goals: [],
+      focusSessions: [],
+    });
+    expect(snapshot.schedule.items).toHaveLength(10);
+    expect(snapshot.schedule.next?.title).toBe('Block 1');
+    const late = buildWidgetSnapshot({
+      todayKey: '2026-12-27',
+      now: new Date(timestampFor('2026-12-27', 16 * 60 + 30)),
+      blocks,
+      tasks: [],
+      goals: [],
+      focusSessions: [],
+    });
+    expect(late.schedule.next?.title).toBe('Block 9');
   });
 
   it('counts an active focus session toward today’s focused time', () => {

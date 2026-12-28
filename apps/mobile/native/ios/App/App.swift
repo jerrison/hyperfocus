@@ -11,10 +11,7 @@ struct CapacitorApp: App {
             CapacitorView()
                 .ignoresSafeArea()
                 .onOpenURL { url in
-                    if let intent = DeepLink.pendingIntent(for: url) {
-                        SuperfocusStore.shared.setPendingIntent(intent)
-                        SuperfocusNativePlugin.dispatchIntent()
-                    }
+                    SuperfocusDeepLinks.handle(url)
                     SceneDelegateProxy.shared.handle(openURL: url)
                 }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in

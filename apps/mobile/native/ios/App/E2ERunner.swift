@@ -19,6 +19,8 @@ final class E2ERunner: NSObject, WKScriptMessageHandler {
     func start() {
         guard !started, let webView else { return }
         started = true
+        try? FileManager.default.removeItem(at: e2eDir)
+        try? FileManager.default.createDirectory(at: e2eDir, withIntermediateDirectories: true)
         webView.configuration.userContentController.add(self, name: "superfocusE2E")
         waitForAppReady(webView: webView, attempts: 0)
     }
@@ -52,7 +54,7 @@ final class E2ERunner: NSObject, WKScriptMessageHandler {
                 self.writeResult(["passed": 0, "failed": 1, "errors": ["Helper injection failed: \(error.localizedDescription)"], "logs": []])
                 return
             }
-            webView.evaluateJavaScript(script) { _, error in
+            webView.evaluateJavaScript("(function(){\n\(script)\n})();") { _, error in
                 if let error {
                     self.writeResult(["passed": 0, "failed": 1, "errors": ["Script injection failed: \(error.localizedDescription)"], "logs": []])
                 }

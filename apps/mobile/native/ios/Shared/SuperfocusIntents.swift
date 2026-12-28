@@ -50,13 +50,13 @@ struct StartFocusIntent: AppIntent {
     }
 }
 
-struct OpenStatsIntent: AppIntent {
-    static var title: LocalizedStringResource = "Open stats"
-    static var description = IntentDescription("Open Superfocus stats for today and this week.")
+struct CoachIntent: AppIntent {
+    static var title: LocalizedStringResource = "Coach"
+    static var description = IntentDescription("Open Superfocus coach to talk through your week.")
     static var openAppWhenRun: Bool = true
 
     func perform() async throws -> some IntentResult {
-        SuperfocusIntentWriter.open("stats")
+        SuperfocusIntentWriter.open("coach")
         return .result()
     }
 }

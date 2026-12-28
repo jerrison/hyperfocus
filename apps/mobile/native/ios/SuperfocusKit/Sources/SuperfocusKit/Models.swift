@@ -261,6 +261,18 @@ public struct MobileReminder: Codable, Equatable {
     }
 }
 
+public struct MobileQuietHours: Codable, Equatable {
+    public var enabled: Bool
+    public var startMinutes: Int
+    public var endMinutes: Int
+
+    public init(enabled: Bool = false, startMinutes: Int = 1320, endMinutes: Int = 420) {
+        self.enabled = enabled
+        self.startMinutes = startMinutes
+        self.endMinutes = endMinutes
+    }
+}
+
 public struct BlockingConfig: Codable, Equatable {
     public var enabled: Bool
     public var mode: String

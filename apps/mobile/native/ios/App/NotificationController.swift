@@ -28,10 +28,10 @@ enum NotificationController {
 
     static func rescheduleFromStore() {
         let store = SuperfocusStore.shared
-        reschedule(reminders: store.reminders(), hideDetails: store.hideDetails())
+        reschedule(reminders: store.reminders(), hideDetails: store.hideDetails(), quietHours: store.quietHours())
     }
 
-    static func reschedule(reminders: [MobileReminder], hideDetails: Bool) {
+    static func reschedule(reminders: [MobileReminder], hideDetails: Bool, quietHours: MobileQuietHours? = nil) {
         lock.lock()
         generation += 1
         let current = generation
@@ -64,7 +64,8 @@ enum NotificationController {
                 reminders: reminders,
                 now: Date(),
                 timeZone: .current,
-                hideDetails: hideDetails
+                hideDetails: hideDetails,
+                quietHours: quietHours
             )
             for item in planned {
                 center.add(makeRequest(for: item, hideDetails: hideDetails), withCompletionHandler: nil)
@@ -113,7 +114,8 @@ enum NotificationController {
             startMinutes: startMinutes,
             clock24: clock24,
             startMs: startMs,
-            nowMs: Date().timeIntervalSince1970 * 1000
+            nowMs: Date().timeIntervalSince1970 * 1000,
+            hideDetails: hideDetails
         )
         content.sound = .default
         content.threadIdentifier = "superfocus-reminders"

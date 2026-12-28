@@ -1187,7 +1187,14 @@ describe('Mobile companion shell', () => {
     expect(end).toHaveValue('07:00');
     fireEvent.change(start, { target: { value: '23:30' } });
     fireEvent.change(end, { target: { value: '06:15' } });
-    fireEvent.click(within(overlay).getByRole('switch', { name: 'Hide block details in notifications' }));
+    const hideDetails = within(overlay).getByRole('switch', { name: 'Hide block details in notifications' });
+    expect(hideDetails).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(hideDetails);
+    await waitFor(async () => {
+      const settings = (await storage.get('mobileSettings', 'mobile')) as MobileSettings;
+      expect(settings.notifications.hideDetails).toBe(false);
+    });
+    fireEvent.click(hideDetails);
 
     await waitFor(async () => {
       const settings = (await storage.get('mobileSettings', 'mobile')) as MobileSettings;

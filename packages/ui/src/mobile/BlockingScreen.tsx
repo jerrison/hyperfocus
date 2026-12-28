@@ -358,7 +358,7 @@ export function BlockingScreen({ onBack }: BlockingScreenProps) {
             <p className="text-caption text-muted-foreground">
               {blocking?.mode === 'allow'
                 ? isIOS
-                  ? 'Every other app is shielded during focus. Superfocus and system apps stay available.'
+                  ? 'Every other app is shielded during focus. Superfocus and system apps stay available; categories and websites are ignored in allow mode.'
                   : 'Every other app is blocked during focus. System apps, the launcher, permission dialogs and Superfocus stay available.'
                 : isIOS
                   ? 'Selected apps are shielded during focus. Everything else stays available.'
@@ -382,7 +382,9 @@ export function BlockingScreen({ onBack }: BlockingScreenProps) {
                     ? "Screen Time blocking needs Apple's Family Controls entitlement. This build doesn't include it, so app blocking is unavailable."
                     : !status.screenTime
                       ? "Allow Screen Time access first, then choose apps in Apple's picker."
-                      : "Choose apps, categories or websites in Apple's Screen Time picker. Superfocus only stores opaque tokens and never sees your usage."}
+                      : blocking?.mode === 'allow'
+                        ? "Choose the apps to allow in Apple's Screen Time picker. Superfocus only stores opaque tokens and never sees your usage."
+                        : "Choose apps, categories or websites in Apple's Screen Time picker. Superfocus only stores opaque tokens and never sees your usage."}
                 </p>
                 <button
                   type="button"

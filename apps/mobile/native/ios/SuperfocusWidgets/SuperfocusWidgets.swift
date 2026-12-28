@@ -161,7 +161,7 @@ struct ScheduleWidgetView: View {
             .padding(14)
             .widgetURL(URL(string: "superfocus://calendar")!)
         case let .ready(snapshot, next):
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     WidgetHeader(title: "Up next", palette: palette)
                     Spacer()
@@ -190,7 +190,7 @@ struct ScheduleWidgetView: View {
                 }
                 if family != .systemSmall {
                     Divider().overlay(palette.border)
-                    let limit = family == .systemLarge ? 5 : 3
+                    let limit = family == .systemLarge ? 5 : 2
                     let items = Array(snapshot.schedule.items.prefix(limit))
                     if items.isEmpty {
                         Text("No blocks today")
@@ -226,7 +226,7 @@ struct ScheduleWidgetView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(14)
+            .padding(12)
             .widgetURL(WidgetPlanner.scheduleTargetURL(next))
         }
     }
@@ -332,7 +332,7 @@ struct HabitWidgetView: View {
                 url: URL(string: "superfocus://tasks")!
             )
         case let .ready(snapshot, _):
-            let habits = Array(snapshot.habits.prefix(family == .systemSmall ? 2 : 3))
+            let habits = Array(snapshot.habits.prefix(2))
             VStack(alignment: .leading, spacing: 4) {
                 WidgetHeader(title: "Habits", palette: palette)
                 if habits.isEmpty {
@@ -453,7 +453,7 @@ struct HabitGridWidgetView: View {
             )
         case let .ready(snapshot, _):
             let grid = snapshot.habitGrid
-            let rows = Array(grid.habits.prefix(family == .systemLarge ? 6 : 4))
+            let rows = Array(grid.habits.prefix(family == .systemLarge ? 6 : 3))
             VStack(alignment: .leading, spacing: 6) {
                 WidgetHeader(title: "Habit grid", palette: palette)
                 if rows.isEmpty {
@@ -532,7 +532,7 @@ struct QuickActionsWidgetView: View {
 
     var body: some View {
         let palette = WidgetPalette(colorScheme)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             WidgetHeader(title: "Quick actions", palette: palette)
             if family == .systemSmall {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
@@ -550,7 +550,7 @@ struct QuickActionsWidgetView: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(14)
+        .padding(12)
         .widgetURL(URL(string: "superfocus://quick-add")!)
     }
 
@@ -567,7 +567,7 @@ struct QuickActionsWidgetView: View {
                     .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
-            .padding(.vertical, compact ? 6 : 10)
+            .padding(.vertical, compact ? 2 : 10)
             .background(palette.surface)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }

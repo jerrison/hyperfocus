@@ -34,9 +34,22 @@ public enum ReminderPlanner {
         "\(leadCopy(leadSeconds)) · \(formatMinutes(startMinutes, clock24: clock24))"
     }
 
-    public static func snoozeBody(startMinutes: Int, clock24: Bool, startMs: Double, nowMs: Double) -> String {
+    public static func snoozeBody(startMinutes: Int, clock24: Bool, startMs: Double, nowMs: Double, hideDetails: Bool = false) -> String {
+        if hideDetails { return "Snoozed 5 minutes. Tap to focus." }
         let prefix = nowMs < startMs ? "starts " : "started "
         return "Snoozed 5 minutes · \(prefix)\(formatMinutes(startMinutes, clock24: clock24))"
+    }
+
+    public static func isInQuietHours(atMs: Double, quietHours: MobileQuietHours?, timeZone: TimeZone) -> Bool {
+        guard let quietHours, quietHours.enabled else { return false }
+        let start = ((quietHours.startMinutes % 1440) + 1440) % 1440
+        let end = ((quietHours.endMinutes % 1440) + 1440) % 1440
+        if start == end { return false }
+        let date = Date(timeIntervalSince1970: atMs / 1000)
+        let components = calendar(timeZone: timeZone).dateComponents([.hour, .minute], from: date)
+        let minutes = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+        if start < end { return minutes >= start && minutes < end }
+        return minutes >= start || minutes < end
     }
 
     private static func calendar(timeZone: TimeZone) -> Calendar {
@@ -214,6 +227,7 @@ public enum ReminderPlanner {
         now: Date,
         timeZone: TimeZone,
         hideDetails: Bool,
+        quietHours: MobileQuietHours? = nil,
         limit: Int = maxScheduled
     ) -> [PlannedReminder] {
         let nowMs = now.timeIntervalSince1970 * 1000
@@ -241,6 +255,7 @@ public enum ReminderPlanner {
                 }
             }
             if at <= nowMs { continue }
+            if isInQuietHours(atMs: at, quietHours: quietHours, timeZone: timeZone) { continue }
             if seen.contains(id) { continue }
             seen.insert(id)
             let start = atMs(occurrenceDate: occurrenceDate, startMinutes: reminder.startMinutes, leadSeconds: 0, timeZone: timeZone) ?? reminder.startMs

@@ -27,6 +27,7 @@ public enum WidgetPlanner {
         if snapshot.todayKey != dateKey(now, timeZone: timeZone) { return .stale }
         let nowMinutes = minutes(now, timeZone: timeZone)
         let next = snapshot.schedule.items.first { !$0.completed && $0.endMinutes > nowMinutes }
+            ?? snapshot.schedule.next.flatMap { !$0.completed && $0.endMinutes > nowMinutes ? $0 : nil }
         return .ready(snapshot: snapshot, next: next)
     }
 

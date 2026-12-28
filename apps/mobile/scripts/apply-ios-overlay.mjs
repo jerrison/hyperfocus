@@ -29,7 +29,7 @@ if (!(await exists(pbxprojPath))) {
 }
 
 const copies = [
-  ['App', 'App', ['App.swift', 'AppDelegate.swift', 'CapacitorView.swift', 'AppShortcuts.swift', 'Entitlements.swift', 'E2ERunner.swift', 'LiveActivityController.swift', 'NotificationController.swift', 'ScreenTimeController.swift', 'SpeechController.swift', 'SuperfocusNativePlugin.swift', 'Info.plist', 'App.entitlements', 'e2e-helper.js', 'e2e-script.js']],
+  ['App', 'App', ['App.swift', 'AppDelegate.swift', 'CapacitorView.swift', 'AppShortcuts.swift', 'Entitlements.swift', 'E2ERunner.swift', 'LiveActivityController.swift', 'NotificationController.swift', 'SceneDelegate.swift', 'ScreenTimeController.swift', 'SpeechController.swift', 'SuperfocusNativePlugin.swift', 'Info.plist', 'App.entitlements', 'e2e-helper.js', 'e2e-script.js']],
   ['Shared', 'Shared', ['SuperfocusIntents.swift']],
   ['SuperfocusWidgets', 'SuperfocusWidgets', ['SuperfocusWidgetsBundle.swift', 'SuperfocusWidgets.swift', 'FocusLiveActivity.swift', 'Info.plist', 'SuperfocusWidgets.entitlements']],
   ['SuperfocusShare', 'SuperfocusShare', ['ShareViewController.swift', 'Info.plist', 'SuperfocusShare.entitlements']],
@@ -57,7 +57,12 @@ for (const file of ['Checks.swift', 'main.swift']) {
 
 let pbxproj = await readFile(pbxprojPath, 'utf8');
 
-if (pbxproj.includes('SuperfocusWidgets')) {
+const overlayMarkers = [
+  'SuperfocusWidgets.appex in Embed App Extensions',
+  'SuperfocusShare.appex in Embed App Extensions',
+  'XCLocalSwiftPackageReference "SuperfocusKit"',
+];
+if (overlayMarkers.every((marker) => pbxproj.includes(marker))) {
   console.log('Applied Superfocus iOS native overlay to apps/mobile/ios (project already patched).');
   process.exit(0);
 }
@@ -593,6 +598,10 @@ pbxproj = pbxproj.replaceAll(
 \t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 17.0;`,
 );
 pbxproj = pbxproj.replaceAll('IPHONEOS_DEPLOYMENT_TARGET = 16.0;', 'IPHONEOS_DEPLOYMENT_TARGET = 17.0;');
+pbxproj = pbxproj.replaceAll(
+  /\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = [^;]+;/g,
+  '\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = me.superfocus.clone;',
+);
 
 function targetConfig(idValue, name, settings) {
   return `\t\t${idValue} /* ${name} */ = {

@@ -35,6 +35,7 @@ public class SuperfocusNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "stopSpeech", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getDebugState", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "debugBack", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "debugOpenUrl", returnType: CAPPluginReturnPromise),
     ]
 
     private static weak var activeInstance: SuperfocusNativePlugin?
@@ -79,7 +80,7 @@ public class SuperfocusNativePlugin: CAPPlugin, CAPBridgedPlugin {
             let notifications = settings.authorizationStatus == .authorized
                 || settings.authorizationStatus == .provisional
                 || settings.authorizationStatus == .ephemeral
-            let microphone = AVAudioSession.sharedInstance().recordPermission == .granted
+            let microphone = AVAudioApplication.shared.recordPermission == .granted
             let screenTime = ScreenTimeController.shared.status()
             let payload: [String: Any] = [
                 "accessibility": false,
@@ -110,7 +111,7 @@ public class SuperfocusNativePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    @objc func requestPermissions(_ call: CAPPluginCall) {
+    @objc override public func requestPermissions(_ call: CAPPluginCall) {
         let wantsNotifications = call.getBool("notifications", false)
         let wantsMicrophone = call.getBool("microphone", false)
         let wantsScreenTime = call.getBool("screenTime", false)
@@ -223,10 +224,22 @@ public class SuperfocusNativePlugin: CAPPlugin, CAPBridgedPlugin {
             if let blockIds = call.getArray("blockIds", String.self) {
                 SuperfocusStore.shared.saveActiveBlockIds(blockIds)
             }
-            let hideDetails = call.getBool("hideDetails", false)
+            let hideDetails = call.getBool("hideDetails", true)
             SuperfocusStore.shared.saveHideDetails(hideDetails)
+            var quietHours: MobileQuietHours?
+            if let rawQuietHours = call.options["quietHours"], !(rawQuietHours is NSNull) {
+                let data = try JSONSerialization.data(withJSONObject: rawQuietHours)
+                quietHours = try JSONDecoder().decode(MobileQuietHours.self, from: data)
+            }
+            if let quietHours {
+                SuperfocusStore.shared.saveQuietHours(quietHours)
+            }
             SuperfocusStore.shared.saveReminders(reminders)
-            NotificationController.reschedule(reminders: reminders, hideDetails: hideDetails)
+            NotificationController.reschedule(
+                reminders: reminders,
+                hideDetails: hideDetails,
+                quietHours: quietHours ?? SuperfocusStore.shared.quietHours()
+            )
             call.resolve()
         } catch {
             call.reject("Invalid reminders", "INVALID_REMINDERS")
@@ -276,7 +289,6 @@ public class SuperfocusNativePlugin: CAPPlugin, CAPBridgedPlugin {
             if let controller = self.bridge?.viewController as? CAPBridgeViewController {
                 controller.setStatusBarStyle(dark ? .lightContent : .darkContent)
                 controller.setNeedsStatusBarAppearanceUpdate()
-                controller.view.window?.overrideUserInterfaceStyle = dark ? .dark : .light
             }
             call.resolve()
         }
@@ -291,7 +303,7 @@ public class SuperfocusNativePlugin: CAPPlugin, CAPBridgedPlugin {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let file = directory.appendingPathComponent(fileName)
             try content.write(to: file, atomically: true, encoding: .utf8)
-            call.resolve(["path": "On My iPhone › Superfocus Clone › \(fileName)"])
+            call.resolve(["path": "On My iPhone › Superfocus Clone › Superfocus › \(fileName)"])
         } catch {
             call.reject("Could not save export", "EXPORT_FAILED")
         }
@@ -402,6 +414,15 @@ public class SuperfocusNativePlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func debugBack(_ call: CAPPluginCall) {
         SuperfocusNativePlugin.dispatchBack()
+        call.resolve()
+    }
+
+    @objc func debugOpenUrl(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw) else {
+            call.reject("Invalid URL", "INVALID_URL")
+            return
+        }
+        SuperfocusDeepLinks.handle(url)
         call.resolve()
     }
 }

@@ -1,4 +1,5 @@
 import UIKit
+import Capacitor
 import UserNotifications
 import SuperfocusKit
 
@@ -46,6 +47,9 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         configurationForConnecting connectingSceneSession: UISceneSession,
         options: UIScene.ConnectionOptions
     ) -> UISceneConfiguration {
+        if let shortcut = options.shortcutItem {
+            SuperfocusQuickActions.handle(shortcut.type)
+        }
         let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         configuration.delegateClass = SceneDelegate.self
         return configuration
@@ -108,5 +112,30 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
             SuperfocusNativePlugin.dispatchIntent()
         }
         completionHandler()
+    }
+}
+
+enum SuperfocusDeepLinks {
+    static func handle(_ url: URL) {
+        guard let intent = DeepLink.pendingIntent(for: url) else { return }
+        SuperfocusStore.shared.setPendingIntent(intent)
+        SuperfocusNativePlugin.dispatchIntent()
+    }
+}
+
+enum SuperfocusQuickActions {
+    static let types: [String: String] = [
+        "me.superfocus.clone.quick-add": "quick-add",
+        "me.superfocus.clone.braindump": "braindump",
+        "me.superfocus.clone.focus": "focus",
+        "me.superfocus.clone.coach": "coach",
+    ]
+
+    @discardableResult
+    static func handle(_ type: String) -> Bool {
+        guard let path = types[type] else { return false }
+        SuperfocusStore.shared.setPendingIntent(PendingIntent(action: "openUrl", url: "superfocus://\(path)"))
+        SuperfocusNativePlugin.dispatchIntent()
+        return true
     }
 }

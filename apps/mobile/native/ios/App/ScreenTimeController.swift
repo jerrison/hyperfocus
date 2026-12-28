@@ -29,8 +29,9 @@ final class ScreenTimeController {
             DispatchQueue.main.async { completion() }
             return
         }
-        AuthorizationCenter.shared.requestAuthorization(for: .individual) { _ in
-            DispatchQueue.main.async { completion() }
+        Task { @MainActor in
+            _ = try? await AuthorizationCenter.shared.requestAuthorization(for: .individual)
+            completion()
         }
     }
 
@@ -87,7 +88,7 @@ final class ScreenTimeController {
     }
 
     func applyShields() {
-        guard isAvailable else { return }
+        guard isAvailable, isAuthorized else { return }
         let config = store.blockingConfig() ?? BlockingConfig()
         let settings = ManagedSettingsStore()
         guard BlockingPolicy.shouldShield(config) else {
@@ -100,11 +101,7 @@ final class ScreenTimeController {
         if BlockingPolicy.mode(config) == "allow" {
             settings.shield.applications = nil
             settings.shield.webDomains = nil
-            if selection.applicationTokens.isEmpty {
-                settings.shield.applicationCategories = nil
-            } else {
-                settings.shield.applicationCategories = .all(except: selection.applicationTokens)
-            }
+            settings.shield.applicationCategories = .all(except: selection.applicationTokens)
         } else {
             settings.shield.applications = selection.applicationTokens.isEmpty ? nil : selection.applicationTokens
             settings.shield.applicationCategories = selection.categoryTokens.isEmpty ? nil : .specific(selection.categoryTokens)

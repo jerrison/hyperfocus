@@ -359,7 +359,7 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 border-t border-border-subtle px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+      <div className="flex shrink-0 items-center gap-2 border-t border-border-subtle px-4 pt-3 pb-3">
         <button
           type="button"
           aria-label={speech.listening ? 'Stop listening' : 'Start listening'}

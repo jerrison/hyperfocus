@@ -46,6 +46,7 @@ do {
     runner.equal(ReminderPlanner.body(leadSeconds: 0, startMinutes: 9 * 60, clock24: true), "Starts now · 09:00", "body now")
     runner.equal(ReminderPlanner.snoozeBody(startMinutes: 11 * 60, clock24: true, startMs: 1_000_000, nowMs: 940_000), "Snoozed 5 minutes · starts 11:00", "snooze before")
     runner.equal(ReminderPlanner.snoozeBody(startMinutes: 11 * 60, clock24: true, startMs: 1_000_000, nowMs: 1_060_000), "Snoozed 5 minutes · started 11:00", "snooze after")
+    runner.equal(ReminderPlanner.snoozeBody(startMinutes: 11 * 60, clock24: true, startMs: 1_000_000, nowMs: 940_000, hideDetails: true), "Snoozed 5 minutes. Tap to focus.", "hidden snooze body")
 
     let utcZone = zone("UTC")
     runner.equal(ReminderPlanner.nextOccurrenceDate(rule: "FREQ=DAILY", seriesStartKey: "2026-12-27", afterDate: "2026-12-27", exceptions: [], timeZone: utcZone), "2026-12-28", "daily")
@@ -118,6 +119,25 @@ do {
     let limited = ReminderPlanner.plan(reminders: many, now: midnightUTC, timeZone: utcZone, hideDetails: false)
     runner.equal(limited.count, ReminderPlanner.maxScheduled, "pending notification limit")
     runner.equal(limited.first?.title, "Block 0", "earliest first")
+
+    let quietMorning = MobileQuietHours(enabled: true, startMinutes: 8 * 60, endMinutes: 10 * 60)
+    let quietNow = date(2026, 12, 27, 7, 0, utcZone)
+    let nineAm = MobileReminder(
+        id: "b3:2026-12-27", blockId: "b3", occurrenceDate: "2026-12-27", title: "Nine am",
+        body: "Starts in 2 minutes · 09:00", atMs: 0, startMs: 0, startMinutes: 9 * 60, leadSeconds: 120, seriesStartDate: "2026-12-27"
+    )
+    let elevenAm = MobileReminder(
+        id: "b4:2026-12-27", blockId: "b4", occurrenceDate: "2026-12-27", title: "Eleven am",
+        body: "Starts in 2 minutes · 11:00", atMs: 0, startMs: 0, startMinutes: 11 * 60, leadSeconds: 120, seriesStartDate: "2026-12-27"
+    )
+    let quietPlanned = ReminderPlanner.plan(reminders: [nineAm, elevenAm], now: quietNow, timeZone: utcZone, hideDetails: true, quietHours: quietMorning)
+    runner.equal(quietPlanned.map(\.id), ["b4:2026-12-27"], "quiet hours skip reminders inside the window")
+    let quietOff = ReminderPlanner.plan(reminders: [nineAm, elevenAm], now: quietNow, timeZone: utcZone, hideDetails: true, quietHours: MobileQuietHours(enabled: false, startMinutes: 8 * 60, endMinutes: 10 * 60))
+    runner.equal(quietOff.map(\.id), ["b3:2026-12-27", "b4:2026-12-27"], "disabled quiet hours keep reminders")
+    let overnight = MobileQuietHours(enabled: true, startMinutes: 22 * 60, endMinutes: 7 * 60)
+    runner.check(ReminderPlanner.isInQuietHours(atMs: ReminderPlanner.atMs(occurrenceDate: "2026-12-27", startMinutes: 23 * 60, leadSeconds: 0, timeZone: utcZone)!, quietHours: overnight, timeZone: utcZone), "overnight quiet hours late evening")
+    runner.check(ReminderPlanner.isInQuietHours(atMs: ReminderPlanner.atMs(occurrenceDate: "2026-12-28", startMinutes: 6 * 60 + 59, leadSeconds: 0, timeZone: utcZone)!, quietHours: overnight, timeZone: utcZone), "overnight quiet hours early morning")
+    runner.check(!ReminderPlanner.isInQuietHours(atMs: ReminderPlanner.atMs(occurrenceDate: "2026-12-28", startMinutes: 7 * 60, leadSeconds: 0, timeZone: utcZone)!, quietHours: overnight, timeZone: utcZone), "overnight quiet hours end is exclusive")
 }
 
 // MARK: - BlockingPolicy
@@ -168,8 +188,14 @@ do {
     let config = BlockingConfig(enabled: true, mode: "allow", packages: [], focusActive: true, focusLabel: "Deep work", paused: false)
     store.saveBlockingConfig(config)
     runner.equal(store.blockingConfig(), config, "blocking config round trip")
+    runner.check(store.hideDetails(), "hide details defaults to private")
+    store.saveHideDetails(false)
+    runner.check(!store.hideDetails(), "hide details off round trip")
     store.saveHideDetails(true)
     runner.check(store.hideDetails(), "hide details round trip")
+    let quietHours = MobileQuietHours(enabled: true, startMinutes: 8 * 60, endMinutes: 10 * 60)
+    store.saveQuietHours(quietHours)
+    runner.equal(store.quietHours(), quietHours, "quiet hours round trip")
     store.saveActiveBlockIds(["b1", "b2"])
     runner.equal(store.activeBlockIds(), ["b1", "b2"], "active block ids round trip")
     store.setPendingIntent(PendingIntent(action: "share", text: "Hello", image: "data:image/png;base64,AA"))
@@ -243,6 +269,17 @@ do {
         runner.check(noneNext == nil, "no next block after schedule ends")
     } else {
         runner.check(false, "ready snapshot expected after all")
+    }
+
+    let truncated = WidgetSnapshot(
+        generatedAt: "2026-12-21T10:30:00.000Z",
+        todayKey: "2026-12-21",
+        schedule: WidgetSchedule(next: items[2], items: Array(items.prefix(1)))
+    )
+    if case let .ready(_, fallbackNext) = WidgetPlanner.resolve(truncated, now: now, timeZone: utc) {
+        runner.equal(fallbackNext?.title, "Later block", "next falls back to the snapshot next when items are truncated")
+    } else {
+        runner.check(false, "ready snapshot expected for truncated items")
     }
 
     let refresh = WidgetPlanner.nextRefreshDate(snapshot, now: now, timeZone: utc)

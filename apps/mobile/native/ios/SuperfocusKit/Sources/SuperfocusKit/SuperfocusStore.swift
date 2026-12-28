@@ -9,6 +9,7 @@ public struct SuperfocusStore {
     public static let blockingSelectionKey = "blockingSelection"
     public static let pendingIntentKey = "pendingIntent"
     public static let hideDetailsKey = "hideDetails"
+    public static let quietHoursKey = "quietHours"
     public static let liveActivityStateKey = "liveActivityState"
     public static let sharedImagesDirectory = "shared-images"
 
@@ -85,7 +86,16 @@ public struct SuperfocusStore {
     }
 
     public func hideDetails() -> Bool {
-        defaults.bool(forKey: Self.hideDetailsKey)
+        if defaults.object(forKey: Self.hideDetailsKey) == nil { return true }
+        return defaults.bool(forKey: Self.hideDetailsKey)
+    }
+
+    public func saveQuietHours(_ value: MobileQuietHours) {
+        save(value, forKey: Self.quietHoursKey)
+    }
+
+    public func quietHours() -> MobileQuietHours? {
+        load(MobileQuietHours.self, forKey: Self.quietHoursKey)
     }
 
     public func saveLiveActivityState(_ state: LiveActivityState) {
