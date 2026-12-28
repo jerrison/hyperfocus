@@ -1,6 +1,6 @@
 import { addDays, addMonths, dateKeyOfTimestamp, endOfMonth, endOfWeekOn, startOfMonth, startOfWeekOn, type WeekStart } from './date';
 import { computeCoachRead, type CoachRead } from './coach';
-import type { Block, DateKey, FocusSession, Goal, Milestone, Season, Task } from './domain';
+import type { Block, DateKey, EnergyRating, FocusSession, Goal, Milestone, Season, Task } from './domain';
 import { computeFocusScore } from './focusScore';
 import type { GoalId } from './ids';
 import { expandBlocks } from './recurrence';
@@ -14,6 +14,17 @@ export const STATS_PERIODS: readonly { id: StatsPeriod; label: string }[] = [
   { id: 'month', label: 'Month' },
   { id: 'season', label: 'Season' },
 ];
+
+export const HABIT_SUMMARY_DAY_OPTIONS = [7, 14, 30] as const;
+export type HabitSummaryDays = (typeof HABIT_SUMMARY_DAY_OPTIONS)[number];
+
+export function normalizeHabitSummaryDays(days: number | undefined): HabitSummaryDays {
+  if (days === undefined || !Number.isFinite(days)) return 7;
+  return HABIT_SUMMARY_DAY_OPTIONS.reduce<HabitSummaryDays>(
+    (best, option) => (Math.abs(option - days) < Math.abs(best - days) ? option : best),
+    7,
+  );
+}
 
 export interface StatsRange {
   start: DateKey;
@@ -64,6 +75,8 @@ export interface StatsDay {
   dateKey: DateKey;
   focusedMinutes: number;
   focusScore: number;
+  completedMinutes: number;
+  plannedMinutes: number;
 }
 
 export interface StatsEnergy {
@@ -89,7 +102,7 @@ export interface StatsSummary {
   openTasks: number;
   whereTimeWent: StatsGoalTime[];
   habits: StatsHabit[];
-  habitSummaryDays: number;
+  habitSummaryDays: HabitSummaryDays;
   energy: StatsEnergy;
   daily: StatsDay[];
   hasData: boolean;
@@ -121,11 +134,11 @@ function daysBetween(start: DateKey, end: DateKey): DateKey[] {
   return days;
 }
 
-function lastSevenDays(todayKey: DateKey): DateKey[] {
-  return Array.from({ length: 7 }, (_, index) => addDays(todayKey, index - 6));
+function lastNDays(todayKey: DateKey, count: number): DateKey[] {
+  return Array.from({ length: count }, (_, index) => addDays(todayKey, index - (count - 1)));
 }
 
-function previousRangeOf(period: StatsPeriod, range: StatsRange): { start: DateKey; end: DateKey } {
+function previousRangeOf(period: StatsPeriod, range: Pick<StatsRange, 'start' | 'end'>): { start: DateKey; end: DateKey } {
   if (period === 'today') {
     const yesterday = addDays(range.start, -1);
     return { start: yesterday, end: yesterday };
@@ -135,11 +148,21 @@ function previousRangeOf(period: StatsPeriod, range: StatsRange): { start: DateK
   }
   if (period === 'month') {
     const previousMonth = addMonths(range.start, -1);
-    return { start: startOfMonth(previousMonth), end: endOfMonth(previousMonth) };
+    return { start: previousMonth, end: endOfMonth(previousMonth) };
   }
   const length = daysBetween(range.start, range.end).length;
   const end = addDays(range.start, -1);
   return { start: addDays(end, -(length - 1)), end };
+}
+
+function scoreFromMinutes(completedMinutes: number, totalMinutes: number): number | null {
+  if (totalMinutes === 0) return null;
+  return Math.max(0, Math.min(100, Math.round((completedMinutes / totalMinutes) * 100)));
+}
+
+function addEnergyRating(energy: StatsEnergy, rating: EnergyRating | null): void {
+  if (rating === 'energizing') energy.energizing += 1;
+  else if (rating === 'draining') energy.draining += 1;
 }
 
 function focusScoreForDays(
@@ -164,10 +187,8 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
   const hasRange = input.period !== 'season' || input.season !== null;
   const days = hasRange ? daysBetween(range.start, range.end) : [];
   const daySet = new Set(days);
-  const habitSummaryDays = Math.max(1, Math.round(input.habitSummaryDays ?? 7));
-  const recentDays = Array.from({ length: habitSummaryDays }, (_, index) =>
-    addDays(input.todayKey, index - (habitSummaryDays - 1)),
-  );
+  const habitSummaryDays = normalizeHabitSummaryDays(input.habitSummaryDays);
+  const recentDays = lastNDays(input.todayKey, habitSummaryDays);
   const goalById = new Map(input.goals.map((goal) => [goal.id, goal]));
   const blockById = new Map(input.blocks.map((block) => [block.id, block]));
   const taskById = new Map(input.tasks.map((task) => [task.id, task]));
@@ -218,44 +239,45 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
       dateKey,
       focusedMinutes: Math.round((focusedByDay.get(dateKey) ?? 0) / 60_000),
       focusScore: score.score,
+      completedMinutes: score.detail.completedMinutes,
+      plannedMinutes: score.detail.totalMinutes,
     };
   });
-  const focusScore = totalMinutes === 0 ? 0 : Math.max(0, Math.min(100, Math.round((completedMinutes / totalMinutes) * 100)));
+  const focusScore = scoreFromMinutes(completedMinutes, totalMinutes) ?? 0;
   const previousRange = previousRangeOf(input.period, range);
-  const previous = focusScoreForDays(daysBetween(previousRange.start, previousRange.end), input.blocks, input.tasks);
-  const previousFocusScore =
-    previous.totalMinutes === 0
-      ? null
-      : Math.max(0, Math.min(100, Math.round((previous.completedMinutes / previous.totalMinutes) * 100)));
+  const previous = hasRange
+    ? focusScoreForDays(daysBetween(previousRange.start, previousRange.end), input.blocks, input.tasks)
+    : { completedMinutes: 0, totalMinutes: 0 };
+  const previousFocusScore = scoreFromMinutes(previous.completedMinutes, previous.totalMinutes);
   const focusScoreTrend = previousFocusScore === null || totalMinutes === 0 ? null : focusScore - previousFocusScore;
 
   const energy: StatsEnergy = { energizing: 0, draining: 0, total: 0 };
-  const ratedSessionBlockIds = new Set<string>();
+  const ratedBlockIds = new Set<string>();
   for (const session of endedSessions) {
-    if (session.energyRating === 'energizing') {
-      energy.energizing += 1;
-      if (session.blockId) ratedSessionBlockIds.add(session.blockId);
-    } else if (session.energyRating === 'draining') {
-      energy.draining += 1;
-      if (session.blockId) ratedSessionBlockIds.add(session.blockId);
-    }
+    if (!session.energyRating) continue;
+    addEnergyRating(energy, session.energyRating);
+    if (session.blockId) ratedBlockIds.add(session.blockId);
   }
   const ratedOccurrences = hasRange
     ? expandBlocks([...input.blocks], range.start, range.end).filter(
         (occurrence) => occurrence.dateKey >= range.start && occurrence.dateKey <= range.end,
       )
     : [];
-  const ratedBlockIds = new Set<string>();
   for (const occurrence of ratedOccurrences) {
     const ratedBlock = occurrence.block;
-    if (!ratedBlock.energyRating || ratedSessionBlockIds.has(ratedBlock.id) || ratedBlockIds.has(ratedBlock.id)) continue;
+    if (!ratedBlock.energyRating || ratedBlockIds.has(ratedBlock.id)) continue;
     ratedBlockIds.add(ratedBlock.id);
-    if (ratedBlock.energyRating === 'energizing') energy.energizing += 1;
-    else if (ratedBlock.energyRating === 'draining') energy.draining += 1;
+    addEnergyRating(energy, ratedBlock.energyRating);
   }
   energy.total = energy.energizing + energy.draining;
 
-  const goalMs = new Map<string, { goalId: string | null; goalName: string; color: string; ms: number }>();
+  interface GoalMs {
+    goalId: string | null;
+    goalName: string;
+    color: string;
+    ms: number;
+  }
+  const goalMs = new Map<string, GoalMs>();
   const addGoalMs = (goalId: GoalId | null, ms: number) => {
     if (ms <= 0) return;
     const goal = goalId ? goalById.get(goalId) : undefined;
@@ -316,7 +338,7 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
   ).length;
   const openTasks = input.tasks.filter((task) => !task.isHabit && task.completedAt === null).length;
 
-  const sevenDays = lastSevenDays(input.todayKey);
+  const sevenDays = lastNDays(input.todayKey, 7);
   const elapsedDays = days.filter((day) => day <= input.todayKey);
   const habits: StatsHabit[] = input.tasks
     .filter((task) => task.isHabit && (!task.goalId || !archivedGoalIds.has(task.goalId)))
@@ -341,13 +363,7 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
     });
 
   const hasData =
-    hasRange &&
-    (focusedMs > 0 ||
-      endedSessions.length > 0 ||
-      whereTimeWent.length > 0 ||
-      completedTasks > 0 ||
-      habits.length > 0 ||
-      totalMinutes > 0);
+    hasRange && (endedSessions.length > 0 || completedTasks > 0 || habits.length > 0 || totalMinutes > 0);
 
   return {
     period: input.period,

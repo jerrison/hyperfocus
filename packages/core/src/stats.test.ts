@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blockSchema, focusSessionSchema, goalSchema, seasonSchema, taskSchema, type Block, type FocusSession, type Goal, type Season, type Task } from './domain';
 import { newBlockId, newFocusSessionId, newGoalId, newSeasonId, newTaskId } from './ids';
-import { computeStats, statsRange } from './stats';
+import { computeStats, normalizeHabitSummaryDays, statsRange } from './stats';
 
 const NOW = new Date('2026-12-27T10:00:00.000Z');
 
@@ -184,6 +184,8 @@ describe('computeStats', () => {
       dateKey: '2026-12-27',
       focusedMinutes: 60,
       focusScore: 100,
+      completedMinutes: 60,
+      plannedMinutes: 60,
     });
     expect(stats.coachRead.label).toBeTruthy();
   });
@@ -521,6 +523,8 @@ describe('computeStats', () => {
     expect(stats.focusedMinutes).toBe(0);
     expect(stats.whereTimeWent).toEqual([]);
     expect(stats.energy).toEqual({ energizing: 0, draining: 0, total: 0 });
+    expect(stats.previousFocusScore).toBeNull();
+    expect(stats.focusScoreTrend).toBeNull();
     expect(stats.hasData).toBe(false);
   });
 
@@ -588,6 +592,14 @@ describe('computeStats', () => {
       focusSessions: [],
     });
     expect(stats.whereTimeWent).toEqual([{ goalId: studio.id, goalName: 'Studio', color: 'blue', minutes: 60, share: 1 }]);
+  });
+
+  it('normalises habit summary days to the supported options', () => {
+    expect(normalizeHabitSummaryDays(undefined)).toBe(7);
+    expect(normalizeHabitSummaryDays(Number.NaN)).toBe(7);
+    expect(normalizeHabitSummaryDays(10)).toBe(7);
+    expect(normalizeHabitSummaryDays(12)).toBe(14);
+    expect(normalizeHabitSummaryDays(30)).toBe(30);
   });
 
   it('includes every day of a season longer than 400 days', () => {
