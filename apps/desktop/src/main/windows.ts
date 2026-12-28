@@ -139,6 +139,16 @@ export function allWindows(): BrowserWindow[] {
   return BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
 }
 
+export function destroyOverlayWindows(
+  windows: BrowserWindow[] = allWindows(),
+  main: BrowserWindow | null = getMainWindow(),
+): void {
+  for (const window of windows) {
+    if (window.isDestroyed() || window === main) continue;
+    window.destroy();
+  }
+}
+
 export function broadcast(channel: string, ...args: unknown[]): void {
   for (const window of allWindows()) {
     window.webContents.send(channel, ...args);

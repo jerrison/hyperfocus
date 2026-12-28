@@ -25,7 +25,14 @@ import {
   isAllowedExternalUrl,
   isInternalUrl,
 } from './validation';
-import { createMainWindow, getMainWindow, markQuitting, openWindow, showMainWindow } from './windows';
+import {
+  createMainWindow,
+  destroyOverlayWindows,
+  getMainWindow,
+  markQuitting,
+  openWindow,
+  showMainWindow,
+} from './windows';
 
 const APP_NAME = 'Superfocus Clone';
 
@@ -64,7 +71,12 @@ let runtime: DesktopRuntime | null = null;
 
 app.on('before-quit', () => {
   markQuitting();
-  runtime?.stop();
+  try {
+    runtime?.stop();
+  } catch (error) {
+    console.error('[desktop] failed to stop runtime before quit', error);
+  }
+  destroyOverlayWindows();
 });
 
 app.whenReady().then(() => {
