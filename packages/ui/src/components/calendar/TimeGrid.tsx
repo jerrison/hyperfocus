@@ -6,7 +6,17 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { Block, BlockId, CalendarSettings, DateKey, GoalId, JournalEntry, Milestone, Task } from '@superfocus/core';
+import type {
+  Block,
+  BlockId,
+  CalendarSettings,
+  DateKey,
+  GoalId,
+  JournalEntry,
+  Milestone,
+  Task,
+  TaskId,
+} from '@superfocus/core';
 import { fromDateKey, isTaskCompletedOn, toDateKey } from '@superfocus/core';
 import { format } from 'date-fns';
 import {
@@ -25,9 +35,12 @@ import { cn } from '../../lib/cn';
 import type { GoalColors } from '../../lib/goalColors';
 import { CheckIcon } from '@hugeicons/core-free-icons';
 import { Icon } from '../../lib/icons';
-import { AllDayRow } from './AllDayRow';
+import { AllDayRow, type AllDayDropOptions } from './AllDayRow';
 import { BlockCard } from './BlockCard';
-import type { AllDayItem, DayBlock, DragPreview } from './types';
+import { StackRow } from './StackRow';
+import type { AllDayItem, CalendarContextTarget, DayBlock, DragPreview } from './types';
+
+export type DragCommitOptions = AllDayDropOptions;
 
 interface DragState {
   block: Block;
@@ -43,6 +56,9 @@ interface DragState {
   pointerStartY: number;
   started: boolean;
   columnWidth: number;
+  modifier: 'none' | 'duplicate' | 'subtask';
+  subtaskTargetTaskId: TaskId | null;
+  allDayTargetDate: DateKey | null;
 }
 
 export interface TimeGridProps {
@@ -63,7 +79,24 @@ export interface TimeGridProps {
     block: Block,
     occurrenceDate: DateKey,
     next: { dateKey: DateKey; startMinutes: number; endMinutes: number },
+    options?: DragCommitOptions,
   ) => void;
+  onCommitAllDay?: (block: Block, occurrenceDate: DateKey, targetDate: DateKey, options: DragCommitOptions) => void;
+  onCommitFromAllDay?: (
+    block: Block,
+    occurrenceDate: DateKey,
+    targetDate: DateKey,
+    startMinutes: number,
+    durationMinutes: number,
+    options: DragCommitOptions,
+  ) => void;
+  onHoverSlot?: (slot: { dateKey: DateKey; minutes: number } | null) => void;
+  onHoverBlock?: (block: { blockId: BlockId; occurrenceDate: DateKey } | null) => void;
+  onOpenContextMenu?: (event: ReactMouseEvent, target: CalendarContextTarget) => void;
+  onSelectStackTask?: (task: Task) => void;
+  onStackTaskContextMenu?: (event: ReactMouseEvent, task: Task) => void;
+  taskIdForBlockId?: (blockId: BlockId) => TaskId | null;
+  alwaysShowAllDay?: boolean;
   onToggleBlockComplete: (block: Block, occurrenceDate: DateKey) => void;
   onToggleTaskComplete: (task: Task) => void;
   showCompleteButton?: boolean;
@@ -98,6 +131,15 @@ export function TimeGrid({
   onClearSelection,
   onCreateBlock,
   onCommitDrag,
+  onCommitAllDay,
+  onCommitFromAllDay,
+  onHoverSlot,
+  onHoverBlock,
+  onOpenContextMenu,
+  onSelectStackTask,
+  onStackTaskContextMenu,
+  taskIdForBlockId,
+  alwaysShowAllDay = true,
   onToggleBlockComplete,
   onToggleTaskComplete,
   showCompleteButton = true,
@@ -114,6 +156,7 @@ export function TimeGrid({
   const dragRef = useRef<DragState | null>(null);
   const suppressClickRef = useRef(false);
   const [preview, setPreview] = useState<DragPreview | null>(null);
+  const [allDayDropDate, setAllDayDropDate] = useState<DateKey | null>(null);
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -199,6 +242,9 @@ export function TimeGrid({
       pointerStartY: event.clientY,
       started: false,
       columnWidth,
+      modifier: 'none',
+      subtaskTargetTaskId: null,
+      allDayTargetDate: null,
     };
 
     const onMove = (moveEvent: PointerEvent) => {
@@ -215,6 +261,38 @@ export function TimeGrid({
           // Pointer capture is best effort; window listeners still handle the drag.
         }
       }
+      const element = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY) as HTMLElement | null;
+      const allDayCell = element?.closest('[data-allday-date]') as HTMLElement | null;
+      const modifier: DragState['modifier'] = moveEvent.altKey ? 'duplicate' : moveEvent.metaKey ? 'subtask' : 'none';
+      current.modifier = modifier;
+      current.allDayTargetDate = null;
+      current.subtaskTargetTaskId = null;
+      if (modifier === 'subtask') {
+        const stackChip = element?.closest('[data-stack-task-id]') as HTMLElement | null;
+        const blockCard = element?.closest('[data-block-id]') as HTMLElement | null;
+        if (stackChip?.dataset.stackTaskId) {
+          current.subtaskTargetTaskId = stackChip.dataset.stackTaskId as TaskId;
+        } else if (blockCard?.dataset.blockId && blockCard.dataset.blockId !== block.id && taskIdForBlockId) {
+          current.subtaskTargetTaskId = taskIdForBlockId(blockCard.dataset.blockId as BlockId);
+        }
+      }
+      if (allDayCell?.dataset.alldayDate && current.mode === 'move' && modifier !== 'subtask') {
+        current.allDayTargetDate = allDayCell.dataset.alldayDate as DateKey;
+        setAllDayDropDate(current.allDayTargetDate);
+        setPreview({
+          blockId: block.id,
+          occurrenceDate,
+          dayIndex: current.dayIndex,
+          start: current.start,
+          end: current.end,
+          modifier,
+          subtaskTargetTaskId: null,
+          allDayTargetDate: current.allDayTargetDate,
+        });
+        document.body.style.cursor = modifier === 'duplicate' ? 'copy' : 'grabbing';
+        return;
+      }
+      setAllDayDropDate(null);
       const deltaHours = snapHours(dy / hourHeight);
       if (current.mode === 'move') {
         const duration = current.originalEnd - current.originalStart;
@@ -234,12 +312,17 @@ export function TimeGrid({
         current.start = current.originalStart;
         current.end = clamp(current.originalEnd + deltaHours, current.originalStart + MIN_DURATION_HOURS, LAST_HOUR);
       }
+      document.body.style.cursor =
+        modifier === 'duplicate' ? 'copy' : modifier === 'subtask' && current.subtaskTargetTaskId ? 'alias' : 'grabbing';
       setPreview({
         blockId: block.id,
         occurrenceDate,
         dayIndex: current.dayIndex,
         start: current.start,
         end: current.end,
+        modifier,
+        subtaskTargetTaskId: current.subtaskTargetTaskId,
+        allDayTargetDate: null,
       });
     };
 
@@ -247,6 +330,8 @@ export function TimeGrid({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
+      document.body.style.cursor = '';
+      setAllDayDropDate(null);
       try {
         captureTarget.releasePointerCapture?.(upEvent.pointerId);
       } catch {
@@ -260,19 +345,34 @@ export function TimeGrid({
       window.setTimeout(() => {
         suppressClickRef.current = false;
       }, 0);
+      const options: DragCommitOptions = {
+        duplicate: current.modifier === 'duplicate',
+        subtaskTargetTaskId: current.modifier === 'subtask' ? current.subtaskTargetTaskId : null,
+      };
+      if (current.allDayTargetDate) {
+        onCommitAllDay?.(current.block, occurrenceDate, current.allDayTargetDate, options);
+        return;
+      }
       const targetDate = dates[current.dayIndex] ?? occurrenceDate;
       if (
+        !options.duplicate &&
+        !options.subtaskTargetTaskId &&
         current.start === current.originalStart &&
         current.end === current.originalEnd &&
         targetDate === occurrenceDate
       ) {
         return;
       }
-      onCommitDrag(current.block, occurrenceDate, {
-        dateKey: targetDate,
-        startMinutes: Math.round(current.start * 60),
-        endMinutes: Math.round(current.end * 60),
-      });
+      onCommitDrag(
+        current.block,
+        occurrenceDate,
+        {
+          dateKey: targetDate,
+          startMinutes: Math.round(current.start * 60),
+          endMinutes: Math.round(current.end * 60),
+        },
+        options,
+      );
     };
 
     window.addEventListener('pointermove', onMove);
@@ -320,7 +420,7 @@ export function TimeGrid({
           </div>
         </div>
       ) : null}
-      {hasAllDay ? (
+      {alwaysShowAllDay || hasAllDay ? (
         <AllDayRow
           dates={dates}
           view={view === 'day' ? 'day' : 'week'}
@@ -331,10 +431,28 @@ export function TimeGrid({
           onToggleTaskComplete={onToggleTaskComplete}
           onToggleMilestoneComplete={onToggleMilestoneComplete}
           onSelectJournal={onSelectJournal}
+          onHoverBlock={onHoverBlock}
+          onOpenContextMenu={onOpenContextMenu}
+          onCommitAllDay={onCommitAllDay}
+          onCommitFromAllDay={onCommitFromAllDay}
+          taskIdForBlockId={taskIdForBlockId}
+          dropTargetDate={allDayDropDate}
+          hourHeight={hourHeight}
           compact={compact}
           timeColumnWidth={timeColumnWidth}
         />
       ) : null}
+      <StackRow
+        dates={dates}
+        view={view === 'day' ? 'day' : 'week'}
+        todayKey={todayKey}
+        tasksByDate={stackByDate}
+        goalColors={goalColors}
+        onSelectTask={onSelectStackTask ?? (() => undefined)}
+        onContextMenu={onStackTaskContextMenu}
+        compact={compact}
+        timeColumnWidth={timeColumnWidth}
+      />
       <div ref={scrollRef} className="calendar-content relative min-h-0 flex-1 overflow-y-auto">
         <div className="relative flex select-none" style={{ height: totalHeight }}>
           <div className="relative z-10 shrink-0 bg-card" style={{ width: timeColumnWidth }}>
@@ -397,6 +515,25 @@ export function TimeGrid({
                     if (event.target === event.currentTarget) onClearSelection();
                   }}
                   onDoubleClick={(event) => handleColumnDoubleClick(event, dateKey)}
+                  onPointerMove={(event) => {
+                    if (!onHoverSlot) return;
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const rawMinutes = ((event.clientY - rect.top) / hourHeight) * 60;
+                    const snapped = Math.round(rawMinutes / 15) * 15;
+                    const clamped = Math.max(FIRST_HOUR * 60, Math.min(LAST_HOUR * 60, snapped));
+                    onHoverSlot({ dateKey, minutes: clamped });
+                  }}
+                  onPointerLeave={() => onHoverSlot?.(null)}
+                  onContextMenu={(event) => {
+                    if (!onOpenContextMenu) return;
+                    if (event.target !== event.currentTarget) return;
+                    event.preventDefault();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const rawMinutes = ((event.clientY - rect.top) / hourHeight) * 60;
+                    const snapped = Math.round(rawMinutes / 15) * 15;
+                    const clamped = Math.max(FIRST_HOUR * 60, Math.min(LAST_HOUR * 60, snapped));
+                    onOpenContextMenu(event, { kind: 'slot', dateKey, minutes: clamped });
+                  }}
                 >
                   <div
                     className="pointer-events-none absolute inset-y-0"
@@ -437,6 +574,18 @@ export function TimeGrid({
                           onToggleComplete={() => onToggleBlockComplete(block, occurrence.dateKey)}
                           showCompleteButton={showCompleteButton}
                           compact={compact}
+                          onPointerEnter={() => onHoverBlock?.({ blockId: block.id, occurrenceDate: occurrence.dateKey })}
+                          onPointerLeave={() => onHoverBlock?.(null)}
+                          onContextMenu={(event) => {
+                            if (!onOpenContextMenu) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            onOpenContextMenu(event, {
+                              kind: 'block',
+                              block,
+                              occurrenceDate: occurrence.dateKey,
+                            });
+                          }}
                         />
                       );
                     })}

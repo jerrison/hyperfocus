@@ -1,4 +1,4 @@
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { CheckIcon } from '@hugeicons/core-free-icons';
 import type { Block, DateKey } from '@superfocus/core';
 import { formatTimeRange, type SlotLayout } from '../../lib/calendar';
@@ -22,12 +22,16 @@ export interface BlockCardProps {
   onPointerDownResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onPointerDownResizeEnd: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleComplete: () => void;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
+  onContextMenu?: (event: ReactMouseEvent<HTMLDivElement>) => void;
   showCompleteButton?: boolean;
   compact?: boolean;
 }
 
 export function BlockCard({
   block,
+  occurrenceDate,
   startHours,
   endHours,
   slot,
@@ -41,6 +45,9 @@ export function BlockCard({
   onPointerDownResizeStart,
   onPointerDownResizeEnd,
   onToggleComplete,
+  onPointerEnter,
+  onPointerLeave,
+  onContextMenu,
   showCompleteButton = true,
   compact: compactLayout = false,
 }: BlockCardProps) {
@@ -84,7 +91,17 @@ export function BlockCard({
     <div
       data-block-id={block.id}
       data-block-type={block.type}
+      data-occurrence-date={occurrenceDate}
+      data-ritual={block.ritual ?? undefined}
       onPointerDown={onPointerDownBody}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onContextMenu={(event) => {
+        if (!onContextMenu) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onContextMenu(event);
+      }}
       className={cn(
         'pointer-events-auto absolute cursor-pointer overflow-hidden rounded-md border text-left transition-colors select-none',
         dragging && 'shadow-lg',

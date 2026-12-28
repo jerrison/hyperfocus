@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware';
 import {
   normalizeHabitSummaryDays,
   toDateKey,
+  type Block,
   type BlockId,
   type CoachThreadId,
   type DateKey,
@@ -61,6 +62,17 @@ interface UiState {
   clearGoalFilter: () => void;
   allDayCollapsed: boolean;
   toggleAllDay: () => void;
+  stackRowCollapsed: boolean;
+  toggleStackRow: () => void;
+  blockClipboard: Block | null;
+  copyBlock: (block: Block) => void;
+  clearBlockClipboard: () => void;
+  hoveredSlot: { dateKey: DateKey; minutes: number } | null;
+  setHoveredSlot: (slot: { dateKey: DateKey; minutes: number } | null) => void;
+  hoveredBlock: { blockId: BlockId; occurrenceDate: DateKey } | null;
+  setHoveredBlock: (block: { blockId: BlockId; occurrenceDate: DateKey } | null) => void;
+  hoveredStackTaskId: TaskId | null;
+  setHoveredStackTaskId: (taskId: TaskId | null) => void;
   selectedTaskId: TaskId | null;
   selectTask: (taskId: TaskId | null) => void;
   tasksShowCompleted: boolean;
@@ -139,6 +151,17 @@ export const useUiStore = create<UiState>()(
       clearGoalFilter: () => set({ selectedGoalId: null }),
       allDayCollapsed: false,
       toggleAllDay: () => set((state) => ({ allDayCollapsed: !state.allDayCollapsed })),
+      stackRowCollapsed: false,
+      toggleStackRow: () => set((state) => ({ stackRowCollapsed: !state.stackRowCollapsed })),
+      blockClipboard: null,
+      copyBlock: (blockClipboard) => set({ blockClipboard }),
+      clearBlockClipboard: () => set({ blockClipboard: null }),
+      hoveredSlot: null,
+      setHoveredSlot: (hoveredSlot) => set({ hoveredSlot }),
+      hoveredBlock: null,
+      setHoveredBlock: (hoveredBlock) => set({ hoveredBlock }),
+      hoveredStackTaskId: null,
+      setHoveredStackTaskId: (hoveredStackTaskId) => set({ hoveredStackTaskId }),
       selectedTaskId: null,
       selectTask: (selectedTaskId) => set({ selectedTaskId }),
       tasksShowCompleted: false,

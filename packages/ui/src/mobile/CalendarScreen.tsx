@@ -680,6 +680,7 @@ export function CalendarScreen({
             showCompleteButton={false}
             onToggleMilestoneComplete={toggleMilestoneComplete}
             onSelectJournal={(entry) => onOpenJournalEntry(entry.id)}
+            alwaysShowAllDay={false}
             timeColumnWidth={48}
             compact
           />

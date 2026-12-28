@@ -24,6 +24,12 @@ function timeInputToMinutes(value: string): number | null {
   return Math.max(0, Math.min(1440, hours * 60 + mins));
 }
 
+const PROTECTED_TIME_SCOPES = [
+  { value: 'full-week', label: 'Full week' },
+  { value: 'remaining-week', label: 'Remaining week' },
+  { value: 'today', label: 'Today' },
+] as const;
+
 export function ProtectedTimePopover({ settings, onUpdate }: CalendarPopoverProps) {
   return (
     <Popover
@@ -45,8 +51,28 @@ export function ProtectedTimePopover({ settings, onUpdate }: CalendarPopoverProp
         checked={settings.protectedTimeMovesBlocks}
         onCheckedChange={(checked) => onUpdate({ ...settings, protectedTimeMovesBlocks: checked })}
       />
-      <p className="px-2 pt-1 pb-1.5 text-caption text-muted-foreground">
-        Protected time is drawn behind other blocks and repeats across the week.
+      <p className="px-2 pt-2 text-caption font-medium text-muted-foreground">Scope</p>
+      <div className="mt-1 grid grid-cols-3 gap-1 px-2" role="group" aria-label="Protected time scope">
+        {PROTECTED_TIME_SCOPES.map((scope) => (
+          <button
+            key={scope.value}
+            type="button"
+            aria-pressed={settings.protectedTimeScope === scope.value}
+            onClick={() => onUpdate({ ...settings, protectedTimeScope: scope.value })}
+            className={cn(
+              'h-7 rounded-md border px-1 text-caption transition-colors',
+              settings.protectedTimeScope === scope.value
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-border bg-card text-foreground hover:bg-hover',
+            )}
+          >
+            {scope.label}
+          </button>
+        ))}
+      </div>
+      <p className="px-2 pt-2 pb-1.5 text-caption text-muted-foreground">
+        Protected time is drawn behind other blocks. Choose whether it repeats across the full week, the rest of this
+        week, or today only.
       </p>
     </Popover>
   );
@@ -89,6 +115,25 @@ export function DisplaySettingsPopover({ settings, onUpdate }: CalendarPopoverPr
       className="w-80 p-3"
     >
       <p className="text-body font-medium text-foreground">Display settings</p>
+
+      <p className="mt-3 text-caption font-medium text-muted-foreground">Tasks</p>
+      <div className="mt-1 flex flex-col gap-0.5">
+        <ToggleRow
+          label="Show scheduled tasks"
+          checked={settings.showScheduledTasks}
+          onCheckedChange={(checked) => onUpdate({ ...settings, showScheduledTasks: checked })}
+        />
+        <ToggleRow
+          label="Show tasks finished today"
+          checked={settings.showTasksFinishedToday}
+          onCheckedChange={(checked) => onUpdate({ ...settings, showTasksFinishedToday: checked })}
+        />
+        <ToggleRow
+          label="Show all finished tasks"
+          checked={settings.showAllFinishedTasks}
+          onCheckedChange={(checked) => onUpdate({ ...settings, showAllFinishedTasks: checked })}
+        />
+      </div>
 
       <p className="mt-3 text-caption font-medium text-muted-foreground">Density</p>
       <div className="mt-1 grid grid-cols-4 gap-1">

@@ -1,11 +1,14 @@
 import { useCallback, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { dateKeyOfTimestamp, toDateKey, type BlockId, type NavigatePayload } from '@superfocus/core';
+import { dateKeyOfTimestamp, startSync, toDateKey, type BlockId, type NavigatePayload } from '@superfocus/core';
+import { toast } from 'sonner';
 import { useLocalStore } from '../data/LocalStoreContext';
 import { useAppSettings } from '../data/queries';
 import { useAppEnvironment } from '../environment';
 import { useFocus } from '../focus/FocusContext';
 import { useUiStore } from '../state/uiStore';
+import { useUndo } from '../undo/UndoContext';
 import { FocusBar } from './focus/FocusBar';
 import { FocusSummaryDialog } from './focus/FocusSummaryDialog';
 import { OnboardingFlow } from './onboarding/OnboardingFlow';
@@ -22,6 +25,8 @@ export function AppShell() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const store = useLocalStore();
+  const queryClient = useQueryClient();
+  const { undo, redo } = useUndo();
   const { bridge } = useAppEnvironment();
   const { openSpotlight, command, localSpotlight, closeLocalSpotlight } = useFocus();
   const appSettings = useAppSettings().data;
@@ -47,6 +52,17 @@ export function AppShell() {
       if (syncMatch?.[1]) {
         const blockId = decodeURIComponent(syncMatch[1]) as BlockId;
         const block = await store.blocks.get(blockId);
+        if (block?.type === 'ritual' && block.ritual) {
+          const kind = block.ritual === 'dailySync' ? 'daily' : 'weekly';
+          try {
+            await startSync(store, kind, new Date());
+            await queryClient.invalidateQueries();
+            void navigate({ to: '/coach' });
+          } catch {
+            toast("Couldn't start that sync.");
+          }
+          return;
+        }
         selectBlock(blockId, block ? dateKeyOfTimestamp(block.startTime) : toDateKey(new Date()));
         void navigate({ to: '/' });
         return;
@@ -54,7 +70,7 @@ export function AppShell() {
       const route = payload.route.split('?')[0] ?? '/';
       void navigate({ to: route as '/' });
     },
-    [navigate, selectBlock, setCoachHandoff, store],
+    [navigate, queryClient, selectBlock, setCoachHandoff, store],
   );
 
   useEffect(() => {
@@ -83,6 +99,12 @@ export function AppShell() {
       const mod = event.metaKey || event.ctrlKey;
       if (mod && !event.altKey) {
         const key = event.key.toLowerCase();
+        if (key === 'z' && !typing && !settingsOpen && !walkthroughActive && !shortcutsHelpOpen && !onboardingPending) {
+          event.preventDefault();
+          if (event.shiftKey) void redo();
+          else void undo();
+          return;
+        }
         if (event.shiftKey) {
           if (key === 'a') {
             event.preventDefault();
@@ -149,6 +171,8 @@ export function AppShell() {
     command,
     openSpotlight,
     navigate,
+    undo,
+    redo,
     openSettings,
     toggleRightPanel,
     toggleShortcutsHelp,

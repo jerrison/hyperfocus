@@ -17,6 +17,7 @@ import { AppEnvironmentProvider, useAppEnvironment, type AppEnvironment } from '
 import { FocusProvider } from './focus/FocusContext';
 import { createAppRouter, type AppRouter } from './router';
 import { useApplyTheme } from './state/uiStore';
+import { UndoProvider } from './undo/UndoContext';
 
 export interface AppProps {
   router?: AppRouter;
@@ -142,17 +143,19 @@ export function App({ router, store, storage, environment }: AppProps) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <LocalStoreProvider store={localStore}>
-        <AppEnvironmentProvider
-          value={{ platform: environment?.platform ?? 'web', bridge: environment?.bridge }}
-        >
-          <FocusShell>
-            <StoreBootstrap>
-              <AppRoot router={appRouter} />
-            </StoreBootstrap>
-          </FocusShell>
-        </AppEnvironmentProvider>
-      </LocalStoreProvider>
+      <UndoProvider>
+        <LocalStoreProvider store={localStore}>
+          <AppEnvironmentProvider
+            value={{ platform: environment?.platform ?? 'web', bridge: environment?.bridge }}
+          >
+            <FocusShell>
+              <StoreBootstrap>
+                <AppRoot router={appRouter} />
+              </StoreBootstrap>
+            </FocusShell>
+          </AppEnvironmentProvider>
+        </LocalStoreProvider>
+      </UndoProvider>
     </QueryClientProvider>
   );
 }
