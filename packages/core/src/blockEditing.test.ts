@@ -3,8 +3,10 @@ import {
   PLAN_MY_DAY_TASK_LIMIT,
   UndoHistory,
   addBlockAsSubtaskInStore,
+  addDays,
   answerSync,
   applyBlockAllDayChange,
+  applyBlockAllDayMove,
   applyBlockDelete,
   applyBlockEdit,
   applyBlockMove,
@@ -296,6 +298,139 @@ describe('recurrence expansion and scopes', () => {
     expect(new Date(before.startTime).getHours()).toBe(9);
   });
 
+  it('applies independent start and end changes to all instances', () => {
+    const block = weekdayProtected();
+    const endOnly = applyBlockEdit(
+      block,
+      WEDNESDAY,
+      {
+        startTime: new Date(2026, 11, 23, 9, 0).toISOString(),
+        endTime: new Date(2026, 11, 23, 12, 0).toISOString(),
+      },
+      'series',
+    ).save[0] as Block;
+    expect(new Date(endOnly.startTime).getHours()).toBe(9);
+    expect(new Date(endOnly.endTime).getHours()).toBe(12);
+
+    const shorter = applyBlockEdit(
+      block,
+      WEDNESDAY,
+      {
+        startTime: new Date(2026, 11, 23, 10, 0).toISOString(),
+        endTime: new Date(2026, 11, 23, 11, 0).toISOString(),
+      },
+      'series',
+    ).save[0] as Block;
+    expect(new Date(shorter.startTime).getHours()).toBe(10);
+    expect(new Date(shorter.endTime).getHours()).toBe(11);
+    const occurrences = expandBlocks([shorter], MONDAY, FRIDAY);
+    expect(occurrences.every((item) => item.startMinutes === 10 * 60 && item.endMinutes === 11 * 60)).toBe(true);
+  });
+
+  it('applies independent start and end resizes to all instances', () => {
+    const block = weekdayProtected();
+    const resizedEnd = applyBlockMove(
+      block,
+      WEDNESDAY,
+      { dateKey: WEDNESDAY, startMinutes: 9 * 60, endMinutes: 12 * 60 },
+      'series',
+    ).save[0] as Block;
+    expect(new Date(resizedEnd.startTime).getHours()).toBe(9);
+    expect(new Date(resizedEnd.endTime).getHours()).toBe(12);
+
+    const resizedStart = applyBlockMove(
+      block,
+      WEDNESDAY,
+      { dateKey: WEDNESDAY, startMinutes: 8 * 60, endMinutes: 11 * 60 },
+      'series',
+    ).save[0] as Block;
+    expect(new Date(resizedStart.startTime).getHours()).toBe(8);
+    expect(new Date(resizedStart.endTime).getHours()).toBe(11);
+  });
+
+  it('keeps earlier occurrences when an all-day series becomes timed for all instances', () => {
+    const allDay = blockToAllDay(weekdayProtected(), MONDAY);
+    const timed = applyBlockEdit(
+      allDay,
+      WEDNESDAY,
+      {
+        isAllDay: false,
+        startTime: new Date(2026, 11, 23, 14, 0).toISOString(),
+        endTime: new Date(2026, 11, 23, 15, 0).toISOString(),
+      },
+      'series',
+    ).save[0] as Block;
+    expect(timed.isAllDay).toBe(false);
+    const occurrences = expandBlocks([timed], MONDAY, FRIDAY);
+    expect(occurrences.map((item) => item.dateKey)).toEqual([MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY]);
+    expect(occurrences.every((item) => item.startMinutes === 14 * 60 && item.endMinutes === 15 * 60)).toBe(true);
+  });
+
+  it('does not duplicate occurrences when this-and-following moves earlier', () => {
+    const block = weekdayProtected();
+    const moved = applyBlockMove(
+      block,
+      WEDNESDAY,
+      { dateKey: TUESDAY, startMinutes: 10 * 60, endMinutes: 12 * 60 },
+      'following',
+    );
+    const before = moved.save.find((item) => item.id === block.id) as Block;
+    const after = moved.save.find((item) => item.id !== block.id) as Block;
+    expect(before.recurrence).toBe('FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=1');
+    expect(expandBlocks([before], MONDAY, FRIDAY).map((item) => item.dateKey)).toEqual([MONDAY]);
+    expect(expandBlocks([after], MONDAY, FRIDAY).map((item) => item.dateKey)).toEqual([
+      TUESDAY,
+      WEDNESDAY,
+      THURSDAY,
+      FRIDAY,
+    ]);
+  });
+
+  it('converts only the moved occurrence or following part to all-day', () => {
+    const block = weekdayProtected();
+    const occurrence = applyBlockAllDayMove(block, WEDNESDAY, WEDNESDAY, 'occurrence');
+    const series = occurrence.save.find((item) => item.id === block.id) as Block;
+    const single = occurrence.save.find((item) => item.id !== block.id) as Block;
+    expect(series.isAllDay).toBe(false);
+    expect(series.recurrenceExceptions).toContain(WEDNESDAY);
+    expect(single.isAllDay).toBe(true);
+    expect(expandBlocks([series], MONDAY, FRIDAY).map((item) => item.dateKey)).toEqual([
+      MONDAY,
+      TUESDAY,
+      THURSDAY,
+      FRIDAY,
+    ]);
+
+    const following = applyBlockAllDayMove(block, WEDNESDAY, WEDNESDAY, 'following');
+    const before = following.save.find((item) => item.id === block.id) as Block;
+    const after = following.save.find((item) => item.id !== block.id) as Block;
+    expect(before.isAllDay).toBe(false);
+    expect(after.isAllDay).toBe(true);
+    expect(expandBlocks([before], MONDAY, FRIDAY).map((item) => item.dateKey)).toEqual([MONDAY, TUESDAY]);
+
+    const all = applyBlockAllDayMove(block, WEDNESDAY, THURSDAY, 'series');
+    const updated = all.save[0] as Block;
+    expect(updated.isAllDay).toBe(true);
+    expect(new Date(updated.startTime).getDate()).toBe(22);
+    expect(new Date(updated.endTime).getDate()).toBe(23);
+  });
+
+  it('normalizes shortcut recurrence rules when truncating or splitting', () => {
+    const daily = lunch({ recurrence: 'daily' });
+    const truncated = truncateSeriesBefore(daily, WEDNESDAY);
+    expect(truncated?.recurrence).toBe('FREQ=DAILY;COUNT=2');
+    expect(expandBlocks([truncated as Block], MONDAY, FRIDAY).map((item) => item.dateKey)).toEqual([MONDAY, TUESDAY]);
+    const split = splitSeriesForFollowing(daily, WEDNESDAY);
+    expect(split?.before?.recurrence).toBe('FREQ=DAILY;COUNT=2');
+    expect(split?.following.recurrence).toBe('FREQ=DAILY');
+  });
+
+  it('ignores edits for an occurrence that does not exist', () => {
+    const block = lunch({ recurrenceExceptions: [WEDNESDAY] });
+    expect(applyBlockEdit(block, WEDNESDAY, { title: 'Nope' }, 'occurrence')).toEqual({ save: [], delete: [] });
+    expect(applyBlockEdit(block, WEDNESDAY, { title: 'Nope' }, 'series')).toEqual({ save: [], delete: [] });
+  });
+
   it('converts a recurring block to all-day for one, following, or all instances', () => {
     const block = weekdayProtected();
     const occurrence = applyBlockAllDayChange(block, WEDNESDAY, true, 'occurrence');
@@ -385,6 +520,9 @@ describe('block visibility on the calendar', () => {
     expect(visible(MONDAY, 'today')).toBe(false);
     expect(visible(TODAY, 'today')).toBe(true);
     expect(visible(FRIDAY, 'today')).toBe(false);
+    const nextMonday = addDays(FRIDAY, 3);
+    expect(visible(nextMonday, 'remaining-week')).toBe(false);
+    expect(visible(nextMonday, 'full-week')).toBe(true);
   });
 
   it('hides scheduled tasks when the toggle is off', () => {
@@ -488,6 +626,57 @@ describe('block visibility on the calendar', () => {
     expect(check(TODAY)).toBe(true);
     expect(check(MONDAY)).toBe(false);
     expect(check(FRIDAY)).toBe(false);
+  });
+
+  it('tracks habit completion per occurrence date', () => {
+    const habit = task({
+      title: 'Morning run',
+      isHabit: true,
+      completionDates: [MONDAY],
+      completedAt: new Date(2026, 11, 21, 7, 0).toISOString(),
+    });
+    const block = createBlock({
+      title: 'Morning run',
+      dateKey: MONDAY,
+      startMinutes: 7 * 60,
+      endMinutes: 8 * 60,
+      type: 'habit',
+      taskId: habit.id,
+      recurrence: 'FREQ=DAILY',
+    });
+    const check = (occurrenceDate: DateKey, settings: Partial<typeof baseSettings> = {}) =>
+      isOccurrenceVisible({
+        block,
+        occurrenceDate,
+        todayKey: TODAY,
+        settings: { ...baseSettings, ...settings },
+        task: habit,
+      });
+    expect(check(TUESDAY)).toBe(true);
+    expect(check(TODAY)).toBe(true);
+    expect(check(MONDAY)).toBe(false);
+    expect(check(MONDAY, { showAllFinishedTasks: true })).toBe(true);
+  });
+
+  it('shows a task block completed today even when its occurrence is on another date', () => {
+    const linked = task({ title: 'Past block', completedAt: new Date(2026, 11, 23, 12, 0).toISOString() });
+    const block = createBlock({
+      title: 'Past block',
+      dateKey: MONDAY,
+      startMinutes: 13 * 60,
+      endMinutes: 14 * 60,
+      taskId: linked.id,
+    });
+    const check = (settings: Partial<typeof baseSettings> = {}) =>
+      isOccurrenceVisible({
+        block,
+        occurrenceDate: MONDAY,
+        todayKey: TODAY,
+        settings: { ...baseSettings, ...settings },
+        task: linked,
+      });
+    expect(check()).toBe(true);
+    expect(check({ showTasksFinishedToday: false })).toBe(false);
   });
 });
 

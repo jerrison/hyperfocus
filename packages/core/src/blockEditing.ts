@@ -18,7 +18,7 @@ import {
   splitBlockOccurrence,
 } from './recurrence';
 import type { LocalStore } from './store';
-import { canCompleteTask, createSubtask, createTask, nextOrder, setTaskCompletion } from './tasks';
+import { canCompleteTask, createSubtask, createTask, isTaskCompletedOn, nextOrder, setTaskCompletion } from './tasks';
 import { createUndoEntry, type UndoEntry } from './undo';
 
 export type RecurrenceScope = 'occurrence' | 'following' | 'series';
@@ -179,8 +179,17 @@ export function blockFromAllDay(block: Block, dateKey: DateKey, startMinutes: nu
   });
 }
 
+function normalizeRecurrenceRule(rule: string): string {
+  const shortcut = rule.trim().toLowerCase();
+  if (shortcut === 'daily') return 'FREQ=DAILY';
+  if (shortcut === 'weekly') return 'FREQ=WEEKLY';
+  if (shortcut === 'weekdays') return 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR';
+  if (shortcut === 'weekends') return 'FREQ=WEEKLY;BYDAY=SU,SA';
+  return rule;
+}
+
 export function withRecurrenceCount(rule: string, count: number): string {
-  const parts = rule
+  const parts = normalizeRecurrenceRule(rule)
     .split(';')
     .map((part) => part.trim())
     .filter(Boolean)
@@ -227,7 +236,10 @@ export function splitSeriesForFollowing(block: Block, occurrenceDate: DateKey): 
   const existing = recurrenceCount(block.recurrence);
   const before = countBefore > 0 ? truncateSeriesBefore(block, occurrenceDate) : null;
   const remaining = existing !== null ? existing - countBefore : null;
-  const rule = remaining !== null ? withRecurrenceCount(block.recurrence, Math.max(1, remaining)) : block.recurrence;
+  const rule =
+    remaining !== null
+      ? withRecurrenceCount(block.recurrence, Math.max(1, remaining))
+      : normalizeRecurrenceRule(block.recurrence);
   const following = blockSchema.parse({
     ...block,
     id: newBlockId(),
@@ -262,51 +274,79 @@ export function applyBlockEdit(
   changes: Partial<Block>,
   scope: RecurrenceScope = 'occurrence',
 ): BlockMutation {
-  const occurrence = expandBlock(block, occurrenceDate, occurrenceDate).find((item) => item.block.id === block.id);
-  if (!block.recurrence || !occurrence) {
+  if (!block.recurrence) {
     return { save: [blockSchema.parse({ ...block, ...changes })], delete: [] };
   }
+  const occurrence = expandBlock(block, occurrenceDate, occurrenceDate).find((item) => item.block.id === block.id);
+  if (!occurrence) return { save: [], delete: [] };
   if (scope === 'series') {
     const seriesStart = dateKeyOfTimestamp(block.startTime);
     const allDayChange = changes.isAllDay !== undefined && changes.isAllDay !== block.isAllDay;
     if (allDayChange) {
-      const next = changes.isAllDay
-        ? { ...changes, startTime: timestampFor(seriesStart, 0), endTime: timestampFor(addDays(seriesStart, 1), 0) }
-        : {
+      if (changes.isAllDay) {
+        return {
+          save: [
+            blockSchema.parse({
+              ...block,
+              ...changes,
+              startTime: timestampFor(seriesStart, 0),
+              endTime: timestampFor(addDays(seriesStart, 1), 0),
+            }),
+          ],
+          delete: [],
+        };
+      }
+      const newStart = changes.startTime ?? timestampFor(seriesStart, 9 * 60);
+      const newEnd = changes.endTime ?? timestampFor(seriesStart, 10 * 60);
+      const startDate = dateKeyOfTimestamp(newStart);
+      const endDate = dateKeyOfTimestamp(newEnd);
+      return {
+        save: [
+          blockSchema.parse({
+            ...block,
             ...changes,
-            startTime: changes.startTime ?? timestampFor(seriesStart, 9 * 60),
-            endTime: changes.endTime ?? timestampFor(seriesStart, 10 * 60),
-          };
-      return { save: [blockSchema.parse({ ...block, ...next })], delete: [] };
+            startTime: timestampFor(seriesStart, minutesOfDay(new Date(newStart))),
+            endTime: timestampFor(addDays(seriesStart, dayDiff(startDate, endDate)), minutesOfDay(new Date(newEnd))),
+          }),
+        ],
+        delete: [],
+      };
     }
     let nextChanges: Partial<Block> = { ...changes };
     if (changes.startTime !== undefined || changes.endTime !== undefined) {
       const newStart = changes.startTime ?? timestampFor(occurrenceDate, occurrence.startMinutes);
-      const deltaDays = dayDiff(occurrenceDate, dateKeyOfTimestamp(newStart));
-      const deltaMinutes = minutesOfDay(new Date(newStart)) - occurrence.startMinutes;
+      const newEnd = changes.endTime ?? timestampFor(occurrenceDate, occurrence.endMinutes);
+      const startDate = dateKeyOfTimestamp(newStart);
+      const endDate = dateKeyOfTimestamp(newEnd);
+      const deltaStartDays = dayDiff(occurrenceDate, startDate);
+      const deltaEndDays = dayDiff(occurrenceDate, endDate);
+      const deltaStartMinutes = minutesOfDay(new Date(newStart)) - occurrence.startMinutes;
+      const deltaEndMinutes = minutesOfDay(new Date(newEnd)) - occurrence.endMinutes;
       nextChanges = {
         ...changes,
-        startTime: shiftTimestamp(block.startTime, deltaDays, deltaMinutes),
-        endTime: shiftTimestamp(block.endTime, deltaDays, deltaMinutes),
+        startTime: shiftTimestamp(block.startTime, deltaStartDays, deltaStartMinutes),
+        endTime: shiftTimestamp(block.endTime, deltaEndDays, deltaEndMinutes),
       };
     }
     return { save: [blockSchema.parse({ ...block, ...nextChanges })], delete: [] };
   }
   if (scope === 'following') {
-    const split = splitSeriesForFollowing(block, occurrenceDate);
-    if (!split) return { save: [blockSchema.parse({ ...block, ...changes })], delete: [] };
+    const targetDate = changes.startTime ? dateKeyOfTimestamp(changes.startTime) : occurrenceDate;
+    const splitDate = targetDate < occurrenceDate ? targetDate : occurrenceDate;
+    const split = splitSeriesForFollowing(block, splitDate);
+    if (!split) return { save: [], delete: [] };
     const allDayChange = changes.isAllDay !== undefined && changes.isAllDay !== block.isAllDay;
     const followingChanges: Partial<Block> = allDayChange
       ? changes.isAllDay
         ? {
             ...changes,
-            startTime: timestampFor(occurrenceDate, 0),
-            endTime: timestampFor(addDays(occurrenceDate, 1), 0),
+            startTime: timestampFor(splitDate, 0),
+            endTime: timestampFor(addDays(splitDate, 1), 0),
           }
         : {
             ...changes,
-            startTime: changes.startTime ?? timestampFor(occurrenceDate, 9 * 60),
-            endTime: changes.endTime ?? timestampFor(occurrenceDate, 10 * 60),
+            startTime: changes.startTime ?? timestampFor(splitDate, 9 * 60),
+            endTime: changes.endTime ?? timestampFor(splitDate, 10 * 60),
           }
       : { ...changes };
     if (split.before === null) {
@@ -318,7 +358,7 @@ export function applyBlockEdit(
     };
   }
   const split = splitBlockOccurrence(block, occurrenceDate);
-  if (!split) return { save: [blockSchema.parse({ ...block, ...changes })], delete: [] };
+  if (!split) return { save: [], delete: [] };
   return {
     save: [split.series, blockSchema.parse({ ...split.single, ...changes })],
     delete: [],
@@ -342,22 +382,24 @@ export function applyBlockMove(
   }
   if (scope === 'series') {
     const deltaDays = dayDiff(occurrenceDate, target.dateKey);
-    const deltaMinutes = start - occurrence.startMinutes;
+    const deltaStartMinutes = start - occurrence.startMinutes;
+    const deltaEndMinutes = end - occurrence.endMinutes;
     return {
       save: [
         blockSchema.parse({
           ...block,
-          startTime: shiftTimestamp(block.startTime, deltaDays, deltaMinutes),
-          endTime: shiftTimestamp(block.endTime, deltaDays, deltaMinutes),
+          startTime: shiftTimestamp(block.startTime, deltaDays, deltaStartMinutes),
+          endTime: shiftTimestamp(block.endTime, deltaDays, deltaEndMinutes),
         }),
       ],
       delete: [],
     };
   }
   if (scope === 'following') {
-    const split = splitSeriesForFollowing(block, occurrenceDate);
+    const splitDate = target.dateKey < occurrenceDate ? target.dateKey : occurrenceDate;
+    const split = splitSeriesForFollowing(block, splitDate);
     if (!split) return { save: [], delete: [] };
-    const deltaDays = dayDiff(occurrenceDate, target.dateKey);
+    const deltaDays = dayDiff(splitDate, target.dateKey);
     const movedExceptions = split.following.recurrenceExceptions
       .map((date) => addDays(date, deltaDays))
       .filter((date) => date >= target.dateKey);
@@ -437,12 +479,51 @@ export function applyBlockAllDayChange(
   return applyBlockEdit(block, occurrenceDate, changes, scope);
 }
 
+export function applyBlockAllDayMove(
+  block: Block,
+  occurrenceDate: DateKey,
+  targetDate: DateKey,
+  scope: RecurrenceScope = 'occurrence',
+): BlockMutation {
+  if (!block.recurrence) {
+    return { save: [blockToAllDay(block, targetDate)], delete: [] };
+  }
+  const moved = applyBlockMove(
+    block,
+    occurrenceDate,
+    { dateKey: targetDate, startMinutes: 0, endMinutes: 1440 },
+    scope,
+  );
+  const movedId = moved.save.find((item) => item.id !== block.id)?.id ?? block.id;
+  return {
+    save: moved.save.map((item) => {
+      if (item.id !== movedId) return item;
+      const dateKey = dateKeyOfTimestamp(item.startTime);
+      return {
+        ...item,
+        isAllDay: true,
+        startTime: timestampFor(dateKey, 0),
+        endTime: timestampFor(addDays(dateKey, 1), 0),
+      };
+    }),
+    delete: moved.delete,
+  };
+}
+
 export interface CalendarVisibilitySettings {
   protectedTimeVisible: boolean;
   protectedTimeScope: CalendarSettings['protectedTimeScope'];
   showScheduledTasks: boolean;
   showTasksFinishedToday: boolean;
   showAllFinishedTasks: boolean;
+  weekStartsOn?: 'monday' | 'sunday';
+}
+
+function endOfWeekKey(dateKey: DateKey, weekStartsOn: 'monday' | 'sunday'): DateKey {
+  const day = fromDateKey(dateKey).getDay();
+  const startDay = weekStartsOn === 'sunday' ? 0 : 1;
+  const offset = (day - startDay + 7) % 7;
+  return addDays(dateKey, 6 - offset);
 }
 
 export function isTaskBlock(block: Block): boolean {
@@ -459,22 +540,32 @@ export function isOccurrenceVisible(input: {
   const { block, occurrenceDate, todayKey, settings, task } = input;
   if (block.type === 'protected') {
     if (!settings.protectedTimeVisible) return false;
-    if (settings.protectedTimeScope === 'remaining-week') return occurrenceDate >= todayKey;
+    if (settings.protectedTimeScope === 'remaining-week') {
+      return occurrenceDate >= todayKey && occurrenceDate <= endOfWeekKey(todayKey, settings.weekStartsOn ?? 'monday');
+    }
     if (settings.protectedTimeScope === 'today') return occurrenceDate === todayKey;
     return true;
   }
   if (!isTaskBlock(block)) return true;
   if (!settings.showScheduledTasks) return false;
   const taskCompleted = task
-    ? task.completedAt !== null || (task.isHabit && task.completionDates.includes(todayKey))
+    ? task.isHabit
+      ? isTaskCompletedOn(task, occurrenceDate)
+      : task.completedAt !== null
     : false;
   const completed = block.isCompleted || taskCompleted;
   if (!completed) return true;
   if (settings.showAllFinishedTasks) return true;
-  if (occurrenceDate !== todayKey) return false;
-  const completedToday = task?.completedAt
-    ? dateKeyOfTimestamp(task.completedAt) === todayKey
-    : true;
+  let completedToday: boolean;
+  if (block.recurrence) {
+    completedToday = occurrenceDate === todayKey;
+  } else if (task?.isHabit) {
+    completedToday = occurrenceDate === todayKey && isTaskCompletedOn(task, todayKey);
+  } else if (task?.completedAt) {
+    completedToday = dateKeyOfTimestamp(task.completedAt) === todayKey;
+  } else {
+    completedToday = occurrenceDate === todayKey;
+  }
   return completedToday && settings.showTasksFinishedToday;
 }
 
