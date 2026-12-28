@@ -632,9 +632,15 @@ describe('Mobile companion shell', () => {
     renderMobile();
     await screen.findByRole('region', { name: 'Calendar' });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.change(within(sheet).getByLabelText('Task title'), { target: { value: 'Focus task' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Add task' }));
+    await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
+
     await openTab('Tasks');
     await screen.findByRole('region', { name: 'My tasks' });
-    fireEvent.click(screen.getByRole('button', { name: 'Start focus on Plan date night' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start focus on Focus task' }));
     const overlay = await screen.findByTestId('overlay-focus');
     expect(within(overlay).getByRole('region', { name: 'Focus session' })).toBeInTheDocument();
 

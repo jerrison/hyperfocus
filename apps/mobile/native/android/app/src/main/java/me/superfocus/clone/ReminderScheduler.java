@@ -21,7 +21,8 @@ public final class ReminderScheduler {
     public static void reschedule(Context context, String remindersJson) {
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (alarmManager == null) return;
-        for (String id : BlockingStore.getReminderIds(context)) {
+        Set<String> previousIds = new HashSet<>(BlockingStore.getReminderIds(context));
+        for (String id : previousIds) {
             cancel(context, alarmManager, id);
         }
         Set<String> scheduled = new HashSet<>();
@@ -100,6 +101,9 @@ public final class ReminderScheduler {
                 // Malformed reminder payloads are ignored; the next sync replaces them.
             }
         }
+        for (String id : snoozedIdsToCancel(previousIds, scheduled)) {
+            cancelSnoozed(context, alarmManager, id);
+        }
         BlockingStore.setReminderIds(context, scheduled);
         scheduleDailyRefresh(context, alarmManager);
     }
@@ -131,11 +135,14 @@ public final class ReminderScheduler {
             zone,
             now
         );
-        if (nextDate == null) return;
-        long atMs = ReminderTime.atMs(nextDate, startMinutes, leadSeconds, zone);
-        if (atMs <= now) return;
+        long atMs = nextDate == null ? 0L : ReminderTime.atMs(nextDate, startMinutes, leadSeconds, zone);
+        String nextId = nextDate != null && blockId != null && !blockId.isEmpty() ? blockId + ":" + nextDate : id;
+        if (nextDate == null || atMs <= now) {
+            BlockingStore.setReminderIds(context, nextReminderIds(BlockingStore.getReminderIds(context), id, null));
+            return;
+        }
         long startMs = ReminderTime.atMs(nextDate, startMinutes, 0, zone);
-        String nextId = blockId != null && !blockId.isEmpty() ? blockId + ":" + nextDate : id;
+        BlockingStore.setReminderIds(context, nextReminderIds(BlockingStore.getReminderIds(context), id, nextId));
         cancelSnoozed(context, alarmManager, id);
         if (!nextId.equals(id)) cancelSnoozed(context, alarmManager, nextId);
         scheduleReminder(
@@ -203,6 +210,19 @@ public final class ReminderScheduler {
         } catch (SecurityException exception) {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
         }
+    }
+
+    static Set<String> snoozedIdsToCancel(Set<String> previousIds, Set<String> scheduled) {
+        Set<String> ids = new HashSet<>(previousIds);
+        ids.removeAll(scheduled);
+        return ids;
+    }
+
+    static Set<String> nextReminderIds(Set<String> current, String firedId, String nextId) {
+        Set<String> ids = new HashSet<>(current);
+        if (firedId != null) ids.remove(firedId);
+        if (nextId != null) ids.add(nextId);
+        return ids;
     }
 
     private static Set<String> exceptions(JSONArray array) {

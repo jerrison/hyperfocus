@@ -37,7 +37,7 @@ import {
 import { setBlockOccurrenceCompleted, setTaskCompleted } from '../../lib/blockActions';
 import { layoutDayBlocks, shiftDate, visibleDates } from '../../lib/calendar';
 import { resolveGoalColors } from '../../lib/goalColors';
-import { useUiStore } from '../../state/uiStore';
+import { useResolvedTheme, useUiStore } from '../../state/uiStore';
 import { CoachBar } from '../shell/CoachBar';
 import { CalendarHeader } from './CalendarHeader';
 import { MonthGrid } from './MonthGrid';
@@ -72,7 +72,6 @@ export function CalendarPanel() {
   const selectedOccurrenceDate = useUiStore((state) => state.selectedOccurrenceDate);
   const selectBlock = useUiStore((state) => state.selectBlock);
   const clearSelection = useUiStore((state) => state.clearSelection);
-  const theme = useUiStore((state) => state.theme);
   const setJournalHighlightId = useUiStore((state) => state.setJournalHighlightId);
 
   const blocksQuery = useBlocks();
@@ -94,7 +93,7 @@ export function CalendarPanel() {
   const milestones = milestonesQuery.data ?? EMPTY_MILESTONES;
   const journalEntries = journalQuery.data ?? EMPTY_JOURNAL;
   const todayKey = toDateKey(new Date());
-  const isDark = theme === 'dark';
+  const isDark = useResolvedTheme() === 'dark';
   const weekStartsOn = appSettings?.time.weekStartsOn ?? 'monday';
 
   const dates = useMemo(() => visibleDates(view, currentDate, weekStartsOn), [view, currentDate, weekStartsOn]);

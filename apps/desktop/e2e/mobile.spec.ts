@@ -755,12 +755,26 @@ test('mobile companion: text contrast in light and dark', async () => {
       await openTab(page, tab);
       await expect(page.getByRole('region', { name: region })).toBeVisible();
       const failures = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1;
+        canvas.height = 1;
+        const context = canvas.getContext('2d', { willReadFrequently: true });
         const parse = (value: string): [number, number, number, number] | null => {
           const match = /rgba?\(([^)]+)\)/.exec(value);
-          if (!match) return null;
-          const parts = (match[1] ?? '').split(/[,\s/]+/).filter(Boolean).map(Number);
-          if (parts.length < 3 || parts.some((part) => Number.isNaN(part))) return null;
-          return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+          if (match) {
+            const parts = (match[1] ?? '').split(/[,\s/]+/).filter(Boolean).map(Number);
+            if (parts.length < 3 || parts.some((part) => Number.isNaN(part))) return null;
+            return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
+          }
+          if (!context || !value || value === 'transparent') return null;
+          context.clearRect(0, 0, 1, 1);
+          context.fillStyle = '#010203';
+          context.fillStyle = value;
+          if (context.fillStyle === '#010203') return null;
+          context.fillRect(0, 0, 1, 1);
+          const data = context.getImageData(0, 0, 1, 1).data;
+          if (data[3] === 0) return null;
+          return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0, (data[3] ?? 0) / 255];
         };
         const luminance = ([r, g, b]: [number, number, number, number]) => {
           const channel = (value: number) => {
