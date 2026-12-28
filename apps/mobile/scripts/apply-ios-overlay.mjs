@@ -605,11 +605,11 @@ ${settings}
 }
 
 const widgetSettings = (debug) => `\t\t\t\tAPPLICATION_EXTENSION_API_ONLY = YES;
-\t\t\t\tCODE_SIGN_ENTITLEMENTS = SuperfocusWidgets/SuperfocusWidgets.entitlements;
+\t\t\t\tCODE_SIGN_ENTITLEMENTS = App/SuperfocusWidgets/SuperfocusWidgets.entitlements;
 \t\t\t\tCODE_SIGN_STYLE = Automatic;
 \t\t\t\tCURRENT_PROJECT_VERSION = 1;
 \t\t\t\tGENERATE_INFOPLIST_FILE = NO;
-\t\t\t\tINFOPLIST_FILE = SuperfocusWidgets/Info.plist;
+\t\t\t\tINFOPLIST_FILE = App/SuperfocusWidgets/Info.plist;
 \t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 17.0;
 \t\t\t\tLD_RUNPATH_SEARCH_PATHS = (
 \t\t\t\t\t"$(inherited)",
@@ -625,11 +625,11 @@ const widgetSettings = (debug) => `\t\t\t\tAPPLICATION_EXTENSION_API_ONLY = YES;
 \t\t\t\tTARGETED_DEVICE_FAMILY = "1,2";`;
 
 const shareSettings = (debug) => `\t\t\t\tAPPLICATION_EXTENSION_API_ONLY = YES;
-\t\t\t\tCODE_SIGN_ENTITLEMENTS = SuperfocusShare/SuperfocusShare.entitlements;
+\t\t\t\tCODE_SIGN_ENTITLEMENTS = App/SuperfocusShare/SuperfocusShare.entitlements;
 \t\t\t\tCODE_SIGN_STYLE = Automatic;
 \t\t\t\tCURRENT_PROJECT_VERSION = 1;
 \t\t\t\tGENERATE_INFOPLIST_FILE = NO;
-\t\t\t\tINFOPLIST_FILE = SuperfocusShare/Info.plist;
+\t\t\t\tINFOPLIST_FILE = App/SuperfocusShare/Info.plist;
 \t\t\t\tIPHONEOS_DEPLOYMENT_TARGET = 17.0;
 \t\t\t\tLD_RUNPATH_SEARCH_PATHS = (
 \t\t\t\t\t"$(inherited)",

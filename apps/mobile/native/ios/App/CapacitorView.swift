@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 import Capacitor
 import SuperfocusKit
 
@@ -18,6 +19,15 @@ public class SuperfocusBridgeViewController: CAPBridgeViewController {
     public override func capacitorDidLoad() {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(SuperfocusNativePlugin())
+    }
+
+    public override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
+        let percent = SuperfocusBridgeViewController.textScalePercent(for: UIApplication.shared.preferredContentSizeCategory)
+        let source = "document.documentElement.style.webkitTextSizeAdjust='\(percent)%';"
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
+        return super.webView(with: frame, configuration: configuration)
     }
 
     public override func viewDidLoad() {
