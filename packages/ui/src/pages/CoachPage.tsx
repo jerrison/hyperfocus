@@ -47,6 +47,8 @@ import {
   useTasks,
 } from '../data/queries';
 import { cn } from '../lib/cn';
+import { coachReadTone } from '../lib/coachTone';
+import { useNow } from '../lib/useNow';
 import { useUiStore } from '../state/uiStore';
 import { ProgressBar } from '../components/ui/ProgressBar';
 
@@ -142,14 +144,9 @@ export function CoachPage() {
   const [syncStarting, setSyncStarting] = useState(false);
   const [settlingProposalId, setSettlingProposalId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-  const [now, setNow] = useState(() => new Date());
+  const now = useNow();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
 
   const todayKey = toDateKey(now);
   const profileName = appSettings?.profile.displayName.trim() || 'Friend';
@@ -396,11 +393,7 @@ export function CoachPage() {
               <span
                 className={cn(
                   'whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-medium',
-                  read.status === 'on_track'
-                    ? 'bg-success/15 text-success-text'
-                    : read.status === 'needs_some_adjustments'
-                      ? 'bg-warning/15 text-warning-text'
-                      : 'bg-destructive/15 text-destructive-text',
+                  coachReadTone(read.status, 'soft'),
                 )}
               >
                 {read.label}

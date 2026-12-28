@@ -45,6 +45,7 @@ import {
   useTasks,
 } from '../data/queries';
 import { cn } from '../lib/cn';
+import { coachGoalTone, coachReadTone } from '../lib/coachTone';
 import { useUiStore } from '../state/uiStore';
 import { fileToPhotoAttachment } from './attachments';
 import { AvatarButton, Sheet, useNow } from './ui';
@@ -423,11 +424,7 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
                 <span
                   className={cn(
                     'ml-auto rounded-full px-2 py-0.5 text-caption font-medium',
-                    read.status === 'on_track'
-                      ? 'bg-success-surface text-success-text'
-                      : read.status === 'needs_some_adjustments'
-                        ? 'bg-warning-surface text-warning-text'
-                        : 'bg-destructive-surface text-destructive-text',
+                    coachReadTone(read.status),
                   )}
                 >
                   {read.label}
@@ -437,16 +434,7 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
               <ul className="mt-3 flex flex-col gap-1.5">
                 {read.goalLines.map((line) => (
                   <li key={line.goalId} className="flex items-center gap-2 text-caption">
-                    <span
-                      className={cn(
-                        'size-2 rounded-full',
-                        line.status === 'on_track'
-                          ? 'bg-success-strong'
-                          : line.status === 'needs_attention'
-                            ? 'bg-warning-strong'
-                            : 'bg-destructive',
-                      )}
-                    />
+                    <span className={cn('size-2 rounded-full', coachGoalTone(line.status))} />
                     <span className="min-w-0 flex-1 truncate text-foreground">{line.goalName}</span>
                     <span className="text-muted-foreground">{line.progress}%</span>
                   </li>

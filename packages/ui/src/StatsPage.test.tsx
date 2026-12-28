@@ -17,6 +17,7 @@ import {
   type StatsPeriod,
 } from '@superfocus/core';
 import { App } from './App';
+import { formatMinutes } from './lib/format';
 import { createAppRouter } from './router';
 import { useUiStore } from './state/uiStore';
 import { seedCompletedOnboarding } from './test/helpers';
@@ -54,15 +55,6 @@ function localBlockTimes(dateKey: string, startHour: number, endHour: number) {
     startTime: new Date(year!, month! - 1, day!, startHour).toISOString(),
     endTime: new Date(year!, month! - 1, day!, endHour).toISOString(),
   };
-}
-
-function formatMinutes(minutes: number): string {
-  const rounded = Math.max(0, Math.round(minutes));
-  const hours = Math.floor(rounded / 60);
-  const mins = rounded % 60;
-  if (hours === 0) return `${mins}m`;
-  if (mins === 0) return `${hours}h`;
-  return `${hours}h ${mins}m`;
 }
 
 beforeEach(() => {
@@ -171,7 +163,8 @@ describe('Stats page', () => {
     expect(within(habits).getByText('Morning run')).toBeInTheDocument();
     expect(within(habits).getByText('Not done today')).toBeInTheDocument();
     expect(within(habits).getByText('0 of 7 days · 0%')).toBeInTheDocument();
-    expect(within(habits).getAllByRole('img', { name: /Morning run day \d+ of last 7:/ })).toHaveLength(7);
+    expect(within(habits).getByText('This week: 0 of 1 day · 0%')).toBeInTheDocument();
+    expect(within(habits).getAllByRole('img', { name: /^Morning run \d{4}-\d{2}-\d{2}: / })).toHaveLength(7);
     expect(within(habits).getByRole('combobox', { name: 'Habit summary days' })).toHaveValue('7');
   });
 
@@ -348,6 +341,8 @@ describe('Stats page', () => {
     expect(within(habits).getByText('Morning run')).toBeInTheDocument();
     expect(within(habits).getByText('Done today')).toBeInTheDocument();
     expect(within(habits).getByText('1 of 7 days · 14%')).toBeInTheDocument();
+    expect(within(habits).getByText('This week: 1 of 1 day · 100%')).toBeInTheDocument();
+    expect(within(habits).getByRole('img', { name: 'Morning run 2026-12-28: done' })).toBeInTheDocument();
   });
 
   it('hides and restores sections from Customize and persists the choice', async () => {
@@ -400,12 +395,12 @@ describe('Stats page', () => {
     await within(region).findByRole('region', { name: 'Coach read' });
     const habits = within(region).getByRole('region', { name: 'Habits' });
     const select = within(habits).getByRole('combobox', { name: 'Habit summary days' });
-    expect(within(habits).getAllByRole('img', { name: /Morning run day \d+ of last 7:/ })).toHaveLength(7);
+    expect(within(habits).getAllByRole('img', { name: /^Morning run \d{4}-\d{2}-\d{2}: / })).toHaveLength(7);
     expect(within(habits).getByText('0 of 7 days · 0%')).toBeInTheDocument();
 
     fireEvent.change(select, { target: { value: '14' } });
     await waitFor(() =>
-      expect(within(habits).getAllByRole('img', { name: /Morning run day \d+ of last 14:/ })).toHaveLength(14),
+      expect(within(habits).getAllByRole('img', { name: /^Morning run \d{4}-\d{2}-\d{2}: / })).toHaveLength(14),
     );
     expect(within(habits).getByText('0 of 14 days · 0%')).toBeInTheDocument();
     expect(useUiStore.getState().habitSummaryDays).toBe(14);
@@ -413,7 +408,7 @@ describe('Stats page', () => {
 
     fireEvent.change(select, { target: { value: '30' } });
     await waitFor(() =>
-      expect(within(habits).getAllByRole('img', { name: /Morning run day \d+ of last 30:/ })).toHaveLength(30),
+      expect(within(habits).getAllByRole('img', { name: /^Morning run \d{4}-\d{2}-\d{2}: / })).toHaveLength(30),
     );
     expect(within(habits).getByText('0 of 30 days · 0%')).toBeInTheDocument();
   });

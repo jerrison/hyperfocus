@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { format } from 'date-fns';
 import { ChartColumnIcon, SlidersHorizontalIcon } from '@hugeicons/core-free-icons';
 import { Check } from 'lucide-react';
 import {
+  HABIT_SUMMARY_DAY_OPTIONS,
   STATS_PERIODS,
   activeSeason,
+  addDays,
   computeStats,
   fromDateKey,
+  startOfWeekOn,
   toDateKey,
   type Block,
   type FocusSession,
@@ -19,6 +22,7 @@ import {
   type StatsPeriod,
   type StatsSummary,
   type Task,
+  type WeekStart,
 } from '@superfocus/core';
 import {
   useAppSettings,
@@ -30,9 +34,12 @@ import {
   useTasks,
 } from '../data/queries';
 import { cn } from '../lib/cn';
-import { formatDateRange, formatMinutes, formatShortDate } from '../lib/format';
+import { coachGoalTone, coachReadTone } from '../lib/coachTone';
+import { formatDateRange, formatMinutes, formatShortDate, pluralize } from '../lib/format';
 import { resolveGoalColors } from '../lib/goalColors';
 import { Icon } from '../lib/icons';
+import { STATS_SECTIONS, type StatsSectionId } from '../lib/statsSections';
+import { useNow } from '../lib/useNow';
 import { useResolvedTheme, useUiStore } from '../state/uiStore';
 import { Popover, PopoverHeading } from '../components/ui/Popover';
 import { ProgressBar } from '../components/ui/ProgressBar';
@@ -44,21 +51,7 @@ const EMPTY_TASKS: Task[] = [];
 const EMPTY_BLOCKS: Block[] = [];
 const EMPTY_FOCUS_SESSIONS: FocusSession[] = [];
 
-const STATS_SECTIONS = [
-  { id: 'coach-read', label: 'Coach read' },
-  { id: 'focus-score', label: 'Focus score' },
-  { id: 'focused-time', label: 'Focused time' },
-  { id: 'focus-quality', label: 'Focus quality' },
-  { id: 'tasks', label: 'Tasks' },
-  { id: 'energy', label: 'Energy' },
-  { id: 'where-time-went', label: 'Where time went' },
-  { id: 'focus-by-day', label: 'Focus by day' },
-  { id: 'habits', label: 'Habits' },
-] as const;
-
-type StatsSectionId = (typeof STATS_SECTIONS)[number]['id'];
-
-const HABIT_SUMMARY_DAY_OPTIONS = [7, 14, 30] as const;
+const AGGREGATE_AFTER_DAYS = 31;
 
 function trendLabel(period: StatsPeriod): string {
   if (period === 'today') return 'vs yesterday';
@@ -95,20 +88,32 @@ interface ChartBucket {
   barClass: string;
 }
 
-function chartBuckets(days: StatsDay[], metric: 'focusScore' | 'focusedMinutes'): ChartBucket[] {
+function chartBuckets(days: StatsDay[], metric: 'focusScore' | 'focusedMinutes', weekStartsOn: WeekStart): ChartBucket[] {
   const chunks: StatsDay[][] = [];
-  if (days.length > 31) {
-    for (let index = 0; index < days.length; index += 7) chunks.push(days.slice(index, index + 7));
+  if (days.length > AGGREGATE_AFTER_DAYS) {
+    let current: StatsDay[] = [];
+    let currentWeek: string | null = null;
+    for (const day of days) {
+      const week = startOfWeekOn(day.dateKey, weekStartsOn);
+      if (currentWeek !== null && week !== currentWeek) {
+        chunks.push(current);
+        current = [];
+      }
+      currentWeek = week;
+      current.push(day);
+    }
+    if (current.length > 0) chunks.push(current);
   } else {
     for (const day of days) chunks.push([day]);
   }
   return chunks.map((chunk) => {
     const first = chunk[0]!;
     const last = chunk[chunk.length - 1]!;
-    const value =
-      metric === 'focusScore'
-        ? Math.round(chunk.reduce((sum, day) => sum + day.focusScore, 0) / chunk.length)
-        : chunk.reduce((sum, day) => sum + day.focusedMinutes, 0);
+    const completed = chunk.reduce((sum, day) => sum + day.completedMinutes, 0);
+    const planned = chunk.reduce((sum, day) => sum + day.plannedMinutes, 0);
+    const focused = chunk.reduce((sum, day) => sum + day.focusedMinutes, 0);
+    const score = planned === 0 ? 0 : Math.max(0, Math.min(100, Math.round((completed / planned) * 100)));
+    const value = metric === 'focusScore' ? score : focused;
     const rangeLabel = first.dateKey === last.dateKey ? first.dateKey : `${first.dateKey} to ${last.dateKey}`;
     return {
       key: first.dateKey,
@@ -117,8 +122,7 @@ function chartBuckets(days: StatsDay[], metric: 'focusScore' | 'focusedMinutes')
         metric === 'focusScore'
           ? `${rangeLabel}: ${value}% focus score`
           : `${rangeLabel}: ${value} focused minutes`,
-      barClass:
-        metric === 'focusScore' ? scoreBarClass(value) : value > 0 ? 'bg-primary' : 'bg-secondary',
+      barClass: metric === 'focusScore' ? scoreBarClass(value) : value > 0 ? 'bg-primary' : 'bg-secondary',
     };
   });
 }
@@ -128,13 +132,15 @@ function DailyBarChart({
   metric,
   ariaLabel,
   axis,
+  weekStartsOn,
 }: {
   days: StatsDay[];
   metric: 'focusScore' | 'focusedMinutes';
   ariaLabel: string;
   axis: 'today' | 'week' | 'range';
+  weekStartsOn: WeekStart;
 }) {
-  const buckets = chartBuckets(days, metric);
+  const buckets = chartBuckets(days, metric, weekStartsOn);
   const max = metric === 'focusScore' ? 100 : Math.max(1, ...buckets.map((bucket) => bucket.value));
   const first = days[0];
   const middle = days[Math.floor(days.length / 2)];
@@ -198,11 +204,7 @@ function CoachReadCard({ stats, className }: { stats: StatsSummary; className?: 
         <span
           className={cn(
             'ml-auto whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-medium',
-            read.status === 'on_track'
-              ? 'bg-success-surface text-success-text'
-              : read.status === 'needs_some_adjustments'
-                ? 'bg-warning-surface text-warning-text'
-                : 'bg-destructive-surface text-destructive-text',
+            coachReadTone(read.status),
           )}
         >
           {read.label}
@@ -213,17 +215,7 @@ function CoachReadCard({ stats, className }: { stats: StatsSummary; className?: 
         <ul className="mt-3 flex flex-col gap-1.5" aria-label="Goal read">
           {read.goalLines.map((line) => (
             <li key={line.goalId} className="flex items-center gap-2 text-caption" title={line.text}>
-              <span
-                className={cn(
-                  'size-2 shrink-0 rounded-full',
-                  line.status === 'on_track'
-                    ? 'bg-success-strong'
-                    : line.status === 'needs_attention'
-                      ? 'bg-warning-strong'
-                      : 'bg-destructive',
-                )}
-                aria-hidden="true"
-              />
+              <span className={cn('size-2 shrink-0 rounded-full', coachGoalTone(line.status))} aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate text-foreground">{line.goalName}</span>
               <span className="sr-only">{line.text}</span>
               <span className="shrink-0 text-muted-foreground tabular-nums">{line.progress}%</span>
@@ -237,11 +229,11 @@ function CoachReadCard({ stats, className }: { stats: StatsSummary; className?: 
   );
 }
 
-function FocusScoreCard({ stats, period }: { stats: StatsSummary; period: StatsPeriod }) {
+function FocusScoreCard({ stats, period, weekStartsOn }: { stats: StatsSummary; period: StatsPeriod; weekStartsOn: WeekStart }) {
   const trend = stats.focusScoreTrend;
   const trendClass =
     trend === null || trend === 0 ? 'text-muted-foreground' : trend > 0 ? 'text-success-text' : 'text-destructive-text';
-  const aggregated = stats.daily.length > 31;
+  const aggregated = stats.daily.length > AGGREGATE_AFTER_DAYS;
   return (
     <section aria-label="Focus score" className="flex flex-col rounded-xl border border-border bg-surface-1 p-4">
       <div className="flex items-baseline justify-between gap-2">
@@ -252,7 +244,7 @@ function FocusScoreCard({ stats, period }: { stats: StatsSummary; period: StatsP
         <p className="text-display font-semibold tabular-nums tracking-tight text-foreground">{stats.focusScore}%</p>
         <span className={cn('text-caption font-medium', trendClass)}>{trendText(stats, period)}</span>
       </div>
-      <ProgressBar fraction={stats.focusScore / 100} className="mt-2" />
+      <ProgressBar fraction={stats.focusScore / 100} barClassName={scoreBarClass(stats.focusScore)} className="mt-2" />
       <p className="mt-1.5 text-caption text-muted-foreground">
         {stats.plannedMinutes === 0
           ? 'No planned time in this period yet.'
@@ -267,6 +259,7 @@ function FocusScoreCard({ stats, period }: { stats: StatsSummary; period: StatsP
           metric="focusScore"
           ariaLabel={aggregated ? 'Weekly focus score' : 'Daily focus score'}
           axis={axisFor(period)}
+          weekStartsOn={weekStartsOn}
         />
       </div>
     </section>
@@ -276,14 +269,11 @@ function FocusScoreCard({ stats, period }: { stats: StatsSummary; period: StatsP
 function EnergyCard({ energy }: { energy: StatsEnergy }) {
   const share = energy.total === 0 ? 0 : Math.round((energy.energizing / energy.total) * 100);
   return (
-    <section aria-label="Energy" className="rounded-xl border border-border bg-surface-1 p-4">
-      <p className="text-caption font-medium text-muted-foreground">Energy</p>
-      <p className="mt-1 text-display font-semibold tabular-nums tracking-tight text-foreground">
-        {energy.total === 0 ? '—' : `${share}%`}
-      </p>
-      <p className="text-caption text-muted-foreground">
-        {energy.total === 0 ? 'No ratings yet' : `energizing · ${energy.energizing} of ${energy.total} rated`}
-      </p>
+    <MetricCard
+      label="Energy"
+      value={energy.total === 0 ? '—' : `${share}%`}
+      caption={energy.total === 0 ? 'No ratings yet' : `energizing · ${energy.energizing} of ${energy.total} rated`}
+    >
       {energy.total > 0 ? (
         <>
           <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
@@ -302,7 +292,7 @@ function EnergyCard({ energy }: { energy: StatsEnergy }) {
           </div>
         </>
       ) : null}
-    </section>
+    </MetricCard>
   );
 }
 
@@ -347,8 +337,8 @@ function WhereTimeWentCard({ stats, isDark }: { stats: StatsSummary; isDark: boo
   );
 }
 
-function FocusByDayCard({ stats, period }: { stats: StatsSummary; period: StatsPeriod }) {
-  const aggregated = stats.daily.length > 31;
+function FocusByDayCard({ stats, period, weekStartsOn }: { stats: StatsSummary; period: StatsPeriod; weekStartsOn: WeekStart }) {
+  const aggregated = stats.daily.length > AGGREGATE_AFTER_DAYS;
   return (
     <section aria-label="Focus by day" className="rounded-xl border border-border bg-surface-1 p-4">
       <div className="flex items-baseline justify-between gap-2">
@@ -370,6 +360,7 @@ function FocusByDayCard({ stats, period }: { stats: StatsSummary; period: StatsP
             metric="focusedMinutes"
             ariaLabel={aggregated ? 'Weekly focused minutes' : 'Daily focused minutes'}
             axis={axisFor(period)}
+            weekStartsOn={weekStartsOn}
           />
         </div>
       )}
@@ -380,14 +371,15 @@ function FocusByDayCard({ stats, period }: { stats: StatsSummary; period: StatsP
 function HabitsCard({
   stats,
   isDark,
-  habitSummaryDays,
+  todayKey,
   onHabitSummaryDaysChange,
 }: {
   stats: StatsSummary;
   isDark: boolean;
-  habitSummaryDays: number;
+  todayKey: string;
   onHabitSummaryDaysChange: (days: number) => void;
 }) {
+  const elapsedDays = stats.daily.filter((day) => day.dateKey <= todayKey).length;
   return (
     <section aria-label="Habits" className="rounded-xl border border-border bg-surface-1 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -397,7 +389,7 @@ function HabitsCard({
             <span>Show</span>
             <select
               aria-label="Habit summary days"
-              value={habitSummaryDays}
+              value={stats.habitSummaryDays}
               onChange={(event) => onHabitSummaryDaysChange(Number(event.target.value))}
               className="h-7 rounded-lg border border-border bg-card px-2 text-caption text-foreground outline-none focus-visible:border-focus"
             >
@@ -426,30 +418,37 @@ function HabitsCard({
                   />
                   <span className="min-w-0 flex-1 truncate text-body text-foreground">{habit.title}</span>
                   <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
-                    {habit.summaryCompletions} of {habit.recent.length} {habit.recent.length === 1 ? 'day' : 'days'} ·{' '}
+                    {habit.summaryCompletions} of {pluralize(habit.recent.length, 'day')} ·{' '}
                     {Math.round(habit.summaryConsistency * 100)}%
                   </span>
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1 pl-4">
-                  {habit.recent.map((done, index) => (
-                    <span
-                      key={index}
-                      role="img"
-                      aria-label={`${habit.title} day ${index + 1} of last ${habit.recent.length}: ${done ? 'done' : 'not done'}`}
-                      className={cn(
-                        'flex size-4 items-center justify-center rounded-full border',
-                        done
-                          ? 'border-success-strong bg-success-strong text-white'
-                          : 'border-border bg-card text-transparent',
-                      )}
-                    >
-                      <Check className="size-2.5" aria-hidden="true" />
-                    </span>
-                  ))}
+                  {habit.recent.map((done, index) => {
+                    const dateKey = addDays(todayKey, index - (habit.recent.length - 1));
+                    return (
+                      <span
+                        key={dateKey}
+                        role="img"
+                        aria-label={`${habit.title} ${dateKey}: ${done ? 'done' : 'not done'}`}
+                        className={cn(
+                          'flex size-4 items-center justify-center rounded-full border',
+                          done
+                            ? 'border-success-strong bg-success-strong text-white'
+                            : 'border-border bg-card text-transparent',
+                        )}
+                      >
+                        <Check className="size-2.5" aria-hidden="true" />
+                      </span>
+                    );
+                  })}
                   <span className="ml-1 text-caption text-muted-foreground">
                     {habit.completedToday ? 'Done today' : 'Not done today'}
                   </span>
                 </div>
+                <p className="mt-1 pl-4 text-caption text-muted-foreground tabular-nums">
+                  {stats.range.label}: {habit.completions} of {pluralize(elapsedDays, 'day')} ·{' '}
+                  {Math.round(habit.consistency * 100)}%
+                </p>
               </li>
             );
           })}
@@ -484,7 +483,7 @@ function EmptyPanel({
 
 export function StatsPage() {
   const navigate = useNavigate();
-  const [now, setNow] = useState(() => new Date());
+  const now = useNow();
   const [period, setPeriod] = useState<StatsPeriod>('week');
   const seasons = useSeasons().data ?? EMPTY_SEASONS;
   const goals = useGoals().data ?? EMPTY_GOALS;
@@ -500,15 +499,8 @@ export function StatsPage() {
   const habitSummaryDays = useUiStore((state) => state.habitSummaryDays);
   const setHabitSummaryDays = useUiStore((state) => state.setHabitSummaryDays);
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      const next = new Date();
-      setNow((current) => (toDateKey(next) === toDateKey(current) ? current : next));
-    }, 60_000);
-    return () => clearInterval(timer);
-  }, []);
-
   const todayKey = toDateKey(now);
+  const weekStartsOn = appSettings?.time.weekStartsOn ?? 'monday';
   const season = activeSeason(seasons);
   const stats = useMemo(
     () =>
@@ -516,7 +508,7 @@ export function StatsPage() {
         period,
         todayKey,
         now,
-        weekStartsOn: appSettings?.time.weekStartsOn ?? 'monday',
+        weekStartsOn,
         season,
         goals,
         milestones,
@@ -525,19 +517,7 @@ export function StatsPage() {
         focusSessions,
         habitSummaryDays,
       }),
-    [
-      period,
-      todayKey,
-      now,
-      appSettings?.time.weekStartsOn,
-      season,
-      goals,
-      milestones,
-      tasks,
-      blocks,
-      focusSessions,
-      habitSummaryDays,
-    ],
+    [period, todayKey, now, weekStartsOn, season, goals, milestones, tasks, blocks, focusSessions, habitSummaryDays],
   );
 
   const show = (id: StatsSectionId) => !hiddenItems.includes(id);
@@ -667,7 +647,7 @@ export function StatsPage() {
               {topRowVisible ? (
                 <div className="grid gap-4 lg:grid-cols-3">
                   {show('coach-read') ? <CoachReadCard stats={stats} className="lg:col-span-2" /> : null}
-                  {show('focus-score') ? <FocusScoreCard stats={stats} period={period} /> : null}
+                  {show('focus-score') ? <FocusScoreCard stats={stats} period={period} weekStartsOn={weekStartsOn} /> : null}
                 </div>
               ) : null}
 
@@ -677,7 +657,7 @@ export function StatsPage() {
                     <MetricCard
                       label="Focused time"
                       value={formatMinutes(stats.focusedMinutes)}
-                      caption={`${stats.focusSessions} ${stats.focusSessions === 1 ? 'session' : 'sessions'}`}
+                      caption={pluralize(stats.focusSessions, 'session')}
                     />
                   ) : null}
                   {show('focus-quality') ? (
@@ -687,7 +667,7 @@ export function StatsPage() {
                       caption={
                         stats.focusQualitySessions === 0
                           ? 'No scored sessions yet'
-                          : `average of ${stats.focusQualitySessions} scored ${stats.focusQualitySessions === 1 ? 'session' : 'sessions'}`
+                          : `average of ${pluralize(stats.focusQualitySessions, 'scored session')}`
                       }
                     />
                   ) : null}
@@ -701,7 +681,9 @@ export function StatsPage() {
               {chartsVisible ? (
                 <div className="grid gap-4 lg:grid-cols-2">
                   {show('where-time-went') ? <WhereTimeWentCard stats={stats} isDark={isDark} /> : null}
-                  {show('focus-by-day') ? <FocusByDayCard stats={stats} period={period} /> : null}
+                  {show('focus-by-day') ? (
+                    <FocusByDayCard stats={stats} period={period} weekStartsOn={weekStartsOn} />
+                  ) : null}
                 </div>
               ) : null}
 
@@ -709,7 +691,7 @@ export function StatsPage() {
                 <HabitsCard
                   stats={stats}
                   isDark={isDark}
-                  habitSummaryDays={habitSummaryDays}
+                  todayKey={todayKey}
                   onHabitSummaryDaysChange={setHabitSummaryDays}
                 />
               ) : null}

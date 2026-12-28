@@ -1,7 +1,18 @@
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { toDateKey, type BlockId, type CoachThreadId, type DateKey, type GoalId, type JournalEntryId, type TaskId } from '@superfocus/core';
+import {
+  normalizeHabitSummaryDays,
+  toDateKey,
+  type BlockId,
+  type CoachThreadId,
+  type DateKey,
+  type GoalId,
+  type HabitSummaryDays,
+  type JournalEntryId,
+  type TaskId,
+} from '@superfocus/core';
+import { isStatsSectionId, type StatsSectionId } from '../lib/statsSections';
 
 export type Theme = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
@@ -88,10 +99,10 @@ interface UiState {
   toolkitSection: ToolkitSection | null;
   requestToolkitSection: (section: ToolkitSection) => void;
   clearToolkitSection: () => void;
-  statsHiddenItems: string[];
-  toggleStatsHiddenItem: (id: string) => void;
-  setStatsHiddenItems: (ids: string[]) => void;
-  habitSummaryDays: number;
+  statsHiddenItems: StatsSectionId[];
+  toggleStatsHiddenItem: (id: StatsSectionId) => void;
+  setStatsHiddenItems: (ids: StatsSectionId[]) => void;
+  habitSummaryDays: HabitSummaryDays;
   setHabitSummaryDays: (days: number) => void;
 }
 
@@ -173,10 +184,10 @@ export const useUiStore = create<UiState>()(
             ? state.statsHiddenItems.filter((item) => item !== id)
             : [...state.statsHiddenItems, id],
         })),
-      setStatsHiddenItems: (statsHiddenItems) => set({ statsHiddenItems: [...statsHiddenItems] }),
+      setStatsHiddenItems: (statsHiddenItems) =>
+        set({ statsHiddenItems: [...new Set(statsHiddenItems)].filter(isStatsSectionId) }),
       habitSummaryDays: 7,
-      setHabitSummaryDays: (days) =>
-        set({ habitSummaryDays: Math.max(7, Math.min(30, Math.round(days))) }),
+      setHabitSummaryDays: (days) => set({ habitSummaryDays: normalizeHabitSummaryDays(days) }),
     }),
     {
       name: 'superfocus-clone:ui',
@@ -190,6 +201,16 @@ export const useUiStore = create<UiState>()(
         statsHiddenItems: state.statsHiddenItems,
         habitSummaryDays: state.habitSummaryDays,
       }),
+      merge: (persisted, current) => {
+        const merged = { ...current, ...(persisted as Partial<UiState>) };
+        return {
+          ...merged,
+          statsHiddenItems: Array.isArray(merged.statsHiddenItems)
+            ? merged.statsHiddenItems.filter(isStatsSectionId)
+            : [],
+          habitSummaryDays: normalizeHabitSummaryDays(merged.habitSummaryDays),
+        };
+      },
     },
   ),
 );
