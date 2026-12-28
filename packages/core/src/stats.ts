@@ -54,6 +54,8 @@ export interface StatsHabit {
   completedToday: boolean;
   completions: number;
   consistency: number;
+  summaryCompletions: number;
+  summaryConsistency: number;
   last7: boolean[];
   recent: boolean[];
 }
@@ -111,7 +113,7 @@ function daysBetween(start: DateKey, end: DateKey): DateKey[] {
   const days: DateKey[] = [];
   let cursor = start;
   let guard = 0;
-  while (cursor <= end && guard < 400) {
+  while (cursor <= end && guard < 1000) {
     days.push(cursor);
     cursor = addDays(cursor, 1);
     guard += 1;
@@ -159,7 +161,8 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
   const weekStartsOn = input.weekStartsOn ?? 'monday';
   const now = input.now ?? new Date();
   const range = statsRange(input.period, input.todayKey, weekStartsOn, input.season);
-  const days = daysBetween(range.start, range.end);
+  const hasRange = input.period !== 'season' || input.season !== null;
+  const days = hasRange ? daysBetween(range.start, range.end) : [];
   const daySet = new Set(days);
   const habitSummaryDays = Math.max(1, Math.round(input.habitSummaryDays ?? 7));
   const recentDays = Array.from({ length: habitSummaryDays }, (_, index) =>
@@ -224,7 +227,7 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
     previous.totalMinutes === 0
       ? null
       : Math.max(0, Math.min(100, Math.round((previous.completedMinutes / previous.totalMinutes) * 100)));
-  const focusScoreTrend = previousFocusScore === null ? null : focusScore - previousFocusScore;
+  const focusScoreTrend = previousFocusScore === null || totalMinutes === 0 ? null : focusScore - previousFocusScore;
 
   const energy: StatsEnergy = { energizing: 0, draining: 0, total: 0 };
   const ratedSessionBlockIds = new Set<string>();
@@ -237,37 +240,42 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
       if (session.blockId) ratedSessionBlockIds.add(session.blockId);
     }
   }
-  const ratedOccurrences = expandBlocks([...input.blocks], range.start, range.end).filter(
-    (occurrence) => occurrence.dateKey >= range.start && occurrence.dateKey <= range.end,
-  );
+  const ratedOccurrences = hasRange
+    ? expandBlocks([...input.blocks], range.start, range.end).filter(
+        (occurrence) => occurrence.dateKey >= range.start && occurrence.dateKey <= range.end,
+      )
+    : [];
+  const ratedBlockIds = new Set<string>();
   for (const occurrence of ratedOccurrences) {
-    if (!occurrence.block.energyRating || ratedSessionBlockIds.has(occurrence.block.id)) continue;
-    if (occurrence.block.energyRating === 'energizing') energy.energizing += 1;
-    else if (occurrence.block.energyRating === 'draining') energy.draining += 1;
+    const ratedBlock = occurrence.block;
+    if (!ratedBlock.energyRating || ratedSessionBlockIds.has(ratedBlock.id) || ratedBlockIds.has(ratedBlock.id)) continue;
+    ratedBlockIds.add(ratedBlock.id);
+    if (ratedBlock.energyRating === 'energizing') energy.energizing += 1;
+    else if (ratedBlock.energyRating === 'draining') energy.draining += 1;
   }
   energy.total = energy.energizing + energy.draining;
 
-  const goalMinutes = new Map<string, { goalId: string | null; goalName: string; color: string; minutes: number }>();
-  const addGoalMinutes = (goalId: GoalId | null, minutes: number) => {
-    if (minutes <= 0) return;
+  const goalMs = new Map<string, { goalId: string | null; goalName: string; color: string; ms: number }>();
+  const addGoalMs = (goalId: GoalId | null, ms: number) => {
+    if (ms <= 0) return;
     const goal = goalId ? goalById.get(goalId) : undefined;
     const key = goal?.id ?? 'none';
-    const entry = goalMinutes.get(key) ?? {
+    const entry = goalMs.get(key) ?? {
       goalId: goal?.id ?? null,
       goalName: goal?.name ?? 'No goal',
       color: goal?.color ?? 'gray',
-      minutes: 0,
+      ms: 0,
     };
-    entry.minutes += minutes;
-    goalMinutes.set(key, entry);
+    entry.ms += ms;
+    goalMs.set(key, entry);
   };
   for (const session of endedSessions) {
     const block = session.blockId ? blockById.get(session.blockId) : undefined;
     const task = session.taskId ? taskById.get(session.taskId) : undefined;
     const goalId = block?.goalId ?? task?.goalId ?? null;
-    addGoalMinutes(goalId, Math.round((session.actualFocusDurationMs ?? 0) / 60_000));
+    addGoalMs(goalId, session.actualFocusDurationMs ?? 0);
   }
-  if (goalMinutes.size === 0) {
+  if (hasRange && goalMs.size === 0) {
     const occurrences = expandBlocks([...input.blocks], range.start, range.end).filter(
       (occurrence) =>
         occurrence.dateKey >= range.start &&
@@ -278,11 +286,21 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
         !occurrence.block.excludedFromFocusScore,
     );
     for (const occurrence of occurrences) {
-      addGoalMinutes(occurrence.block.goalId, Math.max(0, occurrence.endMinutes - occurrence.startMinutes));
+      const task = occurrence.block.taskId ? taskById.get(occurrence.block.taskId) : undefined;
+      addGoalMs(
+        occurrence.block.goalId ?? task?.goalId ?? null,
+        Math.max(0, occurrence.endMinutes - occurrence.startMinutes) * 60_000,
+      );
     }
   }
-  const totalGoalMinutes = [...goalMinutes.values()].reduce((sum, entry) => sum + entry.minutes, 0);
-  const whereTimeWent: StatsGoalTime[] = [...goalMinutes.values()]
+  const goalMinutes = [...goalMs.values()].map((entry) => ({
+    goalId: entry.goalId,
+    goalName: entry.goalName,
+    color: entry.color,
+    minutes: Math.round(entry.ms / 60_000),
+  }));
+  const totalGoalMinutes = goalMinutes.reduce((sum, entry) => sum + entry.minutes, 0);
+  const whereTimeWent: StatsGoalTime[] = goalMinutes
     .map((entry) => ({
       ...entry,
       share: totalGoalMinutes === 0 ? 0 : entry.minutes / totalGoalMinutes,
@@ -299,12 +317,14 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
   const openTasks = input.tasks.filter((task) => !task.isHabit && task.completedAt === null).length;
 
   const sevenDays = lastSevenDays(input.todayKey);
+  const elapsedDays = days.filter((day) => day <= input.todayKey);
   const habits: StatsHabit[] = input.tasks
     .filter((task) => task.isHabit && (!task.goalId || !archivedGoalIds.has(task.goalId)))
     .sort((a, b) => a.order - b.order || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
     .map((task) => {
       const goal = task.goalId ? goalById.get(task.goalId) : undefined;
-      const completions = days.filter((day) => isTaskCompletedOn(task, day)).length;
+      const completions = elapsedDays.filter((day) => isTaskCompletedOn(task, day)).length;
+      const summaryCompletions = recentDays.filter((day) => isTaskCompletedOn(task, day)).length;
       return {
         taskId: task.id,
         title: task.title,
@@ -312,19 +332,22 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
         color: goal?.color ?? null,
         completedToday: isTaskCompletedOn(task, input.todayKey),
         completions,
-        consistency: days.length === 0 ? 0 : completions / days.length,
+        consistency: elapsedDays.length === 0 ? 0 : completions / elapsedDays.length,
+        summaryCompletions,
+        summaryConsistency: recentDays.length === 0 ? 0 : summaryCompletions / recentDays.length,
         last7: sevenDays.map((day) => isTaskCompletedOn(task, day)),
         recent: recentDays.map((day) => isTaskCompletedOn(task, day)),
       };
     });
 
   const hasData =
-    focusedMs > 0 ||
-    endedSessions.length > 0 ||
-    whereTimeWent.length > 0 ||
-    completedTasks > 0 ||
-    habits.length > 0 ||
-    totalMinutes > 0;
+    hasRange &&
+    (focusedMs > 0 ||
+      endedSessions.length > 0 ||
+      whereTimeWent.length > 0 ||
+      completedTasks > 0 ||
+      habits.length > 0 ||
+      totalMinutes > 0);
 
   return {
     period: input.period,

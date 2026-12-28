@@ -458,6 +458,162 @@ describe('computeStats', () => {
     expect(fourteen.habits[0]?.last7).toEqual([false, false, false, false, true, false, true]);
   });
 
+  it('counts a recurring block energy rating once per period', () => {
+    const recurring = block({
+      startTime: '2026-12-21T11:00:00.000Z',
+      endTime: '2026-12-21T12:00:00.000Z',
+      isCompleted: true,
+      energyRating: 'energizing',
+      recurrence: 'FREQ=DAILY',
+    });
+    const stats = computeStats({
+      period: 'week',
+      todayKey: '2026-12-27',
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [],
+      blocks: [recurring],
+      focusSessions: [],
+    });
+    expect(stats.energy).toEqual({ energizing: 1, draining: 0, total: 1 });
+  });
+
+  it('does not report a negative trend when the current period has no planned time', () => {
+    const lastWeekDone = block({
+      startTime: '2026-12-20T11:00:00.000Z',
+      endTime: '2026-12-20T12:00:00.000Z',
+      isCompleted: true,
+    });
+    const stats = computeStats({
+      period: 'week',
+      todayKey: '2026-12-27',
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [task({ isHabit: true })],
+      blocks: [lastWeekDone],
+      focusSessions: [],
+    });
+    expect(stats.plannedMinutes).toBe(0);
+    expect(stats.previousFocusScore).toBe(100);
+    expect(stats.focusScoreTrend).toBeNull();
+  });
+
+  it('treats a season period with no active season as empty', () => {
+    const todayDone = block({
+      startTime: '2026-12-27T11:00:00.000Z',
+      endTime: '2026-12-27T12:00:00.000Z',
+      isCompleted: true,
+    });
+    const stats = computeStats({
+      period: 'season',
+      todayKey: '2026-12-27',
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [],
+      blocks: [todayDone],
+      focusSessions: [session()],
+    });
+    expect(stats.range.label).toBe('No active season');
+    expect(stats.daily).toEqual([]);
+    expect(stats.focusedMinutes).toBe(0);
+    expect(stats.whereTimeWent).toEqual([]);
+    expect(stats.energy).toEqual({ energizing: 0, draining: 0, total: 0 });
+    expect(stats.hasData).toBe(false);
+  });
+
+  it('measures habit consistency over elapsed days and the summary over the selected days', () => {
+    const run = task({
+      title: 'Morning run',
+      isHabit: true,
+      completionDates: ['2026-12-21', '2026-12-22', '2026-12-27'],
+      completedAt: null,
+    });
+    const stats = computeStats({
+      period: 'week',
+      todayKey: '2026-12-23',
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [run],
+      blocks: [],
+      focusSessions: [],
+      habitSummaryDays: 14,
+    });
+    expect(stats.habits[0]?.completions).toBe(2);
+    expect(stats.habits[0]?.consistency).toBeCloseTo(2 / 3);
+    expect(stats.habits[0]?.summaryCompletions).toBe(2);
+    expect(stats.habits[0]?.summaryConsistency).toBeCloseTo(2 / 14);
+    expect(stats.habits[0]?.recent).toHaveLength(14);
+  });
+
+  it('rounds where time went once per goal instead of per session', () => {
+    const stats = computeStats({
+      period: 'today',
+      todayKey: '2026-12-27',
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [],
+      blocks: [],
+      focusSessions: [
+        session({ actualFocusDurationMs: 30_000 }),
+        session({ actualFocusDurationMs: 30_000, endedAt: '2026-12-27T09:30:00.000Z', startedAt: '2026-12-27T09:00:00.000Z' }),
+      ],
+    });
+    expect(stats.focusedMinutes).toBe(1);
+    expect(stats.whereTimeWent).toEqual([{ goalId: null, goalName: 'No goal', color: 'gray', minutes: 1, share: 1 }]);
+  });
+
+  it('attributes completed blocks to their task goal when the block has no goal', () => {
+    const studio = goal({ name: 'Studio', color: 'blue' });
+    const linkedTask = task({ title: 'Deep work', goalId: studio.id });
+    const done = block({
+      taskId: linkedTask.id,
+      goalId: null,
+      isCompleted: true,
+      startTime: '2026-12-27T11:00:00.000Z',
+      endTime: '2026-12-27T12:00:00.000Z',
+    });
+    const stats = computeStats({
+      period: 'today',
+      todayKey: '2026-12-27',
+      now: NOW,
+      season: null,
+      goals: [studio],
+      tasks: [linkedTask],
+      blocks: [done],
+      focusSessions: [],
+    });
+    expect(stats.whereTimeWent).toEqual([{ goalId: studio.id, goalName: 'Studio', color: 'blue', minutes: 60, share: 1 }]);
+  });
+
+  it('includes every day of a season longer than 400 days', () => {
+    const longSeason = seasonSchema.parse({
+      id: newSeasonId(),
+      name: 'Long season',
+      number: 1,
+      startDate: '2026-01-01',
+      endDate: '2027-12-31',
+      status: 'active',
+      manifesto: null,
+      createdAt: NOW.toISOString(),
+    });
+    const stats = computeStats({
+      period: 'season',
+      todayKey: '2026-12-27',
+      now: NOW,
+      season: longSeason,
+      goals: [],
+      tasks: [],
+      blocks: [],
+      focusSessions: [],
+    });
+    expect(stats.daily).toHaveLength(730);
+  });
+
   it('reports whether the period has any data', () => {
     const base = {
       period: 'today' as const,
