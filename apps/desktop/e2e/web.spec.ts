@@ -49,10 +49,12 @@ function startWebServer(): Promise<{ server: Server; url: string }> {
   });
 }
 
-async function skipOnboarding(page: Page): Promise<void> {
+async function completeWelcome(page: Page, choice: 'sample' | 'fresh'): Promise<void> {
   const welcome = page.getByRole('dialog', { name: 'Welcome to Superfocus' });
   await expect(welcome).toBeVisible();
-  await welcome.getByRole('button', { name: 'Continue with sample data', exact: true }).click();
+  await welcome
+    .getByRole('button', { name: choice === 'sample' ? 'Continue with sample data' : 'Start fresh', exact: true })
+    .click();
   await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
   await welcome.getByRole('button', { name: /I'll plan later/ }).click();
   await welcome.getByRole('button', { name: 'Skip tour', exact: true }).click();
@@ -75,7 +77,7 @@ test.afterEach(async () => {
   server = undefined;
 });
 
-test('the web build (mobile companion bundle) runs the companion flows', async () => {
+async function launchWebApp(): Promise<{ page: Page; errors: string[] }> {
   const started = await startWebServer();
   server = started.server;
   browser = await chromium.launch();
@@ -86,10 +88,14 @@ test('the web build (mobile companion bundle) runs the companion flows', async (
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
   });
-
   await page.goto(started.url);
   await page.waitForFunction(() => !document.body.innerText.includes('Loading…'));
-  await skipOnboarding(page);
+  return { page, errors };
+}
+
+test('the web build (mobile companion bundle) runs the companion flows', async () => {
+  const { page, errors } = await launchWebApp();
+  await completeWelcome(page, 'sample');
 
   await expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible();
   const viewGroup = page.getByRole('group', { name: 'Calendar view' });
@@ -156,10 +162,10 @@ test('the web build (mobile companion bundle) runs the companion flows', async (
   await expect(habits).toBeVisible();
   const habitSelect = habits.getByRole('combobox', { name: 'Habit summary days' });
   await habitSelect.selectOption('14');
-  await expect(habits.getByRole('img', { name: /Morning run day \d+ of last 14:/ })).toHaveCount(14);
+  await expect(habits.getByRole('img', { name: /^Morning run \d{4}-\d{2}-\d{2}: / })).toHaveCount(14);
   await expect(habits).toContainText('of 14 days');
   await habitSelect.selectOption('7');
-  await expect(habits.getByRole('img', { name: /Morning run day \d+ of last 7:/ })).toHaveCount(7);
+  await expect(habits.getByRole('img', { name: /^Morning run \d{4}-\d{2}-\d{2}: / })).toHaveCount(7);
   await statsRegion.getByRole('button', { name: 'Customize', exact: true }).click();
   const whereCheckbox = page.getByRole('checkbox', { name: 'Where time went', exact: true });
   await expect(whereCheckbox).toBeChecked();
@@ -184,26 +190,8 @@ test('the web build (mobile companion bundle) runs the companion flows', async (
 });
 
 test('the web build renders the Stats empty state and period controls on a fresh store', async () => {
-  const started = await startWebServer();
-  server = started.server;
-  browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  const page = await context.newPage();
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
-  });
-
-  await page.goto(started.url);
-  await page.waitForFunction(() => !document.body.innerText.includes('Loading…'));
-  const welcome = page.getByRole('dialog', { name: 'Welcome to Superfocus' });
-  await expect(welcome).toBeVisible();
-  await welcome.getByRole('button', { name: 'Start fresh', exact: true }).click();
-  await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
-  await welcome.getByRole('button', { name: /I'll plan later/ }).click();
-  await welcome.getByRole('button', { name: 'Skip tour', exact: true }).click();
-  await expect(welcome).toBeHidden();
+  const { page, errors } = await launchWebApp();
+  await completeWelcome(page, 'fresh');
 
   const nav = page.getByRole('navigation', { name: 'Main' });
   await nav.getByRole('button', { name: 'Stats', exact: true }).click();
