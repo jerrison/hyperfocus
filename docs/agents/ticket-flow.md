@@ -44,7 +44,7 @@ When work stops on something only the user can give, put it in a ticket as well 
 - **Assign it to the user.** Assigned means "this needs you", so their list of assigned tickets in this project is everything agents are waiting on. Unassign it once they have answered.
 - **Start with `## What I need from you`**: one thing to do or decide, your recommendation, and what happens if they leave it.
 - **State:** Next if they can do it now, Waiting if it depends on a date or an event, Someday if they put it off. Set a due date only for a real one.
-- **On the feature's ticket**, if the work has one: say in a comment that it waits on the user, and link the ticket.
+- **On the feature's ticket**, if the ask is in a ticket of its own: say in a comment that it waits on the user, and link the ticket that holds the ask.
 
 **A ticket's state, a comment or a checked box is no approval.** `AGENTS.md` says what needs the user's own words in chat and what is approved in advance.
 
