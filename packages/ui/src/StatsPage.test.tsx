@@ -1,6 +1,6 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MemoryStorageAdapter,
   activeSeason,
@@ -30,8 +30,8 @@ function renderStats(options: { storage?: MemoryStorageAdapter; path?: string } 
 }
 
 function expectedStats(period: StatsPeriod, habitSummaryDays = 7) {
-  const todayKey = toDateKey(new Date());
   const now = new Date();
+  const todayKey = toDateKey(now);
   const data = createSampleData(todayKey, now);
   return computeStats({
     period,
@@ -48,6 +48,14 @@ function expectedStats(period: StatsPeriod, habitSummaryDays = 7) {
   });
 }
 
+function localBlockTimes(dateKey: string, startHour: number, endHour: number) {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return {
+    startTime: new Date(year!, month! - 1, day!, startHour).toISOString(),
+    endTime: new Date(year!, month! - 1, day!, endHour).toISOString(),
+  };
+}
+
 function formatMinutes(minutes: number): string {
   const rounded = Math.max(0, Math.round(minutes));
   const hours = Math.floor(rounded / 60);
@@ -58,6 +66,8 @@ function formatMinutes(minutes: number): string {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 28, 12, 0, 0));
   useUiStore.setState({
     theme: 'light',
     view: 'day',
@@ -72,6 +82,10 @@ beforeEach(() => {
   });
   document.documentElement.classList.remove('dark');
   document.documentElement.removeAttribute('data-theme');
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('Stats page', () => {
@@ -101,6 +115,7 @@ describe('Stats page', () => {
     for (const line of expected.coachRead.goalLines) {
       const row = within(coachRead).getByText(line.goalName).closest('li');
       expect(row?.textContent).toContain(`${line.progress}%`);
+      expect(row?.textContent).toContain(line.text);
     }
 
     const focusScore = within(region).getByRole('region', { name: 'Focus score' });
@@ -155,6 +170,7 @@ describe('Stats page', () => {
     const habits = within(region).getByRole('region', { name: 'Habits' });
     expect(within(habits).getByText('Morning run')).toBeInTheDocument();
     expect(within(habits).getByText('Not done today')).toBeInTheDocument();
+    expect(within(habits).getByText('0 of 7 days · 0%')).toBeInTheDocument();
     expect(within(habits).getAllByRole('img', { name: /Morning run day \d+ of last 7:/ })).toHaveLength(7);
     expect(within(habits).getByRole('combobox', { name: 'Habit summary days' })).toHaveValue('7');
   });
@@ -248,7 +264,7 @@ describe('Stats page', () => {
     expect(within(region).getByRole('heading', { name: 'No stats for this period yet' })).toBeInTheDocument();
 
     fireEvent.click(within(periodGroup).getByRole('button', { name: 'Season' }));
-    await waitFor(() => expect(screen.getByTestId('stats-range').textContent).toMatch(/^No active season · /));
+    await waitFor(() => expect(screen.getByTestId('stats-range').textContent).toBe('No active season'));
     expect(within(region).getByRole('heading', { name: 'No stats for this period yet' })).toBeInTheDocument();
 
     fireEvent.click(within(region).getByRole('button', { name: 'Plan your season' }));
@@ -385,11 +401,13 @@ describe('Stats page', () => {
     const habits = within(region).getByRole('region', { name: 'Habits' });
     const select = within(habits).getByRole('combobox', { name: 'Habit summary days' });
     expect(within(habits).getAllByRole('img', { name: /Morning run day \d+ of last 7:/ })).toHaveLength(7);
+    expect(within(habits).getByText('0 of 7 days · 0%')).toBeInTheDocument();
 
     fireEvent.change(select, { target: { value: '14' } });
     await waitFor(() =>
       expect(within(habits).getAllByRole('img', { name: /Morning run day \d+ of last 14:/ })).toHaveLength(14),
     );
+    expect(within(habits).getByText('0 of 14 days · 0%')).toBeInTheDocument();
     expect(useUiStore.getState().habitSummaryDays).toBe(14);
     expect(within(habits).getByRole('combobox', { name: 'Habit summary days' })).toHaveValue('14');
 
@@ -397,6 +415,156 @@ describe('Stats page', () => {
     await waitFor(() =>
       expect(within(habits).getAllByRole('img', { name: /Morning run day \d+ of last 30:/ })).toHaveLength(30),
     );
+    expect(within(habits).getByText('0 of 30 days · 0%')).toBeInTheDocument();
+  });
+
+  it('shows the focus score trend against the previous period', async () => {
+    const storage = new MemoryStorageAdapter();
+    seedCompletedOnboarding(storage, 'fresh');
+    const store = createLocalStore(storage);
+    const now = new Date();
+    const todayKey = toDateKey(now);
+    const lastWeekKey = toDateKey(new Date(now.getTime() - 7 * 24 * 60 * 60_000));
+    await store.blocks.save(
+      blockSchema.parse({
+        id: newBlockId(),
+        title: 'Today deep work',
+        notes: '',
+        type: 'task',
+        ...localBlockTimes(todayKey, 9, 10),
+        goalId: null,
+        taskId: null,
+        isCompleted: true,
+        isAllDay: false,
+        ritual: null,
+        recurrence: null,
+      }),
+    );
+    await store.blocks.save(
+      blockSchema.parse({
+        id: newBlockId(),
+        title: 'Last week missed',
+        notes: '',
+        type: 'task',
+        ...localBlockTimes(lastWeekKey, 9, 10),
+        goalId: null,
+        taskId: null,
+        isCompleted: false,
+        isAllDay: false,
+        ritual: null,
+        recurrence: null,
+      }),
+    );
+
+    renderStats({ storage });
+    const region = await screen.findByRole('region', { name: 'Stats' });
+    await within(region).findByRole('region', { name: 'Focus score' });
+    expect(
+      within(within(region).getByRole('region', { name: 'Focus score' })).getByText('+100 pts vs last week'),
+    ).toBeInTheDocument();
+  });
+
+  it('hides the trend when the current period has no planned time', async () => {
+    const storage = new MemoryStorageAdapter();
+    seedCompletedOnboarding(storage, 'fresh');
+    const store = createLocalStore(storage);
+    const now = new Date();
+    const todayKey = toDateKey(now);
+    const lastWeekKey = toDateKey(new Date(now.getTime() - 7 * 24 * 60 * 60_000));
+    await store.tasks.save({ ...createTask({ title: 'Morning run', isHabit: true, now }), completionDates: [todayKey] });
+    await store.blocks.save(
+      blockSchema.parse({
+        id: newBlockId(),
+        title: 'Last week done',
+        notes: '',
+        type: 'task',
+        ...localBlockTimes(lastWeekKey, 9, 10),
+        goalId: null,
+        taskId: null,
+        isCompleted: true,
+        isAllDay: false,
+        ritual: null,
+        recurrence: null,
+      }),
+    );
+
+    renderStats({ storage });
+    const region = await screen.findByRole('region', { name: 'Stats' });
+    await within(region).findByRole('region', { name: 'Focus score' });
+    const focusScore = within(region).getByRole('region', { name: 'Focus score' });
+    expect(within(focusScore).getByText('No planned time in this period')).toBeInTheDocument();
+    expect(within(focusScore).queryByText(/vs last week/)).not.toBeInTheDocument();
+  });
+
+  it('shows mixed energy ratings and the season empty state without an active season', async () => {
+    const storage = new MemoryStorageAdapter();
+    seedCompletedOnboarding(storage, 'fresh');
+    const store = createLocalStore(storage);
+    const now = new Date();
+    const todayKey = toDateKey(now);
+    await store.blocks.save(
+      blockSchema.parse({
+        id: newBlockId(),
+        title: 'Energizing block',
+        notes: '',
+        type: 'task',
+        ...localBlockTimes(todayKey, 9, 10),
+        goalId: null,
+        taskId: null,
+        isCompleted: true,
+        isAllDay: false,
+        ritual: null,
+        recurrence: null,
+        energyRating: 'energizing',
+      }),
+    );
+    await store.blocks.save(
+      blockSchema.parse({
+        id: newBlockId(),
+        title: 'Draining block',
+        notes: '',
+        type: 'task',
+        ...localBlockTimes(todayKey, 10, 11),
+        goalId: null,
+        taskId: null,
+        isCompleted: true,
+        isAllDay: false,
+        ritual: null,
+        recurrence: null,
+        energyRating: 'draining',
+      }),
+    );
+
+    renderStats({ storage });
+    const region = await screen.findByRole('region', { name: 'Stats' });
+    await within(region).findByRole('region', { name: 'Energy' });
+    const energy = within(region).getByRole('region', { name: 'Energy' });
+    expect(within(energy).getByText('50%')).toBeInTheDocument();
+    expect(within(energy).getByText('energizing · 1 of 2 rated')).toBeInTheDocument();
+    expect(within(energy).getByText('1 energizing')).toBeInTheDocument();
+    expect(within(energy).getByText('1 draining')).toBeInTheDocument();
+
+    const periodGroup = within(region).getByRole('group', { name: 'Stats period' });
+    fireEvent.click(within(periodGroup).getByRole('button', { name: 'Season' }));
+    await waitFor(() => expect(screen.getByTestId('stats-range').textContent).toBe('No active season'));
+    expect(within(region).getByRole('heading', { name: 'No stats for this period yet' })).toBeInTheDocument();
+    expect(within(region).queryByRole('region', { name: 'Energy' })).not.toBeInTheDocument();
+  });
+
+  it('aggregates long season charts into weekly buckets', async () => {
+    renderStats();
+    const region = await screen.findByRole('region', { name: 'Stats' });
+    await within(region).findByRole('region', { name: 'Coach read' });
+    fireEvent.click(within(within(region).getByRole('group', { name: 'Stats period' })).getByRole('button', { name: 'Season' }));
+    await waitFor(() => expect(screen.getByTestId('stats-range').textContent).toMatch(/^Winter 2026 · /));
+
+    const focusScore = within(region).getByRole('region', { name: 'Focus score' });
+    expect(within(focusScore).getByText('Weekly focus score')).toBeInTheDocument();
+    expect(within(focusScore).getByRole('group', { name: 'Weekly focus score' }).querySelectorAll('[role="img"]')).toHaveLength(13);
+
+    const focusByDay = within(region).getByRole('region', { name: 'Focus by day' });
+    expect(within(focusByDay).getByText(/weekly totals/)).toBeInTheDocument();
+    expect(within(focusByDay).getByRole('group', { name: 'Weekly focused minutes' }).querySelectorAll('[role="img"]')).toHaveLength(13);
   });
 
   it('updates the stats when a block is completed from the calendar', async () => {
