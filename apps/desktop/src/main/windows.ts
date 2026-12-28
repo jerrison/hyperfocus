@@ -145,7 +145,11 @@ export function destroyOverlayWindows(
 ): void {
   for (const window of windows) {
     if (window.isDestroyed() || window === main) continue;
-    window.destroy();
+    try {
+      window.destroy();
+    } catch (error) {
+      console.error('[windows] failed to destroy overlay window', error);
+    }
   }
 }
 

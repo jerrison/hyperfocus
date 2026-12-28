@@ -57,4 +57,21 @@ describe('destroyOverlayWindows', () => {
     expect(mini.destroyed).toBe(true);
     expect(reminder.destroyed).toBe(true);
   });
+
+  it('keeps destroying the remaining windows when one destroy throws', () => {
+    const main = fakeWindow();
+    const failing = {
+      isDestroyed: () => false,
+      destroy: () => {
+        throw new Error('destroy failed');
+      },
+    };
+    const reminder = fakeWindow();
+    destroyOverlayWindows(
+      [main, failing, reminder] as unknown as BrowserWindow[],
+      main as unknown as BrowserWindow,
+    );
+    expect(main.destroyed).toBe(false);
+    expect(reminder.destroyed).toBe(true);
+  });
 });
