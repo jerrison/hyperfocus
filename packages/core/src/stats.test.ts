@@ -228,8 +228,261 @@ describe('computeStats', () => {
     expect(stats.focusedMinutes).toBe(0);
     expect(stats.focusScore).toBe(0);
     expect(stats.focusQuality).toBeNull();
+    expect(stats.focusQualitySessions).toBe(0);
     expect(stats.whereTimeWent).toEqual([]);
     expect(stats.habits).toEqual([]);
     expect(stats.daily).toHaveLength(31);
+    expect(stats.previousFocusScore).toBeNull();
+    expect(stats.focusScoreTrend).toBeNull();
+    expect(stats.completedMinutes).toBe(0);
+    expect(stats.plannedMinutes).toBe(0);
+    expect(stats.energy).toEqual({ energizing: 0, draining: 0, total: 0 });
+    expect(stats.habitSummaryDays).toBe(7);
+    expect(stats.hasData).toBe(false);
+  });
+
+  it('compares the focus score with the previous period', () => {
+    const currentDone = block({
+      startTime: '2026-12-27T11:00:00.000Z',
+      endTime: '2026-12-27T12:00:00.000Z',
+      isCompleted: true,
+    });
+    const lastWeekMissed = block({
+      startTime: '2026-12-20T11:00:00.000Z',
+      endTime: '2026-12-20T12:00:00.000Z',
+      isCompleted: false,
+    });
+    const base = {
+      todayKey: '2026-12-27' as const,
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [],
+      focusSessions: [],
+    };
+    const week = computeStats({ ...base, period: 'week', blocks: [currentDone, lastWeekMissed] });
+    expect(week.focusScore).toBe(100);
+    expect(week.completedMinutes).toBe(60);
+    expect(week.plannedMinutes).toBe(60);
+    expect(week.previousFocusScore).toBe(0);
+    expect(week.focusScoreTrend).toBe(100);
+
+    const withoutPrevious = computeStats({ ...base, period: 'week', blocks: [currentDone] });
+    expect(withoutPrevious.previousFocusScore).toBeNull();
+    expect(withoutPrevious.focusScoreTrend).toBeNull();
+
+    const yesterdayDone = block({
+      startTime: '2026-12-26T11:00:00.000Z',
+      endTime: '2026-12-26T12:00:00.000Z',
+      isCompleted: true,
+    });
+    const todayMissed = block({
+      startTime: '2026-12-27T11:00:00.000Z',
+      endTime: '2026-12-27T12:00:00.000Z',
+      isCompleted: false,
+    });
+    const today = computeStats({ ...base, period: 'today', blocks: [yesterdayDone, todayMissed] });
+    expect(today.focusScore).toBe(0);
+    expect(today.previousFocusScore).toBe(100);
+    expect(today.focusScoreTrend).toBe(-100);
+  });
+
+  it('compares a month with the previous calendar month and a season with the same-length window before it', () => {
+    const base = {
+      todayKey: '2026-12-27' as const,
+      now: NOW,
+      goals: [],
+      tasks: [],
+      focusSessions: [],
+    };
+    const octoberDone = block({
+      startTime: '2026-10-31T10:00:00.000Z',
+      endTime: '2026-10-31T11:00:00.000Z',
+      isCompleted: true,
+    });
+    const novemberDone = block({
+      startTime: '2026-11-15T10:00:00.000Z',
+      endTime: '2026-11-15T11:00:00.000Z',
+      isCompleted: true,
+    });
+    const novemberMissed = block({
+      startTime: '2026-11-16T10:00:00.000Z',
+      endTime: '2026-11-16T11:00:00.000Z',
+      isCompleted: false,
+    });
+    const decemberDone = block({
+      startTime: '2026-12-27T10:00:00.000Z',
+      endTime: '2026-12-27T11:00:00.000Z',
+      isCompleted: true,
+    });
+    const month = computeStats({
+      ...base,
+      period: 'month',
+      season: null,
+      blocks: [octoberDone, novemberDone, novemberMissed, decemberDone],
+    });
+    expect(month.focusScore).toBe(100);
+    expect(month.previousFocusScore).toBe(50);
+    expect(month.focusScoreTrend).toBe(50);
+
+    const season = seasonSchema.parse({
+      id: newSeasonId(),
+      name: 'Winter 2026',
+      number: 1,
+      startDate: '2026-12-01',
+      endDate: '2027-02-28',
+      status: 'active',
+      manifesto: null,
+      createdAt: NOW.toISOString(),
+    });
+    const dayBeforeSeason = block({
+      startTime: '2026-11-30T10:00:00.000Z',
+      endTime: '2026-11-30T11:00:00.000Z',
+      isCompleted: true,
+    });
+    const seasonStats = computeStats({
+      ...base,
+      period: 'season',
+      season,
+      blocks: [dayBeforeSeason, decemberDone],
+    });
+    expect(seasonStats.focusScore).toBe(100);
+    expect(seasonStats.previousFocusScore).toBe(100);
+    expect(seasonStats.focusScoreTrend).toBe(0);
+  });
+
+  it('counts only scored sessions for focus quality', () => {
+    const stats = computeStats({
+      period: 'week',
+      todayKey: '2026-12-27',
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [],
+      blocks: [],
+      focusSessions: [
+        session({ focusQuality: 80 }),
+        session({ focusQuality: null }),
+        session({ focusQuality: 100, endedAt: '2026-11-30T09:00:00.000Z', startedAt: '2026-11-30T08:00:00.000Z' }),
+      ],
+    });
+    expect(stats.focusQuality).toBe(80);
+    expect(stats.focusQualitySessions).toBe(1);
+  });
+
+  it('summarises energy ratings from sessions and blocks without double counting', () => {
+    const ratedBlock = block({
+      startTime: '2026-12-27T11:00:00.000Z',
+      endTime: '2026-12-27T12:00:00.000Z',
+      isCompleted: true,
+      energyRating: 'energizing',
+    });
+    const blockOnly = block({
+      startTime: '2026-12-26T11:00:00.000Z',
+      endTime: '2026-12-26T12:00:00.000Z',
+      isCompleted: true,
+      energyRating: 'draining',
+    });
+    const outside = block({
+      startTime: '2026-12-10T11:00:00.000Z',
+      endTime: '2026-12-10T12:00:00.000Z',
+      isCompleted: true,
+      energyRating: 'energizing',
+    });
+    const stats = computeStats({
+      period: 'week',
+      todayKey: '2026-12-27',
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [],
+      blocks: [ratedBlock, blockOnly, outside],
+      focusSessions: [
+        session({ blockId: ratedBlock.id, energyRating: 'energizing' }),
+        session({ energyRating: 'draining', endedAt: '2026-12-25T09:00:00.000Z', startedAt: '2026-12-25T08:00:00.000Z' }),
+      ],
+    });
+    expect(stats.energy).toEqual({ energizing: 1, draining: 2, total: 3 });
+  });
+
+  it('keeps a rated block when its linked session has no energy rating', () => {
+    const ratedBlock = block({
+      startTime: '2026-12-27T11:00:00.000Z',
+      endTime: '2026-12-27T12:00:00.000Z',
+      isCompleted: true,
+      energyRating: 'energizing',
+    });
+    const stats = computeStats({
+      period: 'week',
+      todayKey: '2026-12-27',
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [],
+      blocks: [ratedBlock],
+      focusSessions: [session({ blockId: ratedBlock.id, energyRating: null })],
+    });
+    expect(stats.energy).toEqual({ energizing: 1, draining: 0, total: 1 });
+  });
+
+  it('builds habit history for the configured summary days while keeping last7', () => {
+    const run = task({
+      title: 'Morning run',
+      isHabit: true,
+      completionDates: ['2026-12-20', '2026-12-25', '2026-12-27'],
+      completedAt: null,
+    });
+    const base = {
+      period: 'week' as const,
+      todayKey: '2026-12-27' as const,
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [run],
+      blocks: [],
+      focusSessions: [],
+    };
+    const seven = computeStats(base);
+    expect(seven.habitSummaryDays).toBe(7);
+    expect(seven.habits[0]?.last7).toEqual([false, false, false, false, true, false, true]);
+    expect(seven.habits[0]?.recent).toEqual([false, false, false, false, true, false, true]);
+    expect(seven.habits[0]?.consistency).toBe(2 / 7);
+
+    const fourteen = computeStats({ ...base, habitSummaryDays: 14 });
+    expect(fourteen.habitSummaryDays).toBe(14);
+    expect(fourteen.habits[0]?.recent).toHaveLength(14);
+    expect(fourteen.habits[0]?.recent[6]).toBe(true);
+    expect(fourteen.habits[0]?.recent[11]).toBe(true);
+    expect(fourteen.habits[0]?.recent[13]).toBe(true);
+    expect(fourteen.habits[0]?.recent.filter(Boolean)).toHaveLength(3);
+    expect(fourteen.habits[0]?.last7).toEqual([false, false, false, false, true, false, true]);
+  });
+
+  it('reports whether the period has any data', () => {
+    const base = {
+      period: 'today' as const,
+      todayKey: '2026-12-27' as const,
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [],
+      blocks: [],
+      focusSessions: [],
+    };
+    const plannedOnly = block({
+      startTime: '2026-12-27T11:00:00.000Z',
+      endTime: '2026-12-27T12:00:00.000Z',
+      isCompleted: false,
+    });
+    const excludedEvent = block({
+      type: 'event',
+      startTime: '2026-12-27T13:00:00.000Z',
+      endTime: '2026-12-27T14:00:00.000Z',
+      excludedFromFocusScore: true,
+    });
+    expect(computeStats({ ...base, blocks: [plannedOnly] }).hasData).toBe(true);
+    expect(computeStats({ ...base, blocks: [excludedEvent] }).hasData).toBe(false);
+    expect(computeStats({ ...base, tasks: [task({ isHabit: true })] }).hasData).toBe(true);
+    expect(computeStats({ ...base, focusSessions: [session()] }).hasData).toBe(true);
   });
 });
