@@ -651,3 +651,12 @@ export async function patchSession(page: Page, sessionId: string, patch: Record<
   if (!session) throw new Error(`Session ${sessionId} not found`);
   await putEntity(page, 'focusSessions', sessionId, { ...(session as Record<string, unknown>), ...patch });
 }
+
+export function formatMinutes(minutes: number): string {
+  const rounded = Math.max(0, Math.round(minutes));
+  const hours = Math.floor(rounded / 60);
+  const mins = rounded % 60;
+  if (hours === 0) return `${mins}m`;
+  if (mins === 0) return `${hours}h`;
+  return `${hours}h ${mins}m`;
+}

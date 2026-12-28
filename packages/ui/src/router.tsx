@@ -12,6 +12,7 @@ import { DesignPage } from './pages/DesignPage';
 import { FocusPage } from './pages/FocusPage';
 import { JournalPage } from './pages/JournalPage';
 import { SeasonPage } from './pages/SeasonPage';
+import { StatsPage } from './pages/StatsPage';
 import { TasksPage } from './pages/TasksPage';
 import { ToolkitPage } from './pages/ToolkitPage';
 
@@ -22,6 +23,7 @@ const tasksRoute = createRoute({ getParentRoute: () => rootRoute, path: '/tasks'
 const focusRoute = createRoute({ getParentRoute: () => rootRoute, path: '/focus', component: FocusPage });
 const journalRoute = createRoute({ getParentRoute: () => rootRoute, path: '/journal', component: JournalPage });
 const coachRoute = createRoute({ getParentRoute: () => rootRoute, path: '/coach', component: CoachPage });
+const statsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/stats', component: StatsPage });
 const toolkitRoute = createRoute({ getParentRoute: () => rootRoute, path: '/toolkit', component: ToolkitPage });
 const designRoute = createRoute({ getParentRoute: () => rootRoute, path: '/design', component: DesignPage });
 
@@ -32,6 +34,7 @@ const routeTree = rootRoute.addChildren([
   focusRoute,
   journalRoute,
   coachRoute,
+  statsRoute,
   toolkitRoute,
   designRoute,
 ]);

@@ -24,6 +24,7 @@ import {
   useTasks,
 } from '../data/queries';
 import { cn } from '../lib/cn';
+import { coachGoalTone, coachReadTone } from '../lib/coachTone';
 import { resolveGoalColors } from '../lib/goalColors';
 import { useResolvedTheme } from '../state/uiStore';
 import { AvatarButton, EmptyState, formatFocusedTime, Segmented, useNow } from './ui';
@@ -102,11 +103,7 @@ export function StatsScreen({ displayName, onOpenSettings }: StatsScreenProps) {
               <span
                 className={cn(
                   'ml-auto rounded-full px-2 py-0.5 text-caption font-medium',
-                  stats.coachRead.status === 'on_track'
-                    ? 'bg-success-surface text-success-text'
-                    : stats.coachRead.status === 'needs_some_adjustments'
-                      ? 'bg-warning-surface text-warning-text'
-                      : 'bg-destructive-surface text-destructive-text',
+                  coachReadTone(stats.coachRead.status),
                 )}
               >
                 {stats.coachRead.label}
@@ -117,16 +114,7 @@ export function StatsScreen({ displayName, onOpenSettings }: StatsScreenProps) {
               <ul className="mt-2.5 flex flex-col gap-1.5">
                 {stats.coachRead.goalLines.map((line) => (
                   <li key={line.goalId} className="flex items-center gap-2 text-caption">
-                    <span
-                      className={cn(
-                        'size-2 rounded-full',
-                        line.status === 'on_track'
-                          ? 'bg-success-strong'
-                          : line.status === 'needs_attention'
-                            ? 'bg-warning-strong'
-                            : 'bg-destructive',
-                      )}
-                    />
+                    <span className={cn('size-2 rounded-full', coachGoalTone(line.status))} />
                     <span className="min-w-0 flex-1 truncate text-foreground">{line.goalName}</span>
                     <span className="text-muted-foreground">{line.progress}%</span>
                   </li>
