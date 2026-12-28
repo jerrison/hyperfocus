@@ -240,11 +240,10 @@ test('completes a single occurrence of a recurring block', async () => {
   session = await launchApp();
   const { page } = session;
   const today = await todayKey(page);
-  const monday = mondayOf(today);
 
   await setView(page, 'Week');
   await scrollGrid(page, 11 * 72 - 300);
-  await blockCardInColumn(page, monday, 'lunch').click();
+  await blockCardInColumn(page, today, 'lunch').click();
   await page.keyboard.press('d');
   const detail = blockDetail(page);
   await expect(detail.getByText('Repeats (FREQ=DAILY)')).toBeVisible();
@@ -258,7 +257,7 @@ test('completes a single occurrence of a recurring block', async () => {
   const blocks = Object.values(store.collections.blocks ?? {});
   const series = blocks.find((block) => block.title === 'lunch' && block.recurrence === 'FREQ=DAILY');
   const single = blocks.find((block) => block.title === 'lunch' && block.recurrence === null);
-  expect(series?.recurrenceExceptions).toContain(monday);
+  expect(series?.recurrenceExceptions).toContain(today);
   expect(single?.isCompleted).toBe(true);
   const singleStart = new Date(String(single?.startTime));
   expect(singleStart.getHours()).toBe(11);
@@ -391,6 +390,9 @@ test('moves contained blocks with protected time and respects the setting', asyn
 
   await scrollGrid(page, 9 * 72 - 300);
   await dragBlock(page, 'Deep work', { y: 72 }, { scrollTo: 9 * 72 - 300, grabY: 10 });
+  const scopeDialog = page.getByTestId('recurrence-scope-dialog');
+  await expect(scopeDialog).toBeVisible();
+  await scopeDialog.locator('[data-scope="occurrence"]').click();
   await expect(blockLabelInColumn(page, monday, 'New block')).toHaveAttribute('aria-label', 'New block, 10:30 - 11:30');
 
   let store = await waitForStore(session, (value) => {

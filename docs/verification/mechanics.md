@@ -43,13 +43,13 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | view | week | Match | `core/mechanics.test.ts` defaults; `ui/mechanics.test.tsx` starts on week |
 | clock | 24-hour | Match | `core/mechanics.test.ts` |
 | week starts | Monday | Match | `core/mechanics.test.ts` |
-| show scheduled tasks | yes | Accepted difference | Default behaviour matches (`e2e/calendar.spec.ts` scheduled task blocks); the three calendar display toggles are not exposed — GTD-335 |
-| show tasks finished today | yes | Accepted difference | Default behaviour matches (`e2e/tasks.spec.ts` Show completed is the Tasks-page toggle); calendar display toggle not exposed — GTD-335 |
-| show all finished tasks | no | Accepted difference | Default behaviour matches; calendar display toggle not exposed — GTD-335 |
+| show scheduled tasks | yes | Match | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` display toggles |
+| show tasks finished today | yes | Match | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` display toggles |
+| show all finished tasks | no | Match | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` display toggles |
 | show archived goals | no | Match | `ui/mechanics.test.tsx` archived goals hidden; `e2e/tasks.spec.ts` archive |
 | protected time visible | yes | Match | `core/mechanics.test.ts`; `e2e/calendar.spec.ts` popover toggle |
 | protected time moves its blocks | yes | Match | `core/mechanics.test.ts`; `e2e/calendar.spec.ts` protected-time drag |
-| protected time scope | full week | Accepted difference | No scope selector; protected blocks repeat across the week via recurrence and the popover says "Protected time is drawn behind other blocks and repeats across the week." (`CalendarPopovers.tsx`) |
+| protected time scope | full week | Match | Scope selector (Full week / Remaining week / Today) in the Protected time popover; `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | sleep | 23:00 to 07:00 | Match | `core/mechanics.test.ts` sleep defaults; `e2e/mechanics.spec.ts` sleep overlay |
 
 ## Focus score
@@ -153,7 +153,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | --- | --- | --- | --- |
 | on track from | 70 % of planned minutes done in 7 days | Accepted difference | Clone uses local rules with the same 70 % / 40 % thresholds; the original computes this server-side (HYPE-2 §7.2). `core/mechanics.test.ts` |
 | adjust from | 40 % of planned minutes done in 7 days | Accepted difference | same |
-| plan my day fits at most | 6 tasks | Accepted difference | Not capped; the original's cap is server-side and was not found in client code (HYPE-2 §7.2). `core/mechanics.test.ts` plans from today's blocks, planned tasks and open tasks |
+| plan my day fits at most | 6 tasks | Match | `core/coach.test.ts`; `core/mechanics.test.ts` plan-my-day cap; daily sync summary names the capped plan and omitted count |
 | length of a task without an estimate | 60 min | Match | `core/mechanics.test.ts` |
 
 ## Rules in words
@@ -165,6 +165,18 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | Focus score: finished / planned minutes for the day; planned tasks count with their estimate | Match | `core/mechanics.test.ts`; `e2e/calendar.spec.ts` |
 | Breaks: work stretch pauses the timer; after the break the bar counts overtime until resume | Match | `core/mechanics.test.ts`; `e2e/focus.spec.ts` pomodoro |
 | Finishing: marks the block done and, when the setting is on, moves it to the real focus time | Match | `core/mechanics.test.ts`; `e2e/focus.spec.ts` |
+
+## Calendar editing (GTD-335)
+
+| Rule | Status | Evidence |
+| --- | --- | --- |
+| Copy/paste block (`mod+c`/`mod+v`), duplicate to next day (`mod+d`), undo/redo (`mod+z`/`mod+shift+z`) | Match | `core/blockEditing.test.ts`; `core/undo.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
+| Recurrence edit scopes: this occurrence, this & following, all instances (edit, move, delete, all-day) | Match | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
+| Drag modifiers: ⌥ duplicates, ⌘ adds as subtask; drag timed ↔ all-day | Match | `core/blockEditing.test.ts`; `e2e/calendar-editing.spec.ts` |
+| Stack row shortcuts: p pin, f focus, Enter done, Backspace/Delete remove, u unpin | Match | `e2e/calendar-editing.spec.ts` |
+| Right-click context menu: new block, new task with deadline, new daily/weekly sync, copy/duplicate/delete, pin/start/complete/remove | Match | `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
+| Ritual calendar blocks (`dailySync` weekdays, `weeklySync` weekly, 30 min, excluded from focus score) | Match | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
+| Block detail Start/End edits keep the new start when End changes before the first save resolves | Match (race fixed) | `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 
 ## MECHANICS.md "Left out or different on purpose" notes
 
@@ -188,7 +200,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | Protected-time hatching: `repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in oklch, currentColor 22%, transparent) 5px 6px)` | Match | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts` |
 | Music: 6 generative stations, `office` loops an mp3, drums are mp3 samples, 4 tracks per station | Accepted difference | Clone has 7 generative WebAudio stations (office synthesized); no copied audio assets |
 | Coach 70 % / 40 % thresholds are server-side, not in the client | Accepted difference | Clone uses local rules with the same thresholds |
-| Plan my day 6-task cap and 60-minute default not found in client | 60-minute default matches; 6-task cap not implemented | `core/mechanics.test.ts` |
+| Plan my day 6-task cap and 60-minute default not found in client | Match — 60-minute default and 6-task cap implemented locally | `core/coach.test.ts`; `core/mechanics.test.ts` |
 | Double-click 1 h handler exists; duration not confirmed in client | Match — clone creates 1 h | `e2e/calendar.spec.ts`; `e2e/mechanics.spec.ts` |
 
 ## Defects fixed in the GTD-279 PR
