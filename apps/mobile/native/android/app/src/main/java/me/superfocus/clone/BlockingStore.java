@@ -21,6 +21,7 @@ public final class BlockingStore {
     private static final String KEY_PAUSED = "paused";
     private static final String KEY_WIDGET_SNAPSHOT = "widget_snapshot";
     private static final String KEY_REMINDERS = "reminders_json";
+    private static final String KEY_HIDE_DETAILS = "hide_details";
     private static final String KEY_REMINDER_IDS = "reminder_ids";
     private static final String KEY_SNOOZED_IDS = "snoozed_ids";
     private static final String KEY_ACTIVE_BLOCK_IDS = "active_block_ids";
@@ -129,6 +130,14 @@ public final class BlockingStore {
 
     public static String getWidgetSnapshot(Context context) {
         return prefs(context).getString(KEY_WIDGET_SNAPSHOT, null);
+    }
+
+    public static void setHideDetails(Context context, boolean hideDetails) {
+        prefs(context).edit().putBoolean(KEY_HIDE_DETAILS, hideDetails).apply();
+    }
+
+    public static boolean getHideDetails(Context context) {
+        return prefs(context).getBoolean(KEY_HIDE_DETAILS, true);
     }
 
     public static void setReminders(Context context, String json) {

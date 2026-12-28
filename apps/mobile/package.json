@@ -9,7 +9,11 @@
     "add:android": "cap add android && node scripts/apply-android-overlay.mjs",
     "android:overlay": "node scripts/apply-android-overlay.mjs",
     "test:android:emulator": "node scripts/android-emulator-e2e.mjs",
-    "add:ios": "cap add ios",
+    "add:ios": "cap add ios && node scripts/apply-ios-overlay.mjs",
+    "ios:overlay": "node scripts/apply-ios-overlay.mjs",
+    "sync:ios": "pnpm build:web && cap sync ios && node scripts/apply-ios-overlay.mjs",
+    "ios:checks": "swift run --package-path native/ios/SuperfocusKit SuperfocusKitChecks",
+    "test:ios:simulator": "node scripts/ios-simulator-e2e.mjs",
     "open:android": "cap open android",
     "open:ios": "cap open ios",
     "typecheck": "tsc --noEmit"

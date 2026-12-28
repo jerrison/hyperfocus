@@ -256,7 +256,7 @@ export function Sheet({
         }}
         style={dragOffset > 0 ? { transform: `translateY(${dragOffset}px)` } : undefined}
         className={cn(
-          'relative flex max-h-[90vh] flex-col overflow-hidden bg-card text-foreground shadow-lg outline-none',
+          'relative flex max-h-[90vh] flex-col overflow-hidden bg-card pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-foreground shadow-lg outline-none',
           fullScreen ? 'h-full max-h-none rounded-none' : 'rounded-t-2xl border-t border-border',
         )}
       >
