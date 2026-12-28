@@ -5,7 +5,7 @@
 
 ### Ticket flow
 
-Linear is the ledger: the session that talks to the user gives every decision and every piece of work a line there in the same turn, and a subagent reports its choices, findings and leftovers to that session. Specs and the work between agents stay in GitHub. Read `docs/agents/ticket-flow.md` when a request comes from Linear, and before ending a turn that decided, started, merged, released, found or put off something, or that stops on something only the user can give.
+Linear is the ledger: the session that talks to the user gives every decision and every piece of work a line there in the same turn, and a subagent reports its choices, findings and leftovers to that session. The ticket holds the spec; the pull request holds the evidence. Read `docs/agents/ticket-flow.md` when a request comes from Linear, and before ending a turn that decided, started, merged, released, found or put off something, or that stops on something only the user can give.
 
 - Project: [Hyperfocus](https://linear.app/dev-nada/project/hyperfocus-69de3f9c9392/issues)
 - Rules for the whole project go on: [Decisions that hold for the whole project](https://linear.app/dev-nada/issue/GTD-291/decisions-that-hold-for-the-whole-project)
