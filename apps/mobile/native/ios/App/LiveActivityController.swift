@@ -6,11 +6,30 @@ import ActivityKit
 
 final class LiveActivityController {
     static let shared = LiveActivityController()
+    private var queue: Task<Void, Never>?
+
+    private func enqueue(_ operation: @escaping @MainActor () async -> Void) {
+        let previous = queue
+        queue = Task { @MainActor in
+            await previous?.value
+            await operation()
+        }
+    }
 
     func update(_ state: LiveActivityState) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.enqueue { [weak self] in
+                await self?.apply(state)
+            }
+        }
+    }
+
+    @MainActor
+    private func apply(_ state: LiveActivityState) async {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         if state.status == "idle" {
-            endAll()
+            await endActive()
             return
         }
         let title = state.title ?? "Focus session"
@@ -23,9 +42,7 @@ final class LiveActivityController {
             status: state.status
         )
         if let activity = Activity<FocusActivityAttributes>.activities.first(where: { $0.activityState == .active }) {
-            Task {
-                await activity.update(ActivityContent(state: contentState, staleDate: nil))
-            }
+            await activity.update(ActivityContent(state: contentState, staleDate: nil))
             return
         }
         let attributes = FocusActivityAttributes(taskTitle: title, goalColor: state.goalColor)
@@ -50,11 +67,19 @@ final class LiveActivityController {
     }
 
     func endAll() {
-        Task {
-            let dismissal = Date().addingTimeInterval(15 * 60)
-            for activity in Activity<FocusActivityAttributes>.activities where activity.activityState == .active {
-                await activity.end(nil, dismissalPolicy: .after(dismissal))
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.enqueue { [weak self] in
+                await self?.endActive()
             }
+        }
+    }
+
+    @MainActor
+    private func endActive() async {
+        let dismissal = Date().addingTimeInterval(15 * 60)
+        for activity in Activity<FocusActivityAttributes>.activities where activity.activityState == .active {
+            await activity.end(nil, dismissalPolicy: .after(dismissal))
         }
     }
 
