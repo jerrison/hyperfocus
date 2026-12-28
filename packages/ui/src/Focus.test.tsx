@@ -252,7 +252,8 @@ describe('Focus page', () => {
   it('shows finished sessions in the history list', async () => {
     renderApp({ path: '/focus' });
     await screen.findByRole('heading', { name: 'Focus' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Start focus on Backtest PMT strategy v2' }));
+    const startButtons = await screen.findAllByRole('button', { name: 'Start focus on Backtest PMT strategy v2' });
+    fireEvent.click(startButtons[startButtons.length - 1] as HTMLElement);
     const bar = await screen.findByRole('region', { name: 'Focus timer' });
     fireEvent.click(within(bar).getByRole('button', { name: 'Finish focus' }));
     const dialog = await screen.findByRole('dialog', { name: 'Focus session complete' });
