@@ -84,6 +84,22 @@ export async function fileToPhotoAttachment(file: File): Promise<JournalAttachme
   };
 }
 
+export function dataUrlToPhotoAttachment(dataUrl: string, name = 'Shared image'): JournalAttachment | null {
+  if (!dataUrl.startsWith('data:image/')) return null;
+  if (dataUrl.length > MAX_ATTACHMENT_DATA_URL_LENGTH) return null;
+  const mimeType = /^data:(image\/[a-zA-Z0-9.+-]+);/.exec(dataUrl)?.[1] ?? 'image/jpeg';
+  return {
+    id: crypto.randomUUID(),
+    kind: 'photo',
+    dataUrl,
+    name,
+    mimeType,
+    durationMs: null,
+    transcript: null,
+    createdAt: new Date().toISOString(),
+  };
+}
+
 export function voiceAttachment(input: {
   dataUrl: string;
   mimeType: string;

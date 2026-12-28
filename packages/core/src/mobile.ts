@@ -8,6 +8,7 @@ import {
   type Goal,
   type MobileBlockingSettings,
   type MobileNotificationSettings,
+  type MobileQuietHours,
   type MobileSettings,
   type MobileWidgetSettings,
   type Task,
@@ -46,16 +47,23 @@ export async function getMobileSettings(store: LocalStore): Promise<MobileSettin
 
 export interface MobileSettingsPatch {
   blocking?: Partial<MobileBlockingSettings>;
-  notifications?: Partial<MobileNotificationSettings>;
+  notifications?: Partial<Omit<MobileNotificationSettings, 'quietHours'>> & {
+    quietHours?: Partial<MobileNotificationSettings['quietHours']>;
+  };
   widgets?: Partial<MobileWidgetSettings>;
 }
 
 export async function saveMobileSettings(store: LocalStore, patch: MobileSettingsPatch): Promise<MobileSettings> {
   const current = await getMobileSettings(store);
+  const notificationsPatch = patch.notifications ?? {};
   const next = mobileSettingsSchema.parse({
     ...current,
     blocking: { ...current.blocking, ...(patch.blocking ?? {}) },
-    notifications: { ...current.notifications, ...(patch.notifications ?? {}) },
+    notifications: {
+      ...current.notifications,
+      ...notificationsPatch,
+      quietHours: { ...current.notifications.quietHours, ...(notificationsPatch.quietHours ?? {}) },
+    },
     widgets: { ...current.widgets, ...(patch.widgets ?? {}) },
   });
   await store.mobileSettings.save(next);
@@ -126,6 +134,18 @@ export interface ReminderScheduleInput {
   enabled: boolean;
   horizonHours?: number;
   clock24?: boolean;
+  quietHours?: MobileQuietHours;
+}
+
+export function isInQuietHours(atMs: number, quietHours: MobileQuietHours | null | undefined): boolean {
+  if (!quietHours?.enabled) return false;
+  const start = ((Math.round(quietHours.startMinutes) % 1440) + 1440) % 1440;
+  const end = ((Math.round(quietHours.endMinutes) % 1440) + 1440) % 1440;
+  if (start === end) return false;
+  const date = new Date(atMs);
+  const minutes = date.getHours() * 60 + date.getMinutes();
+  if (start < end) return minutes >= start && minutes < end;
+  return minutes >= start || minutes < end;
 }
 
 export function buildReminderSchedule(input: ReminderScheduleInput): MobileReminder[] {
@@ -163,6 +183,7 @@ export function buildReminderSchedule(input: ReminderScheduleInput): MobileRemin
     const startMs = Date.parse(timestampFor(occurrence.dateKey, occurrence.startMinutes));
     const atMs = startMs - leadMs;
     if (atMs <= fromMs) continue;
+    if (isInQuietHours(atMs, input.quietHours)) continue;
     const id = `${block.id}:${occurrence.dateKey}`;
     if (block.recurrence && atMs > fromMs + horizonMs && !beyondKeys.has(id)) continue;
     if (seen.has(id)) continue;
@@ -354,6 +375,7 @@ export interface MobileIntent {
   occurrenceDate?: string | null;
   taskId?: string | null;
   text?: string | null;
+  image?: string | null;
   url?: string | null;
 }
 
@@ -361,6 +383,7 @@ export interface MobileIntentResult {
   tab: MobileTab | null;
   openBlock: { blockId: string; occurrenceDate: DateKey | null } | null;
   brainDumpText: string | null;
+  brainDumpImage: string | null;
   toggleHabitId: string | null;
   startFocusBlockId: string | null;
   openTaskId: string | null;
@@ -411,6 +434,7 @@ export function resolveMobileIntent(intent: MobileIntent | null | undefined): Mo
     tab: null,
     openBlock: null,
     brainDumpText: null,
+    brainDumpImage: null,
     toggleHabitId: null,
     startFocusBlockId: null,
     openTaskId: null,
@@ -428,6 +452,7 @@ export function resolveMobileIntent(intent: MobileIntent | null | undefined): Mo
     const text = (intent.text ?? '').trim();
     result.tab = 'braindump';
     result.brainDumpText = text || null;
+    result.brainDumpImage = intent.image ?? null;
     return result;
   }
   if (action === 'toggleHabit' && intent.taskId) {

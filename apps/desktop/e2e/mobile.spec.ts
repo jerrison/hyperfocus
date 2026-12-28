@@ -67,7 +67,7 @@ test.afterEach(async () => {
   harness = undefined;
 });
 
-async function openMobileApp(options: { onboarding?: boolean; now?: Date } = {}): Promise<MobileHarness> {
+async function openMobileApp(options: { onboarding?: boolean; now?: Date; platform?: 'android' | 'ios' } = {}): Promise<MobileHarness> {
   const started = await startWebServer();
   const browser = await chromium.launch();
   const context = await browser.newContext({
@@ -82,7 +82,7 @@ async function openMobileApp(options: { onboarding?: boolean; now?: Date } = {})
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((platform) => {
     const calls: { name: string; arg?: unknown }[] = [];
     (window as unknown as { __nativeCalls: typeof calls }).__nativeCalls = calls;
     const listeners = new Map<string, Set<(data: unknown) => void>>();
@@ -95,6 +95,8 @@ async function openMobileApp(options: { onboarding?: boolean; now?: Date } = {})
       microphone: true,
       camera: true,
       batteryUnrestricted: false,
+      screenTime: false,
+      screenTimeAvailable: platform === 'ios',
     };
     const emit = (event: string, data: unknown) => {
       for (const listener of listeners.get(event) ?? []) listener(data);
@@ -106,6 +108,9 @@ async function openMobileApp(options: { onboarding?: boolean; now?: Date } = {})
       },
       requestPermissions: async (arg: unknown) => {
         calls.push({ name: 'requestPermissions', arg });
+        if ((arg as { screenTime?: boolean } | undefined)?.screenTime && status.screenTimeAvailable) {
+          status.screenTime = true;
+        }
         return status;
       },
       getInstalledApps: async () => [
@@ -113,11 +118,28 @@ async function openMobileApp(options: { onboarding?: boolean; now?: Date } = {})
         { packageName: 'com.google.android.youtube', label: 'YouTube' },
         { packageName: 'com.reddit.frontpage', label: 'Reddit' },
       ],
+      getBlockingSelection: async () => ({
+        apps: 0,
+        categories: 0,
+        webDomains: 0,
+        available: status.screenTimeAvailable,
+        authorized: status.screenTime,
+      }),
+      presentAppPicker: async () => {
+        calls.push({ name: 'presentAppPicker' });
+        return { apps: 2, categories: 1, webDomains: 0, available: true, authorized: true };
+      },
+      clearBlockingSelection: async () => {
+        calls.push({ name: 'clearBlockingSelection' });
+      },
       setBlockingConfig: async (arg: unknown) => {
         calls.push({ name: 'setBlockingConfig', arg });
       },
       updateWidgets: async (arg: unknown) => {
         calls.push({ name: 'updateWidgets', arg });
+      },
+      updateLiveActivity: async (arg: unknown) => {
+        calls.push({ name: 'updateLiveActivity', arg });
       },
       scheduleReminders: async (arg: unknown) => {
         calls.push({ name: 'scheduleReminders', arg });
@@ -163,7 +185,7 @@ async function openMobileApp(options: { onboarding?: boolean; now?: Date } = {})
       },
     };
     (window as unknown as { Capacitor: unknown }).Capacitor = {
-      getPlatform: () => 'android',
+      getPlatform: () => platform,
       isNativePlatform: () => true,
       Plugins: { SuperfocusNative: plugin },
     };
@@ -200,7 +222,7 @@ async function openMobileApp(options: { onboarding?: boolean; now?: Date } = {})
         getUserMedia: async () => ({ getTracks: () => [{ stop: () => undefined }] }),
       },
     });
-  });
+  }, options.platform ?? 'android');
   if (options.now) await page.clock.setFixedTime(options.now);
   await page.goto(started.url);
   await page.waitForSelector('[data-testid="mobile-app"]');
@@ -835,4 +857,137 @@ test('mobile companion: text contrast in light and dark', async () => {
       expect(failures, `${scheme} ${tab}`).toEqual([]);
     }
   }
+});
+
+test('mobile companion: iOS Screen Time blocking, quiet hours, Live Activity sync and shared image', async () => {
+  const { page, errors } = await openMobileApp({ platform: 'ios' });
+
+  const viewport = await page.locator('meta[name="viewport"]').getAttribute('content');
+  expect(viewport).toContain('viewport-fit=cover');
+
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const settings = page.getByTestId('overlay-settings');
+  await expect(settings).toBeVisible();
+  await expect(settings.getByText(/iPhone or iPad home screen/i)).toBeVisible();
+  await expect(settings.getByText(/local-first iPhone and iPad companion/i)).toBeVisible();
+
+  await settings.getByRole('switch', { name: 'Quiet hours' }).click();
+  await settings.getByLabel('Quiet hours start').fill('23:30');
+  await settings.getByLabel('Quiet hours end').fill('06:15');
+  await settings.getByRole('switch', { name: 'Hide block details in notifications' }).click();
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const raw = window.localStorage.getItem('superfocus-clone:store:v1');
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as {
+          collections: {
+            mobileSettings?: {
+              mobile?: {
+                notifications?: {
+                  quietHours?: { enabled?: boolean; startMinutes?: number; endMinutes?: number };
+                  hideDetails?: boolean;
+                };
+              };
+            };
+          };
+        };
+        return parsed.collections.mobileSettings?.mobile?.notifications ?? null;
+      }),
+    )
+    .toMatchObject({
+      quietHours: { enabled: true, startMinutes: 1410, endMinutes: 375 },
+      hideDetails: true,
+    });
+  await expect
+    .poll(async () => {
+      const calls = await nativeCalls(page, 'scheduleReminders');
+      const last = calls.at(-1)?.arg as { hideDetails?: boolean } | undefined;
+      return last?.hideDetails ?? null;
+    })
+    .toBe(true);
+  expect(await smallTouchTargets(page)).toEqual([]);
+
+  await settings.getByRole('button', { name: /App blocking/ }).click();
+  const blocking = page.getByTestId('overlay-blocking');
+  await expect(blocking).toBeVisible();
+  await expect(blocking.getByText('Screen Time access', { exact: true })).toBeVisible();
+  await expect(blocking.getByRole('checkbox')).toHaveCount(0);
+  await expect(blocking.getByTestId('screen-time-summary')).toHaveText('No apps chosen yet');
+  await blocking.getByRole('button', { name: 'Allow Screen Time access' }).click();
+  const disclosure = page.getByTestId('screen-time-disclosure');
+  await expect(disclosure).toBeVisible();
+  await expect(disclosure).toContainText(/Family Controls/i);
+  await expect(disclosure).toContainText(/never sees your usage/i);
+  await disclosure.getByRole('button', { name: 'Continue' }).click();
+  await expect(disclosure).toBeHidden();
+  await expect(blocking.getByTestId('screen-time-summary')).toHaveText('2 apps · 1 category');
+  expect((await nativeCalls(page, 'requestPermissions')).some((call) => (call.arg as { screenTime?: boolean }).screenTime === true)).toBe(true);
+  expect((await nativeCalls(page, 'presentAppPicker')).length).toBe(1);
+  await blocking.getByRole('switch', { name: 'Block distracting apps during focus' }).click();
+  await expect
+    .poll(async () => {
+      const calls = await nativeCalls(page, 'setBlockingConfig');
+      return calls.some((call) => (call.arg as { enabled?: boolean }).enabled === true);
+    })
+    .toBe(true);
+  expect(await smallTouchTargets(page)).toEqual([]);
+  await blocking.getByRole('button', { name: 'Clear selection' }).click();
+  await expect(blocking.getByTestId('screen-time-summary')).toHaveText('No apps chosen yet');
+  expect((await nativeCalls(page, 'clearBlockingSelection')).length).toBe(1);
+  await blocking.getByRole('button', { name: 'Back' }).click();
+  await settings.getByRole('button', { name: 'Close settings' }).click();
+  await expect(settings).toBeHidden();
+
+  await page.getByRole('button', { name: /^lunch,/ }).first().click();
+  await page.getByTestId('block-detail-sheet').getByRole('button', { name: 'Start focus' }).click();
+  const focusOverlay = page.getByTestId('overlay-focus');
+  await expect(focusOverlay.getByRole('region', { name: 'Focus session' })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const calls = await nativeCalls(page, 'updateLiveActivity');
+      return (calls.at(-1)?.arg as { status?: string } | undefined)?.status ?? null;
+    })
+    .toBe('running');
+  await focusOverlay.getByRole('button', { name: 'Pause' }).click();
+  await expect
+    .poll(async () => {
+      const calls = await nativeCalls(page, 'updateLiveActivity');
+      return (calls.at(-1)?.arg as { status?: string } | undefined)?.status ?? null;
+    })
+    .toBe('paused');
+  await focusOverlay.getByRole('button', { name: 'Resume' }).click();
+  await expect
+    .poll(async () => {
+      const calls = await nativeCalls(page, 'updateLiveActivity');
+      return (calls.at(-1)?.arg as { status?: string } | undefined)?.status ?? null;
+    })
+    .toBe('running');
+  await focusOverlay.getByRole('button', { name: 'Complete', exact: true }).click();
+  const summary = page.getByRole('dialog', { name: 'Focus session complete' });
+  await summary.getByRole('button', { name: 'Close' }).click();
+  await expect
+    .poll(async () => {
+      const calls = await nativeCalls(page, 'updateLiveActivity');
+      return (calls.at(-1)?.arg as { status?: string } | undefined)?.status ?? null;
+    })
+    .toBe('idle');
+  await focusOverlay.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(focusOverlay).toBeHidden();
+
+  await page.evaluate(() => {
+    (window as unknown as { __pushNativeIntent: (intent: unknown) => void }).__pushNativeIntent({
+      action: 'share',
+      text: 'Call the plumber tomorrow',
+      image: 'data:image/png;base64,iVBORw0KGgo=',
+    });
+  });
+  const braindump = page.getByTestId('overlay-braindump');
+  await expect(braindump).toBeVisible();
+  await expect(braindump.getByLabel('Brain dump text')).toHaveValue('Call the plumber tomorrow');
+  await expect(braindump.getByAltText('Shared image')).toBeVisible();
+  await braindump.getByRole('button', { name: 'Close brain dump' }).click();
+  await expect(braindump).toBeHidden();
+
+  expect(errors).toEqual([]);
 });

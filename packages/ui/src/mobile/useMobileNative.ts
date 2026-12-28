@@ -52,6 +52,8 @@ export function useNativeStatus(): {
     microphone: false,
     camera: false,
     batteryUnrestricted: false,
+    screenTime: false,
+    screenTimeAvailable: false,
   });
   const refresh = useCallback(async () => {
     try {
@@ -184,10 +186,38 @@ export function useMobileSync(input: MobileSyncInput): void {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [widgetKey, native, clock24, ready]);
 
+  const liveActivityKey = JSON.stringify({
+    status: snapshot.status,
+    title: snapshot.currentTask?.title ?? null,
+    goalColor: snapshot.currentTask?.goalColor ?? null,
+    startedAt: snapshot.sessionStartedAt ?? null,
+    paused: snapshot.status === 'paused',
+    elapsed: snapshot.status === 'paused' ? Math.round(snapshot.elapsedMs / 1000) : null,
+  });
+
+  useEffect(() => {
+    if (!ready) return;
+    const status = snapshot.status;
+    const paused = status === 'paused';
+    void native
+      .updateLiveActivity({
+        status: status === 'idle' ? 'idle' : paused ? 'paused' : 'running',
+        title: snapshot.currentTask?.title ?? null,
+        goalColor: snapshot.currentTask?.goalColor ?? null,
+        elapsedMs: Math.max(0, snapshot.elapsedMs),
+        chronometerBase: focusChronometerBase(status, snapshotRef.current.elapsedMs),
+        paused,
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveActivityKey, native, ready]);
+
   const reminderKey = JSON.stringify({
     blocks: blocks.map((block) => [block.id, block.title, block.startTime, block.endTime, block.isCompleted, block.isAllDay, block.type, block.recurrence, block.recurrenceExceptions]),
     enabled: mobileSettings.notifications.enabled,
     leadSeconds: mobileSettings.notifications.leadSeconds,
+    quietHours: mobileSettings.notifications.quietHours,
+    hideDetails: mobileSettings.notifications.hideDetails,
     clock24,
   });
   const [reminderTick, setReminderTick] = useState(0);
@@ -215,8 +245,13 @@ export function useMobileSync(input: MobileSyncInput): void {
           leadSeconds: mobileSettings.notifications.leadSeconds,
           enabled: mobileSettings.notifications.enabled && allowed,
           clock24,
+          quietHours: mobileSettings.notifications.quietHours,
         });
-        await native.scheduleReminders(reminders, blocks.map((block) => block.id)).catch(() => undefined);
+        await native
+          .scheduleReminders(reminders, blocks.map((block) => block.id), {
+            hideDetails: mobileSettings.notifications.hideDetails,
+          })
+          .catch(() => undefined);
       })();
     }, 250);
     return () => {

@@ -1,5 +1,7 @@
 import type { MobileIntent, MobileReminder, WidgetSnapshot } from '@superfocus/core';
 
+export type NativePlatform = 'ios' | 'android' | 'web';
+
 export interface NativePermissionStatus {
   accessibility: boolean;
   overlay: boolean;
@@ -8,6 +10,25 @@ export interface NativePermissionStatus {
   microphone: boolean;
   camera: boolean;
   batteryUnrestricted: boolean;
+  screenTime: boolean;
+  screenTimeAvailable: boolean;
+}
+
+export interface NativeBlockingSelection {
+  apps: number;
+  categories: number;
+  webDomains: number;
+  available: boolean;
+  authorized: boolean;
+}
+
+export interface NativeLiveActivityState {
+  status: 'idle' | 'running' | 'paused';
+  title: string | null;
+  goalColor: string | null;
+  elapsedMs: number;
+  chronometerBase: number | null;
+  paused: boolean;
 }
 
 export interface NativeInstalledApp {
@@ -39,13 +60,18 @@ export interface NativeListenerHandle {
 
 export interface MobileNative {
   isNative: boolean;
+  platform: NativePlatform;
   getStatus(): Promise<NativePermissionStatus>;
-  openSettings(target: 'accessibility' | 'overlay' | 'notifications' | 'exactAlarm' | 'appDetails'): Promise<void>;
-  requestPermissions(options?: { notifications?: boolean; microphone?: boolean; camera?: boolean }): Promise<NativePermissionStatus>;
+  openSettings(target: 'accessibility' | 'overlay' | 'notifications' | 'exactAlarm' | 'screenTime' | 'appDetails'): Promise<void>;
+  requestPermissions(options?: { notifications?: boolean; microphone?: boolean; camera?: boolean; screenTime?: boolean }): Promise<NativePermissionStatus>;
   getInstalledApps(): Promise<NativeInstalledApp[]>;
+  getBlockingSelection(): Promise<NativeBlockingSelection>;
+  presentAppPicker(): Promise<NativeBlockingSelection>;
+  clearBlockingSelection(): Promise<void>;
   setBlockingConfig(config: NativeBlockingConfig): Promise<void>;
   updateWidgets(snapshot: WidgetSnapshot): Promise<void>;
-  scheduleReminders(reminders: MobileReminder[], blockIds: string[]): Promise<void>;
+  updateLiveActivity(state: NativeLiveActivityState): Promise<void>;
+  scheduleReminders(reminders: MobileReminder[], blockIds: string[], options?: { hideDetails?: boolean }): Promise<void>;
   getLaunchIntent(): Promise<MobileIntent | null>;
   vibrate(ms?: number): Promise<void>;
   exitApp(): Promise<void>;
@@ -61,11 +87,15 @@ export interface MobileNative {
 interface CapacitorPluginLike {
   getStatus?: () => Promise<Partial<NativePermissionStatus>>;
   openSettings?: (options: { target: string }) => Promise<void>;
-  requestPermissions?: (options?: { notifications?: boolean; microphone?: boolean; camera?: boolean }) => Promise<Partial<NativePermissionStatus>>;
+  requestPermissions?: (options?: { notifications?: boolean; microphone?: boolean; camera?: boolean; screenTime?: boolean }) => Promise<Partial<NativePermissionStatus>>;
   getInstalledApps?: () => Promise<NativeInstalledApp[] | { apps?: NativeInstalledApp[] }>;
+  getBlockingSelection?: () => Promise<Partial<NativeBlockingSelection>>;
+  presentAppPicker?: () => Promise<Partial<NativeBlockingSelection>>;
+  clearBlockingSelection?: () => Promise<void>;
   setBlockingConfig?: (options: NativeBlockingConfig) => Promise<void>;
   updateWidgets?: (options: { snapshot: WidgetSnapshot }) => Promise<void>;
-  scheduleReminders?: (options: { reminders: MobileReminder[]; blockIds: string[] }) => Promise<void>;
+  updateLiveActivity?: (options: NativeLiveActivityState) => Promise<void>;
+  scheduleReminders?: (options: { reminders: MobileReminder[]; blockIds: string[]; hideDetails?: boolean }) => Promise<void>;
   getLaunchIntent?: () => Promise<MobileIntent | null>;
   vibrate?: (options?: { ms?: number }) => Promise<void>;
   exitApp?: () => Promise<void>;
@@ -86,10 +116,24 @@ const EMPTY_STATUS: NativePermissionStatus = {
   microphone: false,
   camera: false,
   batteryUnrestricted: false,
+  screenTime: false,
+  screenTimeAvailable: false,
+};
+
+const EMPTY_SELECTION: NativeBlockingSelection = {
+  apps: 0,
+  categories: 0,
+  webDomains: 0,
+  available: false,
+  authorized: false,
 };
 
 function normalizeStatus(raw: Partial<NativePermissionStatus> | undefined): NativePermissionStatus {
   return { ...EMPTY_STATUS, ...(raw ?? {}) };
+}
+
+function normalizeSelection(raw: Partial<NativeBlockingSelection> | undefined): NativeBlockingSelection {
+  return { ...EMPTY_SELECTION, ...(raw ?? {}) };
 }
 
 function capacitorPlugin(): CapacitorPluginLike | null {
@@ -99,9 +143,18 @@ function capacitorPlugin(): CapacitorPluginLike | null {
   return plugin ?? null;
 }
 
+function capacitorPlatform(): NativePlatform {
+  if (typeof window === 'undefined') return 'web';
+  const cap = (window as unknown as { Capacitor?: { getPlatform?: () => string } }).Capacitor;
+  const platform = cap?.getPlatform?.();
+  if (platform === 'ios' || platform === 'android') return platform;
+  return 'android';
+}
+
 function wrapCapacitorPlugin(plugin: CapacitorPluginLike): MobileNative {
   return {
     isNative: true,
+    platform: capacitorPlatform(),
     async getStatus() {
       return normalizeStatus(await plugin.getStatus?.());
     },
@@ -116,14 +169,26 @@ function wrapCapacitorPlugin(plugin: CapacitorPluginLike): MobileNative {
       if (Array.isArray(raw)) return raw;
       return raw?.apps ?? [];
     },
+    async getBlockingSelection() {
+      return normalizeSelection(await plugin.getBlockingSelection?.());
+    },
+    async presentAppPicker() {
+      return normalizeSelection(await plugin.presentAppPicker?.());
+    },
+    async clearBlockingSelection() {
+      await plugin.clearBlockingSelection?.();
+    },
     async setBlockingConfig(config) {
       await plugin.setBlockingConfig?.(config);
     },
     async updateWidgets(snapshot) {
       await plugin.updateWidgets?.({ snapshot });
     },
-    async scheduleReminders(reminders, blockIds) {
-      await plugin.scheduleReminders?.({ reminders, blockIds });
+    async updateLiveActivity(state) {
+      await plugin.updateLiveActivity?.(state);
+    },
+    async scheduleReminders(reminders, blockIds, options) {
+      await plugin.scheduleReminders?.({ reminders, blockIds, hideDetails: options?.hideDetails });
     },
     async getLaunchIntent() {
       return (await plugin.getLaunchIntent?.()) ?? null;
@@ -206,6 +271,7 @@ function createWebNative(): MobileNative {
 
   return {
     isNative: false,
+    platform: 'web',
     getStatus: status,
     async openSettings() {
       return undefined;
@@ -223,10 +289,22 @@ function createWebNative(): MobileNative {
     async getInstalledApps() {
       return [];
     },
+    async getBlockingSelection() {
+      return { ...EMPTY_SELECTION };
+    },
+    async presentAppPicker() {
+      return { ...EMPTY_SELECTION };
+    },
+    async clearBlockingSelection() {
+      return undefined;
+    },
     async setBlockingConfig() {
       return undefined;
     },
     async updateWidgets() {
+      return undefined;
+    },
+    async updateLiveActivity() {
       return undefined;
     },
     async scheduleReminders() {

@@ -784,17 +784,34 @@ export const mobileBlockedAppSchema = z.object({
 });
 export type MobileBlockedApp = z.infer<typeof mobileBlockedAppSchema>;
 
+export const mobileBlockingSelectionSchema = z.object({
+  apps: z.number().int().min(0).default(0),
+  categories: z.number().int().min(0).default(0),
+  webDomains: z.number().int().min(0).default(0),
+});
+export type MobileBlockingSelection = z.infer<typeof mobileBlockingSelectionSchema>;
+
 export const mobileBlockingSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   mode: z.enum(['block', 'allow']).default('block'),
   apps: z.array(mobileBlockedAppSchema).default([]),
+  selection: mobileBlockingSelectionSchema.default({ apps: 0, categories: 0, webDomains: 0 }),
   lockDuringFocus: z.boolean().default(true),
 });
 export type MobileBlockingSettings = z.infer<typeof mobileBlockingSettingsSchema>;
 
+export const mobileQuietHoursSchema = z.object({
+  enabled: z.boolean().default(false),
+  startMinutes: z.number().int().min(0).max(1439).default(1320),
+  endMinutes: z.number().int().min(0).max(1439).default(420),
+});
+export type MobileQuietHours = z.infer<typeof mobileQuietHoursSchema>;
+
 export const mobileNotificationSettingsSchema = z.object({
   enabled: z.boolean().default(true),
   leadSeconds: z.number().int().min(0).max(3600).default(120),
+  quietHours: mobileQuietHoursSchema.default({ enabled: false, startMinutes: 1320, endMinutes: 420 }),
+  hideDetails: z.boolean().default(false),
 });
 export type MobileNotificationSettings = z.infer<typeof mobileNotificationSettingsSchema>;
 
@@ -809,9 +826,15 @@ export const mobileSettingsSchema = z.object({
     enabled: false,
     mode: 'block',
     apps: [],
+    selection: { apps: 0, categories: 0, webDomains: 0 },
     lockDuringFocus: true,
   }),
-  notifications: mobileNotificationSettingsSchema.default({ enabled: true, leadSeconds: 120 }),
+  notifications: mobileNotificationSettingsSchema.default({
+    enabled: true,
+    leadSeconds: 120,
+    quietHours: { enabled: false, startMinutes: 1320, endMinutes: 420 },
+    hideDetails: false,
+  }),
   widgets: mobileWidgetSettingsSchema.default({ enabled: true }),
 });
 export type MobileSettings = z.infer<typeof mobileSettingsSchema>;

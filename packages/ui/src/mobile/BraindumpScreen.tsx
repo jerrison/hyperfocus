@@ -21,7 +21,7 @@ import { cn } from '../lib/cn';
 import { resolveGoalColors } from '../lib/goalColors';
 import { goalIcon, Icon } from '../lib/icons';
 import { useResolvedTheme } from '../state/uiStore';
-import { fileToPhotoAttachment } from './attachments';
+import { dataUrlToPhotoAttachment, fileToPhotoAttachment } from './attachments';
 import { formatDateChip, formatMinutesShort, useNow } from './ui';
 import { useSpeechInput } from './useMobileNative';
 
@@ -29,10 +29,11 @@ const EMPTY_GOALS: Goal[] = [];
 
 export interface BraindumpScreenProps {
   initialText?: string | null;
+  initialImage?: string | null;
   onClose: () => void;
 }
 
-export function BraindumpScreen({ initialText, onClose }: BraindumpScreenProps) {
+export function BraindumpScreen({ initialText, initialImage, onClose }: BraindumpScreenProps) {
   const store = useLocalStore();
   const queryClient = useQueryClient();
   const now = useNow(60_000);
@@ -55,6 +56,18 @@ export function BraindumpScreen({ initialText, onClose }: BraindumpScreenProps) 
   useEffect(() => {
     if (initialText) setText(initialText);
   }, [initialText]);
+
+  useEffect(() => {
+    if (!initialImage) return;
+    const attachment = dataUrlToPhotoAttachment(initialImage);
+    if (!attachment) {
+      toast("Couldn't read that shared image.");
+      return;
+    }
+    setAttachments((current) =>
+      current.some((item) => item.dataUrl === attachment.dataUrl) ? current : [...current, attachment],
+    );
+  }, [initialImage]);
 
   const speech = useSpeechInput({
     onPartial: (value) => setPartial(value),

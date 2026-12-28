@@ -17,6 +17,7 @@ import {
   getMobileSettings,
   isAppBlockedByMobileSettings,
   isExemptMobilePackage,
+  isInQuietHours,
   mobileBlockUrl,
   mobileShareUrl,
   resolveMobileIntent,
@@ -103,7 +104,13 @@ describe('mobile settings', () => {
     expect(settings.blocking.enabled).toBe(false);
     expect(settings.blocking.mode).toBe('block');
     expect(settings.blocking.apps).toEqual([]);
-    expect(settings.notifications).toEqual({ enabled: true, leadSeconds: 120 });
+    expect(settings.blocking.selection).toEqual({ apps: 0, categories: 0, webDomains: 0 });
+    expect(settings.notifications).toEqual({
+      enabled: true,
+      leadSeconds: 120,
+      quietHours: { enabled: false, startMinutes: 1320, endMinutes: 420 },
+      hideDetails: false,
+    });
     expect(settings.widgets.enabled).toBe(true);
   });
 
@@ -115,8 +122,24 @@ describe('mobile settings', () => {
     const next = await saveMobileSettings(store, { notifications: { leadSeconds: 300 } });
     expect(next.blocking.enabled).toBe(true);
     expect(next.blocking.apps).toEqual([{ packageName: 'com.instagram.android', label: 'Instagram' }]);
-    expect(next.notifications).toEqual({ enabled: true, leadSeconds: 300 });
+    expect(next.notifications).toEqual({
+      enabled: true,
+      leadSeconds: 300,
+      quietHours: { enabled: false, startMinutes: 1320, endMinutes: 420 },
+      hideDetails: false,
+    });
     expect(await getMobileSettings(store)).toEqual(next);
+  });
+
+  it('saves quiet hours, lock-screen privacy and the iOS Screen Time selection counts', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const next = await saveMobileSettings(store, {
+      notifications: { quietHours: { enabled: true, startMinutes: 1380, endMinutes: 390 }, hideDetails: true },
+      blocking: { selection: { apps: 3, categories: 1, webDomains: 0 } },
+    });
+    expect(next.notifications.quietHours).toEqual({ enabled: true, startMinutes: 1380, endMinutes: 390 });
+    expect(next.notifications.hideDetails).toBe(true);
+    expect(next.blocking.selection).toEqual({ apps: 3, categories: 1, webDomains: 0 });
   });
 });
 
@@ -129,6 +152,7 @@ describe('mobile app blocking rules', () => {
         { packageName: 'com.instagram.android', label: 'Instagram' },
         { packageName: 'com.twitter.android', label: 'X' },
       ],
+      selection: { apps: 0, categories: 0, webDomains: 0 },
       lockDuringFocus: true,
     },
   };
@@ -219,6 +243,26 @@ describe('mobile reminder schedule', () => {
     });
     const reminders = buildReminderSchedule({ blocks: [weekly], from, leadSeconds: 0, enabled: true });
     expect(reminders.map((reminder) => reminder.occurrenceDate)).toEqual(['2027-01-04']);
+  });
+
+  it('skips reminders that fall inside quiet hours, including overnight windows', () => {
+    const from = new Date(timestampFor('2026-12-27', 20 * 60));
+    const blocks = [
+      block({ title: 'Late', startTime: timestampFor('2026-12-27', 22 * 60 + 30), endTime: timestampFor('2026-12-27', 23 * 60) }),
+      block({ title: 'Early', startTime: timestampFor('2026-12-28', 6 * 60 + 30), endTime: timestampFor('2026-12-28', 7 * 60) }),
+      block({ title: 'Morning', startTime: timestampFor('2026-12-28', 9 * 60), endTime: timestampFor('2026-12-28', 10 * 60) }),
+      block({ title: 'Evening', startTime: timestampFor('2026-12-28', 21 * 60), endTime: timestampFor('2026-12-28', 22 * 60) }),
+    ];
+    const quietHours = { enabled: true, startMinutes: 22 * 60, endMinutes: 7 * 60 };
+    const reminders = buildReminderSchedule({ blocks, from, leadSeconds: 120, enabled: true, quietHours });
+    expect(reminders.map((reminder) => reminder.title)).toEqual(['Morning', 'Evening']);
+    expect(isInQuietHours(Date.parse(timestampFor('2026-12-27', 22 * 60)), quietHours)).toBe(true);
+    expect(isInQuietHours(Date.parse(timestampFor('2026-12-28', 6 * 60 + 59)), quietHours)).toBe(true);
+    expect(isInQuietHours(Date.parse(timestampFor('2026-12-28', 7 * 60)), quietHours)).toBe(false);
+    expect(isInQuietHours(Date.parse(timestampFor('2026-12-28', 12 * 60)), { enabled: true, startMinutes: 12 * 60, endMinutes: 14 * 60 })).toBe(true);
+    expect(isInQuietHours(Date.parse(timestampFor('2026-12-28', 14 * 60)), { enabled: true, startMinutes: 12 * 60, endMinutes: 14 * 60 })).toBe(false);
+    expect(isInQuietHours(Date.parse(timestampFor('2026-12-28', 12 * 60)), { enabled: false, startMinutes: 12 * 60, endMinutes: 14 * 60 })).toBe(false);
+    expect(isInQuietHours(Date.parse(timestampFor('2026-12-28', 12 * 60)), { enabled: true, startMinutes: 12 * 60, endMinutes: 12 * 60 })).toBe(false);
   });
 
   it('expands recurring blocks and respects the horizon', () => {
@@ -339,8 +383,23 @@ describe('mobile intents and links', () => {
     expect(resolveMobileIntent({ action: 'share', text: 'Email Sam tomorrow' })).toMatchObject({
       tab: 'braindump',
       brainDumpText: 'Email Sam tomorrow',
+      brainDumpImage: null,
     });
     expect(resolveMobileIntent({ text: '  Buy milk  ' })).toMatchObject({ tab: 'braindump', brainDumpText: 'Buy milk' });
+  });
+
+  it('resolves a shared image into a brain dump attachment', () => {
+    const image = 'data:image/jpeg;base64,AAAA';
+    expect(resolveMobileIntent({ action: 'share', text: 'Screenshot notes', image })).toMatchObject({
+      tab: 'braindump',
+      brainDumpText: 'Screenshot notes',
+      brainDumpImage: image,
+    });
+    expect(resolveMobileIntent({ action: 'share', image })).toMatchObject({
+      tab: 'braindump',
+      brainDumpText: null,
+      brainDumpImage: image,
+    });
   });
 
   it('resolves notification, widget and deep-link intents', () => {
