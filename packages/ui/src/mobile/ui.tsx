@@ -99,6 +99,7 @@ export function Sheet({
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLDivElement>(null);
+  const confirmReturnFocusRef = useRef<HTMLElement | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [dragOffset, setDragOffset] = useState(0);
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; active: boolean } | null>(null);
@@ -122,10 +123,16 @@ export function Sheet({
   }, [open]);
 
   useEffect(() => {
-    if (!confirmDiscard) return;
-    const dialog = confirmRef.current;
-    const first = dialog?.querySelector<HTMLElement>(FOCUSABLE);
-    first?.focus();
+    if (confirmDiscard) {
+      confirmReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const dialog = confirmRef.current;
+      const first = dialog?.querySelector<HTMLElement>(FOCUSABLE);
+      first?.focus();
+      return;
+    }
+    const target = confirmReturnFocusRef.current;
+    confirmReturnFocusRef.current = null;
+    if (target?.isConnected) target.focus();
   }, [confirmDiscard]);
 
   useBackHandler(open ? () => {
@@ -204,11 +211,9 @@ export function Sheet({
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (fullScreen) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
+    if (target?.closest('button, a, input, select, textarea')) return;
     const fromHandle = Boolean(target?.closest('[data-sheet-drag]'));
-    if (!fromHandle) {
-      if (target?.closest('button, a, input, select, textarea')) return;
-      if (scrollRef.current && scrollRef.current.scrollTop > 0) return;
-    }
+    if (!fromHandle && scrollRef.current && scrollRef.current.scrollTop > 0) return;
     if (fromHandle) event.currentTarget.setPointerCapture?.(event.pointerId);
     dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, active: true };
   };
@@ -266,7 +271,11 @@ export function Sheet({
           </div>
         ) : null}
         {title ? (
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 py-2">
+          <div
+            data-sheet-drag=""
+            style={{ touchAction: 'none' }}
+            className="flex shrink-0 items-center justify-between gap-2 border-b border-border-subtle px-4 py-2"
+          >
             <h2 className="text-heading font-semibold text-foreground">{title}</h2>
             <button
               type="button"

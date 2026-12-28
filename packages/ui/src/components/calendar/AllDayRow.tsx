@@ -18,6 +18,7 @@ export interface AllDayRowProps {
   onToggleMilestoneComplete: (milestone: Milestone) => void;
   onSelectJournal?: (entry: JournalEntry) => void;
   compact?: boolean;
+  timeColumnWidth?: number;
 }
 
 export function AllDayRow({
@@ -31,6 +32,7 @@ export function AllDayRow({
   onToggleMilestoneComplete,
   onSelectJournal,
   compact = false,
+  timeColumnWidth = TIME_COLUMN_WIDTH,
 }: AllDayRowProps) {
   const collapsed = useUiStore((state) => state.allDayCollapsed);
   const toggleAllDay = useUiStore((state) => state.toggleAllDay);
@@ -41,14 +43,14 @@ export function AllDayRow({
       style={{ height: compact ? 56 : ALL_DAY_ROW_HEIGHT }}
       data-testid="all-day-row"
     >
-      <div className="flex shrink-0 items-center justify-end pr-2" style={{ width: TIME_COLUMN_WIDTH }}>
+      <div className={cn('flex shrink-0 items-center', compact ? 'justify-center' : 'justify-end pr-2')} style={{ width: timeColumnWidth }}>
         <button
           type="button"
           aria-label={collapsed ? 'Expand all-day row' : 'Collapse all-day row'}
           aria-expanded={!collapsed}
           onClick={toggleAllDay}
           className={cn(
-            'inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground',
+            'inline-flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground',
             compact ? 'size-12' : 'size-5',
           )}
         >
@@ -64,7 +66,8 @@ export function AllDayRow({
             <div
               key={dateKey}
               className={cn(
-                'flex min-w-0 flex-1 items-center gap-1 overflow-hidden px-1',
+                'flex min-w-0 flex-1 items-center gap-1 px-1',
+                compact ? 'overflow-x-auto' : 'overflow-hidden',
                 view === 'week' && 'border-r border-border-subtle last:border-r-0',
                 view === 'week' && dateKey === todayKey && 'bg-calendar-grid-today',
               )}
@@ -81,7 +84,7 @@ export function AllDayRow({
                       onClick={() => onToggleTaskComplete(task)}
                       className={cn(
                         'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-dashed border-border bg-card px-1.5 text-caption text-muted-foreground transition-colors hover:bg-hover hover:text-foreground',
-                        compact ? 'min-h-12' : 'h-6',
+                        compact ? 'min-h-12 min-w-12 shrink-0' : 'h-6',
                       )}
                     >
                       <Icon icon={Flag01Icon} size={11} style={{ color: colors.lineColor }} />
@@ -100,7 +103,7 @@ export function AllDayRow({
                       onClick={() => onToggleMilestoneComplete(milestone)}
                       className={cn(
                         'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border px-1.5 text-caption font-medium',
-                        compact ? 'min-h-12' : 'h-6',
+                        compact ? 'min-h-12 min-w-12 shrink-0' : 'h-6',
                       )}
                       style={{
                         backgroundColor: colors.eventColor,
@@ -123,7 +126,7 @@ export function AllDayRow({
                       onClick={() => onSelectJournal?.(entry)}
                       className={cn(
                         'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-border bg-surface-1 px-1.5 text-caption font-medium text-foreground transition-colors hover:bg-hover',
-                        compact ? 'min-h-12' : 'h-6',
+                        compact ? 'min-h-12 min-w-12 shrink-0' : 'h-6',
                       )}
                     >
                       <Icon icon={BookOpen} size={11} />
@@ -142,7 +145,7 @@ export function AllDayRow({
                     }}
                     className={cn(
                         'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border px-1.5 text-caption font-medium',
-                        compact ? 'min-h-12' : 'h-6',
+                        compact ? 'min-h-12 min-w-12 shrink-0' : 'h-6',
                       )}
                     style={{
                       backgroundColor: colors.eventColor,

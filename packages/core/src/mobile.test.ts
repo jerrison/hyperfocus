@@ -354,6 +354,7 @@ describe('mobile intents and links', () => {
     expect(resolveMobileIntent({ action: 'pauseFocus' })).toMatchObject({ tab: 'focus', focusAction: 'pause' });
     expect(resolveMobileIntent({ action: 'endFocus' })).toMatchObject({ tab: 'focus', focusAction: 'end' });
     expect(resolveMobileIntent({ action: 'openTask', taskId: 't2' })).toMatchObject({ tab: 'tasks', openTaskId: 't2' });
+    expect(resolveMobileIntent({ url: 'superfocus://task/t2' })).toMatchObject({ tab: 'tasks', openTaskId: 't2' });
     expect(resolveMobileIntent({ action: 'openTab', tab: 'coach' })).toMatchObject({ tab: 'coach' });
     expect(resolveMobileIntent({ url: 'superfocus://block/b1?date=not-a-date' }).openBlock).toEqual({
       blockId: 'b1',

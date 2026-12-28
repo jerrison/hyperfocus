@@ -149,6 +149,16 @@ export function MobileApp() {
         selectTask(null);
         setOverlays([]);
         setQuickAddOpen(true);
+      } else if (
+        result.focusAction ||
+        result.tab ||
+        result.openBlock ||
+        result.openTaskId ||
+        result.startFocusBlockId ||
+        result.toggleHabitId ||
+        result.brainDumpText
+      ) {
+        setQuickAddOpen(false);
       }
       if (result.tab) {
         clearSelection();

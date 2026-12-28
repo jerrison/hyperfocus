@@ -66,6 +66,7 @@ export interface TimeGridProps {
   ) => void;
   onToggleBlockComplete: (block: Block, occurrenceDate: DateKey) => void;
   onToggleTaskComplete: (task: Task) => void;
+  showCompleteButton?: boolean;
   onToggleMilestoneComplete: (milestone: Milestone) => void;
   onSelectJournal?: (entry: JournalEntry) => void;
   timeColumnWidth?: number;
@@ -99,6 +100,7 @@ export function TimeGrid({
   onCommitDrag,
   onToggleBlockComplete,
   onToggleTaskComplete,
+  showCompleteButton = true,
   onToggleMilestoneComplete,
   onSelectJournal,
   timeColumnWidth = TIME_COLUMN_WIDTH,
@@ -330,6 +332,7 @@ export function TimeGrid({
           onToggleMilestoneComplete={onToggleMilestoneComplete}
           onSelectJournal={onSelectJournal}
           compact={compact}
+          timeColumnWidth={timeColumnWidth}
         />
       ) : null}
       <div ref={scrollRef} className="calendar-content relative min-h-0 flex-1 overflow-y-auto">
@@ -432,6 +435,8 @@ export function TimeGrid({
                             beginDrag(event, block, occurrence.dateKey, startHours, endHours, 'resize-end')
                           }
                           onToggleComplete={() => onToggleBlockComplete(block, occurrence.dateKey)}
+                          showCompleteButton={showCompleteButton}
+                          compact={compact}
                         />
                       );
                     })}

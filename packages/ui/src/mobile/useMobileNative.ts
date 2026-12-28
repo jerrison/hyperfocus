@@ -199,17 +199,30 @@ export function useMobileSync(input: MobileSyncInput): void {
 
   useEffect(() => {
     if (!ready) return;
+    let cancelled = false;
     const timer = window.setTimeout(() => {
-      const reminders = buildReminderSchedule({
-        blocks: [...blocks],
-        from: new Date(),
-        leadSeconds: mobileSettings.notifications.leadSeconds,
-        enabled: mobileSettings.notifications.enabled,
-        clock24,
-      });
-      void native.scheduleReminders(reminders).catch(() => undefined);
+      void (async () => {
+        let allowed = true;
+        try {
+          allowed = (await native.getStatus()).notifications;
+        } catch {
+          // Keep the previous behavior when the native status is unavailable.
+        }
+        if (cancelled) return;
+        const reminders = buildReminderSchedule({
+          blocks: [...blocks],
+          from: new Date(),
+          leadSeconds: mobileSettings.notifications.leadSeconds,
+          enabled: mobileSettings.notifications.enabled && allowed,
+          clock24,
+        });
+        await native.scheduleReminders(reminders).catch(() => undefined);
+      })();
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reminderKey, reminderTick, native, clock24, ready]);
 

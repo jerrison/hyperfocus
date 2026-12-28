@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   createJournalEntry,
@@ -15,6 +15,7 @@ import {
 } from '@superfocus/core';
 import { useGoals, useSaveBlock, useSaveJournalEntry, useSaveTask, useTasks } from '../data/queries';
 import { cn } from '../lib/cn';
+import { useBackHandler } from './backHandler';
 import { haptic } from './native';
 import { Sheet, formatDateChip, formatMinutesShort, useNow } from './ui';
 
@@ -42,6 +43,9 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
   const [estimateOverride, setEstimateOverride] = useState<string | null>(null);
   const [deadlineOverride, setDeadlineOverride] = useState<string | null>(null);
   const [confirmBraindump, setConfirmBraindump] = useState(false);
+  const braindumpTriggerRef = useRef<HTMLButtonElement>(null);
+  const braindumpDialogRef = useRef<HTMLDivElement>(null);
+  const confirmWasOpenRef = useRef(false);
   const [planToday, setPlanToday] = useState(true);
   const [blockDate, setBlockDate] = useState(defaultDate);
   const [startTime, setStartTime] = useState('09:00');
@@ -65,6 +69,28 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
     setNote('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, defaultDate]);
+
+  useBackHandler(
+    confirmBraindump
+      ? () => {
+          setConfirmBraindump(false);
+          return true;
+        }
+      : null,
+  );
+
+  useEffect(() => {
+    if (confirmBraindump) {
+      confirmWasOpenRef.current = true;
+      const first = braindumpDialogRef.current?.querySelector<HTMLElement>('button');
+      first?.focus();
+      return;
+    }
+    if (confirmWasOpenRef.current) {
+      confirmWasOpenRef.current = false;
+      if (braindumpTriggerRef.current?.isConnected) braindumpTriggerRef.current.focus();
+    }
+  }, [confirmBraindump]);
 
   const goalOptions = goals.filter((goal) => !goal.archived);
   const defaultGoalId = goalOptions.find((goal) => goal.kind === 'inbox')?.id ?? goalOptions[0]?.id ?? '';
@@ -93,11 +119,12 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
   const taskDeadline = effectiveDeadline;
   const taskEstimate = effectiveEstimate;
   const parsedChips: string[] = [];
+  const showParsedWhen = !parsedIsDeadline || deadlineOverride === null;
   if (title.trim()) {
     parsedChips.push(`Task: ${parsed.title}`);
     if (effectiveDeadline && (parsedIsDeadline || deadlineOverride !== null)) {
       parsedChips.push(`Due ${formatDateChip(effectiveDeadline, todayKey)}`);
-    } else {
+    } else if (showParsedWhen) {
       const when = formatQuickTaskWhen(parsed);
       if (when) parsedChips.push(when);
     }
@@ -421,6 +448,7 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
         ) : null}
 
         <button
+          ref={braindumpTriggerRef}
           type="button"
           onClick={() => {
             if (dirty) setConfirmBraindump(true);
@@ -434,33 +462,65 @@ export function QuickAddSheet({ open, onClose, defaultDate, onOpenBraindump }: Q
           Brain dump instead
         </button>
         {confirmBraindump ? (
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-label="Discard changes and open brain dump?"
-            className="rounded-2xl border border-border bg-card p-4 text-foreground shadow-lg"
-          >
-            <h3 className="text-heading font-semibold text-foreground">Discard changes?</h3>
-            <p className="mt-1 text-body text-muted-foreground">Your unsaved quick add will be lost.</p>
-            <div className="mt-4 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmBraindump(false)}
-                className="h-12 rounded-full bg-primary text-body font-medium text-primary-foreground"
-              >
-                Keep editing
-              </button>
-              <button
-                type="button"
-                onClick={() => {
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+            <button
+              type="button"
+              aria-label="Close confirmation"
+              onClick={() => setConfirmBraindump(false)}
+              className="absolute inset-0 bg-scrim"
+            />
+            <div
+              ref={braindumpDialogRef}
+              role="alertdialog"
+              aria-modal="true"
+              aria-label="Discard changes and open brain dump?"
+              tabIndex={-1}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
                   setConfirmBraindump(false);
-                  onClose();
-                  onOpenBraindump();
-                }}
-                className="h-12 rounded-full border border-border bg-card text-body font-medium text-foreground"
-              >
-                Discard and open brain dump
-              </button>
+                  return;
+                }
+                if (event.key !== 'Tab') return;
+                const buttons = Array.from(
+                  braindumpDialogRef.current?.querySelectorAll<HTMLElement>('button') ?? [],
+                );
+                if (buttons.length === 0) return;
+                const first = buttons[0] as HTMLElement;
+                const last = buttons[buttons.length - 1] as HTMLElement;
+                if (event.shiftKey && document.activeElement === first) {
+                  event.preventDefault();
+                  last.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                  event.preventDefault();
+                  first.focus();
+                }
+              }}
+              className="relative w-full max-w-sm rounded-2xl border border-border bg-card p-4 text-foreground shadow-lg outline-none"
+            >
+              <h3 className="text-heading font-semibold text-foreground">Discard changes?</h3>
+              <p className="mt-1 text-body text-muted-foreground">Your unsaved quick add will be lost.</p>
+              <div className="mt-4 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmBraindump(false)}
+                  className="h-12 rounded-full bg-primary text-body font-medium text-primary-foreground"
+                >
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmBraindump(false);
+                    onClose();
+                    onOpenBraindump();
+                  }}
+                  className="h-12 rounded-full border border-border bg-card text-body font-medium text-foreground"
+                >
+                  Discard and open brain dump
+                </button>
+              </div>
             </div>
           </div>
         ) : null}

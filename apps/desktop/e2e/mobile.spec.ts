@@ -620,6 +620,12 @@ test('mobile companion: touch targets, text scaling, system theme and plain-lang
   }
 
   await openTab(page, 'Calendar');
+  await page.getByRole('button', { name: 'Calendar view' }).click();
+  await page.getByRole('menuitemradio', { name: 'Week', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible();
+  expect(await smallTouchTargets(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Calendar view' }).click();
+  await page.getByRole('menuitemradio', { name: 'Day', exact: true }).click();
   await page.getByRole('button', { name: 'Quick add' }).click();
   const sheet = page.getByTestId('quick-add-sheet');
   await expect(sheet).toBeVisible();

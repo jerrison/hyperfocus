@@ -609,6 +609,56 @@ export function CalendarScreen({
               clearSelection();
             }}
           />
+        ) : view === 'week' ? (
+          <div aria-label="Week overview" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pt-2 pb-20">
+            {weekDays.map((dateKey) => {
+              const dayBlocks = blocksByDate.get(dateKey) ?? [];
+              const dayAllDay = allDayByDate.get(dateKey) ?? [];
+              const first = dayBlocks[0]?.occurrence;
+              const isToday = dateKey === todayKey;
+              const selected = dateKey === currentDate;
+              const countParts: string[] = [];
+              if (dayBlocks.length > 0) countParts.push(`${dayBlocks.length} block${dayBlocks.length === 1 ? '' : 's'}`);
+              if (dayAllDay.length > 0) countParts.push(`${dayAllDay.length} all-day`);
+              const summary = countParts.length > 0 ? countParts.join(' · ') : 'No blocks';
+              const detail = first
+                ? `${first.block.title} · ${formatClockTime(first.startMinutes, clock24)}`
+                : (dayAllDay[0]?.title ?? '');
+              return (
+                <button
+                  key={dateKey}
+                  type="button"
+                  aria-label={`Open ${format(fromDateKey(dateKey), 'EEEE d MMMM')}`}
+                  onClick={() => {
+                    setCurrentDate(dateKey);
+                    setView('day');
+                    clearSelection();
+                  }}
+                  className={cn(
+                    'flex min-h-12 w-full shrink-0 items-center gap-3 rounded-xl border px-3 py-2 text-left',
+                    selected ? 'border-destructive bg-selected' : 'border-border bg-card',
+                  )}
+                >
+                  <span className="flex w-12 shrink-0 flex-col items-center">
+                    <span className="text-micro text-muted-foreground uppercase">{format(fromDateKey(dateKey), 'EEE')}</span>
+                    <span
+                      className={cn(
+                        'flex size-8 items-center justify-center rounded-full text-body tabular-nums',
+                        isToday ? 'bg-destructive font-semibold text-destructive-foreground' : 'text-foreground',
+                      )}
+                    >
+                      {Number(dateKey.slice(8, 10))}
+                    </span>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-caption font-medium text-foreground">{summary}</span>
+                    {detail ? <span className="block truncate text-micro text-muted-foreground">{detail}</span> : null}
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
         ) : (
           <TimeGrid
             dates={dates}
@@ -627,6 +677,7 @@ export function CalendarScreen({
             onCommitDrag={(block, occurrenceDate, next) => void commitDrag(block, occurrenceDate, next)}
             onToggleBlockComplete={(block, occurrenceDate) => void toggleBlockComplete(block, occurrenceDate)}
             onToggleTaskComplete={toggleTaskComplete}
+            showCompleteButton={false}
             onToggleMilestoneComplete={toggleMilestoneComplete}
             onSelectJournal={(entry) => onOpenJournalEntry(entry.id)}
             timeColumnWidth={48}

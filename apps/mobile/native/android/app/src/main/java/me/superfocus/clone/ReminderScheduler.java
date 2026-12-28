@@ -42,7 +42,7 @@ public final class ReminderScheduler {
                     int startMinutes = reminder.optInt("startMinutes", 0);
                     int leadSeconds = reminder.optInt("leadSeconds", 0);
                     boolean clock24 = reminder.optBoolean("clock24", true);
-                    String recurrence = reminder.optString("recurrence", "");
+                    String recurrence = reminder.isNull("recurrence") ? "" : reminder.optString("recurrence", "");
                     String seriesStartDate = reminder.optString("seriesStartDate", occurrenceDate);
                     Set<String> exceptions = exceptions(reminder.optJSONArray("recurrenceExceptions"));
                     long atMs = reminder.optLong("atMs", 0L);
@@ -64,9 +64,11 @@ public final class ReminderScheduler {
                         if (nextDate != null) {
                             occurrenceDate = nextDate;
                             atMs = ReminderTime.atMs(occurrenceDate, startMinutes, leadSeconds, zone);
+                            if (!blockId.isEmpty()) id = blockId + ":" + nextDate;
                         }
                     }
                     if (atMs <= now) continue;
+                    if (scheduled.contains(id)) continue;
                     String body = hasStartMinutes
                         ? ReminderTime.body(leadSeconds, startMinutes, clock24)
                         : reminder.optString("body", "");
@@ -133,11 +135,13 @@ public final class ReminderScheduler {
         long atMs = ReminderTime.atMs(nextDate, startMinutes, leadSeconds, zone);
         if (atMs <= now) return;
         long startMs = ReminderTime.atMs(nextDate, startMinutes, 0, zone);
+        String nextId = blockId != null && !blockId.isEmpty() ? blockId + ":" + nextDate : id;
         cancelSnoozed(context, alarmManager, id);
+        if (!nextId.equals(id)) cancelSnoozed(context, alarmManager, nextId);
         scheduleReminder(
             context,
             alarmManager,
-            id,
+            nextId,
             title != null ? title : "Up next",
             ReminderTime.body(leadSeconds, startMinutes, clock24),
             blockId != null ? blockId : "",
@@ -257,7 +261,6 @@ public final class ReminderScheduler {
             alarmManager.cancel(pendingIntent);
             pendingIntent.cancel();
         }
-        cancelSnoozed(context, alarmManager, id);
     }
 
     private static void cancelSnoozed(Context context, AlarmManager alarmManager, String id) {

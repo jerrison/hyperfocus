@@ -822,6 +822,7 @@ describe('Mobile companion shell', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Discard changes?' })).not.toBeInTheDocument());
     expect(screen.getByTestId('quick-add-sheet')).toBeInTheDocument();
+    await waitFor(() => expect(input).toHaveFocus());
     fireEvent.keyDown(document, { key: 'Escape' });
     const confirmAgain = await screen.findByRole('alertdialog', { name: 'Discard changes?' });
     fireEvent.click(within(confirmAgain).getByRole('button', { name: 'Keep editing' }));
@@ -913,7 +914,7 @@ describe('Mobile companion shell', () => {
   });
 
   it('confirms before discarding a quick add to open brain dump', async () => {
-    installFakeNative();
+    const native = installFakeNative();
     renderMobile();
     await screen.findByRole('region', { name: 'Calendar' });
     fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
@@ -921,12 +922,29 @@ describe('Mobile companion shell', () => {
     fireEvent.change(within(sheet).getByLabelText('Task title'), { target: { value: 'Draft task' } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
     const confirm = await screen.findByRole('alertdialog', { name: 'Discard changes and open brain dump?' });
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(confirm.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(confirm, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Discard changes and open brain dump?' })).not.toBeInTheDocument());
+    expect(screen.getByTestId('quick-add-sheet')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog', { name: 'Discard changes?' })).not.toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
+    await screen.findByRole('alertdialog', { name: 'Discard changes and open brain dump?' });
+    native.emit('backButton', {});
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Discard changes and open brain dump?' })).not.toBeInTheDocument());
     expect(screen.getByTestId('quick-add-sheet')).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
     fireEvent.click(within(await screen.findByRole('alertdialog', { name: 'Discard changes and open brain dump?' })).getByRole('button', { name: 'Discard and open brain dump' }));
     await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
     expect(await screen.findByTestId('overlay-braindump')).toBeInTheDocument();
+  });
+
+  it('does not schedule reminders while notification permission is denied', async () => {
+    const native = installFakeNative({ status: { notifications: false } });
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    await waitFor(() => expect(native.plugin.scheduleReminders).toHaveBeenCalled());
+    const lastCall = native.plugin.scheduleReminders.mock.calls.at(-1)?.[0] as { reminders?: unknown[] } | undefined;
+    expect(lastCall?.reminders).toEqual([]);
   });
 
   it('keeps reminders off when notification permission is denied and enables them when granted', async () => {
@@ -944,6 +962,10 @@ describe('Mobile companion shell', () => {
       expect(settings.notifications.enabled).toBe(true);
     });
     expect(native.plugin.requestPermissions).toHaveBeenCalledWith({ notifications: true });
+    await waitFor(() => {
+      const lastCall = native.plugin.scheduleReminders.mock.calls.at(-1)?.[0] as { reminders?: unknown[] } | undefined;
+      expect((lastCall?.reminders ?? []).length).toBeGreaterThan(0);
+    });
   });
 
   it('clears stale selection when a quick-add intent arrives', async () => {
@@ -958,6 +980,10 @@ describe('Mobile companion shell', () => {
     native.emit('intent', {});
     expect(await screen.findByTestId('quick-add-sheet')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByTestId('block-detail-sheet')).not.toBeInTheDocument());
+    native.setLaunchIntent({ url: 'superfocus://stats' });
+    native.emit('intent', {});
+    await waitFor(() => expect(screen.queryByTestId('quick-add-sheet')).not.toBeInTheDocument());
+    expect(await screen.findByRole('region', { name: 'Stats' })).toBeInTheDocument();
   });
 
   it('handles Android Back for overlays, tabs and root exit', async () => {
