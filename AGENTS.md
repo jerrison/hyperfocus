@@ -15,3 +15,4 @@ Linear is the ledger: the session that talks to the user gives every decision an
 A change gets a branch of its own from fresh `main` and reaches `main` through one pull request, which the session that talks to the user merges once its checks and its review are settled. A subagent builds on the branch it was given and reports its tip: it pushes, opens or merges only when its brief says so. Read `docs/agents/pull-requests.md` before the first commit of a change, before each push, before a merge, and when a review comment arrives.
 
 - Review bot: Greptile, `docs/agents/greptile.md`
+- **Every Greptile issue is addressed before merging:** each one fixed test-first, or replied to in its thread with the reason the change stands; every thread resolved and Greptile's review of the tip ended or its page says to stop; never merge with an open Greptile thread.
