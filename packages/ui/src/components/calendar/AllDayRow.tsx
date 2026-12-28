@@ -1,4 +1,4 @@
-import { useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { BookOpen, ChevronDown, ChevronUp, Flag01Icon, Target01Icon } from '@hugeicons/core-free-icons';
 import type { Block, BlockId, DateKey, GoalId, JournalEntry, Milestone, Task, TaskId } from '@superfocus/core';
 import { ALL_DAY_ROW_HEIGHT, DRAG_THRESHOLD_PX, TIME_COLUMN_WIDTH } from '../../lib/calendar';
@@ -20,7 +20,7 @@ export interface AllDayRowProps {
   itemsByDate: Map<DateKey, AllDayItem[]>;
   goalColors: (goalId: GoalId | null) => GoalColors;
   onSelectBlock: (blockId: BlockId, occurrenceDate: DateKey) => void;
-  onToggleTaskComplete: (task: Task) => void;
+  onToggleTaskComplete: (task: Task, dateKey?: DateKey) => void;
   onToggleMilestoneComplete: (milestone: Milestone) => void;
   onSelectJournal?: (entry: JournalEntry) => void;
   onHoverBlock?: (block: { blockId: BlockId; occurrenceDate: DateKey } | null) => void;
@@ -53,6 +53,66 @@ function findSubtaskTarget(
     return taskIdForBlockId(blockCard.dataset.blockId as BlockId);
   }
   return null;
+}
+
+function AllDayBlockChip({
+  item,
+  colors,
+  compact,
+  onSelectBlock,
+  onHoverBlock,
+  onOpenContextMenu,
+  onPointerDown,
+}: {
+  item: AllDayItem;
+  colors: GoalColors;
+  compact: boolean;
+  onSelectBlock: (blockId: BlockId, occurrenceDate: DateKey) => void;
+  onHoverBlock?: (block: { blockId: BlockId; occurrenceDate: DateKey } | null) => void;
+  onOpenContextMenu?: (event: ReactMouseEvent, target: CalendarContextTarget) => void;
+  onPointerDown: (event: ReactPointerEvent, block: Block, occurrenceDate: DateKey) => void;
+}) {
+  const block = item.block;
+  const occurrenceDate = item.occurrenceDate;
+  const blockId = block?.id;
+  useEffect(
+    () => () => {
+      if (!blockId || !occurrenceDate) return;
+      const hovered = useUiStore.getState().hoveredBlock;
+      if (hovered && hovered.blockId === blockId && hovered.occurrenceDate === occurrenceDate) {
+        useUiStore.getState().setHoveredBlock(null);
+      }
+    },
+    [blockId, occurrenceDate],
+  );
+  if (!block || !occurrenceDate) return null;
+  return (
+    <button
+      type="button"
+      title={item.title}
+      data-allday-block-id={block.id}
+      onPointerDown={(event) => onPointerDown(event, block, occurrenceDate)}
+      onPointerEnter={() => onHoverBlock?.({ blockId: block.id, occurrenceDate })}
+      onPointerLeave={() => onHoverBlock?.(null)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onOpenContextMenu?.(event, { kind: 'block', block, occurrenceDate });
+      }}
+      onClick={() => onSelectBlock(block.id, occurrenceDate)}
+      className={cn(
+        'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border px-1.5 text-caption font-medium',
+        compact ? 'min-h-12 min-w-12 shrink-0' : 'h-6',
+      )}
+      style={{
+        backgroundColor: colors.eventColor,
+        borderColor: colors.lineColor,
+        color: colors.textColor,
+      }}
+    >
+      <span className="truncate">{item.title}</span>
+    </button>
+  );
 }
 
 export function AllDayRow({
@@ -190,7 +250,7 @@ export function AllDayRow({
                       key={item.id}
                       type="button"
                       title={`${task.title} — deadline. Click to mark done.`}
-                      onClick={() => onToggleTaskComplete(task)}
+                      onClick={() => onToggleTaskComplete(task, dateKey)}
                       onContextMenu={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
@@ -250,42 +310,17 @@ export function AllDayRow({
                   );
                 }
                 const colors = goalColors(item.goalId);
-                const block = item.block;
-                const occurrenceDate = item.occurrenceDate;
                 return (
-                  <button
+                  <AllDayBlockChip
                     key={item.id}
-                    type="button"
-                    title={item.title}
-                    data-allday-block-id={block?.id}
-                    onPointerDown={(event) => {
-                      if (block && occurrenceDate) beginAllDayDrag(event, block, occurrenceDate);
-                    }}
-                    onPointerEnter={() => {
-                      if (block && occurrenceDate) onHoverBlock?.({ blockId: block.id, occurrenceDate });
-                    }}
-                    onPointerLeave={() => onHoverBlock?.(null)}
-                    onContextMenu={(event) => {
-                      if (!block || !occurrenceDate) return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                      onOpenContextMenu?.(event, { kind: 'block', block, occurrenceDate });
-                    }}
-                    onClick={() => {
-                      if (block && occurrenceDate) onSelectBlock(block.id, occurrenceDate);
-                    }}
-                    className={cn(
-                      'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border px-1.5 text-caption font-medium',
-                      compact ? 'min-h-12 min-w-12 shrink-0' : 'h-6',
-                    )}
-                    style={{
-                      backgroundColor: colors.eventColor,
-                      borderColor: colors.lineColor,
-                      color: colors.textColor,
-                    }}
-                  >
-                    <span className="truncate">{item.title}</span>
-                  </button>
+                    item={item}
+                    colors={colors}
+                    compact={compact}
+                    onSelectBlock={onSelectBlock}
+                    onHoverBlock={onHoverBlock}
+                    onOpenContextMenu={onOpenContextMenu}
+                    onPointerDown={beginAllDayDrag}
+                  />
                 );
               })}
               {!collapsed && items.length > maxVisible ? (

@@ -173,7 +173,8 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | Copy/paste block (`mod+c`/`mod+v`), duplicate to next day (`mod+d`), undo/redo (`mod+z`/`mod+shift+z`) | Match | `core/blockEditing.test.ts`; `core/undo.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | Recurrence edit scopes: this occurrence, this & following, all instances (edit, move, delete, all-day) | Match | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | Drag modifiers: ⌥ duplicates, ⌘ adds as subtask; drag timed ↔ all-day | Match | `core/blockEditing.test.ts`; `e2e/calendar-editing.spec.ts` |
-| Stack row shortcuts: p pin, f focus, Enter done, Backspace/Delete remove, u unpin | Match | `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
+| Protected time moves contained blocks for the chosen scope; recurring contained blocks shift without duplicating, and resizing does not move them | Match | `core/blockEditing.test.ts`; `e2e/calendar-editing.spec.ts` |
+| Stack row shortcuts: p pin, f focus, Enter done, Backspace/Delete remove; u unpins the hovered or selected block | Match | `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | Right-click context menu: new block, new task with deadline, new daily/weekly sync, copy/duplicate/delete, pin/start/complete/remove | Match | `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | Ritual calendar blocks (`dailySync` weekdays, `weeklySync` weekly, 30 min, excluded from focus score) | Match | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | Block detail Start/End edits keep the new start when End changes before the first save resolves | Match (race fixed) | `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |

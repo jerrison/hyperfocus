@@ -1,10 +1,11 @@
-import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { CheckIcon } from '@hugeicons/core-free-icons';
 import type { Block, DateKey } from '@superfocus/core';
 import { formatTimeRange, type SlotLayout } from '../../lib/calendar';
 import { cn } from '../../lib/cn';
 import type { GoalColors } from '../../lib/goalColors';
 import { Icon } from '../../lib/icons';
+import { useUiStore } from '../../state/uiStore';
 
 export interface BlockCardProps {
   block: Block;
@@ -51,6 +52,19 @@ export function BlockCard({
   showCompleteButton = true,
   compact: compactLayout = false,
 }: BlockCardProps) {
+  const blockIdRef = useRef(block.id);
+  blockIdRef.current = block.id;
+  const occurrenceDateRef = useRef(occurrenceDate);
+  occurrenceDateRef.current = occurrenceDate;
+  useEffect(
+    () => () => {
+      const hovered = useUiStore.getState().hoveredBlock;
+      if (hovered && hovered.blockId === blockIdRef.current && hovered.occurrenceDate === occurrenceDateRef.current) {
+        useUiStore.getState().setHoveredBlock(null);
+      }
+    },
+    [],
+  );
   const isProtected = block.type === 'protected';
   const durationHours = Math.max(endHours - startHours, 0.25);
   const rawHeight = durationHours * hourHeight;

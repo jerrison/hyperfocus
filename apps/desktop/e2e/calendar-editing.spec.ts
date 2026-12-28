@@ -410,6 +410,7 @@ test('drives Stack row shortcuts and block keyboard shortcuts', async () => {
   });
 
   await addStackTask(page, 'Stack done task');
+  await calendarHeading(page).click();
   const doneChip = page.locator('[data-stack-task-id]').filter({ hasText: 'Stack done task' });
   await doneChip.hover();
   await page.keyboard.press('Enter');
@@ -419,6 +420,7 @@ test('drives Stack row shortcuts and block keyboard shortcuts', async () => {
   });
 
   await addStackTask(page, 'Stack remove task');
+  await calendarHeading(page).click();
   const removeChip = page.locator('[data-stack-task-id]').filter({ hasText: 'Stack remove task' });
   await removeChip.hover();
   await page.keyboard.press('Backspace');
@@ -522,6 +524,23 @@ test('toggles display settings and protected time scope', async () => {
   await expect(blockCards.filter({ hasText: 'New block' })).toHaveCount(1);
   await page.getByRole('switch', { name: 'Show all finished tasks', exact: true }).click();
   await expect(blockCards.filter({ hasText: 'Draft the season plan' })).toHaveCount(1);
+});
+
+test('does not toggle a selected block when Enter is pressed on a focused button', async () => {
+  session = await launchApp();
+  const { page } = session;
+
+  await setView(page, 'Day');
+  await scrollGrid(page, 11 * 72 - 300);
+  await blockCard(page, 'lunch').click();
+  const detail = blockDetail(page);
+  await detail.getByRole('button', { name: 'Start focus', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: 'Focus timer' })).toBeVisible();
+  await waitForStore(session, (value) => {
+    const blocks = Object.values(value.collections.blocks ?? {});
+    return blocks.some((block) => block.title === 'lunch' && block.isCompleted === false);
+  });
 });
 
 test('ignores calendar shortcuts while the context menu is open', async () => {

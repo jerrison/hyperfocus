@@ -6,6 +6,7 @@ import {
   applyBlockAllDayMove,
   applyBlockEdit,
   applyBlockMove,
+  applyContainedBlockMoves,
   blockFromAllDay,
   blockToAllDay,
   canCompleteTask,
@@ -13,7 +14,6 @@ import {
   dateKeyOfTimestamp,
   defaultCalendarSettings,
   expandBlocks,
-  fromDateKey,
   isOccurrenceVisible,
   isTaskBlock,
   isTaskCompletedOn,
@@ -66,16 +66,6 @@ const EMPTY_GOALS: Goal[] = [];
 const EMPTY_MILESTONES: Milestone[] = [];
 const EMPTY_JOURNAL: JournalEntry[] = [];
 
-function dayDelta(from: DateKey, to: DateKey): number {
-  const a = fromDateKey(from);
-  const b = fromDateKey(to);
-  return Math.round(
-    (Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) -
-      Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) /
-      86_400_000,
-  );
-}
-
 interface ScopePromptState {
   mode: 'edit' | 'delete' | 'move' | 'allDay';
   block: Block;
@@ -99,6 +89,7 @@ export function CalendarPanel() {
   const setJournalHighlightId = useUiStore((state) => state.setJournalHighlightId);
   const setHoveredSlot = useUiStore((state) => state.setHoveredSlot);
   const setHoveredBlock = useUiStore((state) => state.setHoveredBlock);
+  const setHoveredStackTaskId = useUiStore((state) => state.setHoveredStackTaskId);
   const blockClipboard = useUiStore((state) => state.blockClipboard);
   const copyBlock = useUiStore((state) => state.copyBlock);
 
@@ -134,6 +125,12 @@ export function CalendarPanel() {
   const dates = useMemo(() => visibleDates(view, currentDate, weekStartsOn), [view, currentDate, weekStartsOn]);
   const rangeStart = dates[0] ?? currentDate;
   const rangeEnd = dates[dates.length - 1] ?? currentDate;
+
+  useEffect(() => {
+    setHoveredBlock(null);
+    setHoveredSlot(null);
+    setHoveredStackTaskId(null);
+  }, [currentDate, view, setHoveredBlock, setHoveredSlot, setHoveredStackTaskId]);
 
   const goalColors = useCallback(
     (goalId: GoalId | null) => {
@@ -499,46 +496,13 @@ export function CalendarPanel() {
     requestScope('move', block, occurrenceDate, async (scope) => {
       const mutations: BlockMutation[] = [];
       if (block.type === 'protected' && settings.protectedTimeMovesBlocks) {
-        const deltaMinutes = next.startMinutes - original.startMinutes;
-        const deltaDays = dayDelta(occurrenceDate, next.dateKey);
-        const seriesStart = dateKeyOfTimestamp(block.startTime);
-        const affectedStart =
-          scope === 'series' ? seriesStart : scope === 'following' && next.dateKey < occurrenceDate ? next.dateKey : occurrenceDate;
-        const affectedDates =
-          scope === 'occurrence'
-            ? [occurrenceDate]
-            : expandBlocks([block], affectedStart, addDays(affectedStart, 366))
-                .filter((occurrence) => occurrence.block.id === block.id)
-                .map((occurrence) => occurrence.dateKey);
-        const contained = affectedDates.flatMap((dateKey) =>
-          expandBlocks(blocks, dateKey, dateKey).filter(
-            (occurrence) =>
-              occurrence.block.id !== block.id &&
-              occurrence.block.type !== 'protected' &&
-              !occurrence.block.isAllDay &&
-              occurrence.startMinutes >= original.startMinutes &&
-              occurrence.endMinutes <= original.endMinutes,
-          ),
-        );
-        for (const occurrence of contained) {
-          mutations.push(
-            applyBlockMove(
-              occurrence.block,
-              occurrence.dateKey,
-              {
-                dateKey: addDays(occurrence.dateKey, deltaDays),
-                startMinutes: occurrence.startMinutes + deltaMinutes,
-                endMinutes: occurrence.endMinutes + deltaMinutes,
-              },
-              'occurrence',
-            ),
-          );
-        }
+        mutations.push(applyContainedBlockMoves(blocks, block, occurrenceDate, next, scope));
       }
       const movedMutation = applyBlockMove(block, occurrenceDate, next, scope);
       const movedBlock = movedMutation.save.find((item) => item.id !== block.id) ?? movedMutation.save[0];
       mutations.push(movedMutation);
       const merged = mergeBlockMutations(...mutations);
+      if (merged.save.length === 0 && merged.delete.length === 0) return;
       await editing.applyMutations(merged, 'Moved block');
       if (movedBlock) selectBlock(movedBlock.id, next.dateKey);
     });
@@ -562,6 +526,7 @@ export function CalendarPanel() {
     }
     requestScope('allDay', block, occurrenceDate, async (scope) => {
       const mutation = allDayMutation(block, occurrenceDate, targetDate, scope);
+      if (mutation.save.length === 0 && mutation.delete.length === 0) return;
       const moved = mutation.save.find((item) => item.id !== block.id) ?? mutation.save[0];
       await editing.applyMutations(mutation, 'Moved block to all-day');
       if (moved) selectBlock(moved.id, targetDate);
@@ -599,6 +564,7 @@ export function CalendarPanel() {
         },
         scope,
       );
+      if (mutation.save.length === 0 && mutation.delete.length === 0) return;
       const moved = mutation.save.find((item) => item.id !== block.id) ?? mutation.save[0];
       await editing.applyMutations(mutation, 'Moved block to calendar');
       if (moved) selectBlock(moved.id, targetDate);
@@ -619,10 +585,10 @@ export function CalendarPanel() {
     });
   };
 
-  const toggleTaskComplete = async (task: Task) => {
+  const toggleTaskComplete = async (task: Task, dateKey: DateKey = todayKey) => {
     if (!canCompleteTask(task)) return;
-    const completed = task.isHabit ? !isTaskCompletedOn(task, todayKey) : task.completedAt === null;
-    await editing.toggleTaskComplete(task, completed, todayKey, blocks);
+    const completed = task.isHabit ? !isTaskCompletedOn(task, dateKey) : task.completedAt === null;
+    await editing.toggleTaskComplete(task, completed, dateKey, blocks);
   };
 
   const updateSettings = (next: CalendarSettings) => {
@@ -718,7 +684,7 @@ export function CalendarPanel() {
           id: 'complete-task',
           label: task.completedAt ? 'Reopen task' : 'Mark task done',
           shortcut: 'Enter',
-          onSelect: () => void toggleTaskComplete(task),
+          onSelect: () => void toggleTaskComplete(task, dateKey),
         },
         {
           id: 'open-task',
@@ -749,7 +715,7 @@ export function CalendarPanel() {
           id: 'complete-task',
           label: task.completedAt ? 'Reopen task' : 'Mark done',
           shortcut: 'Enter',
-          onSelect: () => void toggleTaskComplete(task),
+          onSelect: () => void toggleTaskComplete(task, task.plannedFor ?? todayKey),
         },
         {
           id: 'open-task',
@@ -777,9 +743,11 @@ export function CalendarPanel() {
     const result = action();
     if (result && typeof (result as Promise<unknown>).then === 'function') {
       actionBusyRef.current = true;
-      void (result as Promise<unknown>).finally(() => {
-        actionBusyRef.current = false;
-      });
+      void (result as Promise<unknown>)
+        .catch(() => undefined)
+        .finally(() => {
+          actionBusyRef.current = false;
+        });
     }
   };
 
@@ -828,6 +796,12 @@ export function CalendarPanel() {
       ) {
         return;
       }
+      const targetElement = target && typeof target.closest === 'function' ? target : null;
+      const interactive = targetElement?.closest(
+        'button, a, [role="button"], [role="switch"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="option"]',
+      ) as HTMLElement | null;
+      const calendarControl = !!targetElement?.closest('[data-block-select], [data-stack-task-id]');
+      const blockActivation = !!interactive && !calendarControl;
       if (event.repeat) return;
       if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
       if (document.querySelector('[data-testid="context-menu"]')) return;
@@ -875,11 +849,13 @@ export function CalendarPanel() {
           return;
         }
         if (event.key === 'Enter') {
+          if (blockActivation) return;
           event.preventDefault();
-          actions.runAction(() => actions.toggleTaskComplete(hoveredTask));
+          actions.runAction(() => actions.toggleTaskComplete(hoveredTask, hoveredTask.plannedFor ?? todayKey));
           return;
         }
         if (event.key === 'Backspace' || event.key === 'Delete') {
+          if (blockActivation) return;
           event.preventDefault();
           actions.runAction(() => actions.removeFromStack(hoveredTask));
           return;
@@ -899,11 +875,13 @@ export function CalendarPanel() {
       if (selectedBlock) {
         const occurrenceDate = selectedOccurrenceDate ?? dateKeyOfTimestamp(selectedBlock.startTime);
         if (event.key === 'Enter') {
+          if (blockActivation) return;
           event.preventDefault();
           actions.runAction(() => actions.toggleBlockComplete(selectedBlock, occurrenceDate));
           return;
         }
         if (event.key === 'Backspace' || event.key === 'Delete') {
+          if (blockActivation) return;
           event.preventDefault();
           if (isTaskBlock(selectedBlock)) actions.runAction(() => actions.unpin(selectedBlock, occurrenceDate));
           else actions.runAction(() => actions.requestDelete(selectedBlock, occurrenceDate));
@@ -1035,8 +1013,8 @@ export function CalendarPanel() {
           onToggleBlockComplete={(block, occurrenceDate) => {
             void toggleBlockComplete(block, occurrenceDate);
           }}
-          onToggleTaskComplete={(task) => {
-            void toggleTaskComplete(task);
+          onToggleTaskComplete={(task, dateKey) => {
+            void toggleTaskComplete(task, dateKey);
           }}
           onToggleMilestoneComplete={toggleMilestoneComplete}
           onSelectJournal={openJournalEntry}

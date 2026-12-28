@@ -98,7 +98,7 @@ export interface TimeGridProps {
   taskIdForBlockId?: (blockId: BlockId) => TaskId | null;
   alwaysShowAllDay?: boolean;
   onToggleBlockComplete: (block: Block, occurrenceDate: DateKey) => void;
-  onToggleTaskComplete: (task: Task) => void;
+  onToggleTaskComplete: (task: Task, dateKey?: DateKey) => void;
   showCompleteButton?: boolean;
   onToggleMilestoneComplete: (milestone: Milestone) => void;
   onSelectJournal?: (entry: JournalEntry) => void;
@@ -628,7 +628,7 @@ export function TimeGrid({
                                     aria-label={
                                       isTaskCompletedOn(task, todayKey) ? `Reopen ${task.title}` : `Complete ${task.title}`
                                     }
-                                    onClick={() => onToggleTaskComplete(task)}
+                                    onClick={() => onToggleTaskComplete(task, dateKey)}
                                     className="flex size-4 shrink-0 items-center justify-center rounded-full border border-border-strong text-transparent transition-colors hover:border-success hover:text-success"
                                   >
                                     <Icon icon={CheckIcon} size={10} />

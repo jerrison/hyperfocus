@@ -97,7 +97,6 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
   useEffect(() => {
     if (block.id !== lastIdsRef.current.blockId || occurrence.dateKey !== lastIdsRef.current.dateKey) {
       lastIdsRef.current = { blockId: block.id, dateKey: occurrence.dateKey };
-      pendingSavesRef.current = 0;
       startRef.current = occurrence.startMinutes;
       endRef.current = occurrence.endMinutes;
       setStartValue(minutesToInput(occurrence.startMinutes));
@@ -214,24 +213,29 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
   };
 
   const toggleCompleted = async (checked: boolean) => {
-    const currentBlock = blockRef.current;
-    const currentOccurrence = occurrenceRef.current;
-    const task = currentBlock.taskId ? (tasks.find((item) => item.id === currentBlock.taskId) ?? null) : null;
-    const updated = await editing.completeBlock(currentBlock, currentOccurrence.dateKey, checked, task);
-    if (updated.id !== currentBlock.id) selectBlock(updated.id, currentOccurrence.dateKey);
+    await enqueueSave(async () => {
+      const currentBlock = blockRef.current;
+      const currentOccurrence = occurrenceRef.current;
+      const task = currentBlock.taskId ? (tasks.find((item) => item.id === currentBlock.taskId) ?? null) : null;
+      const updated = await editing.completeBlock(currentBlock, currentOccurrence.dateKey, checked, task);
+      blockRef.current = updated;
+      if (updated.id !== currentBlock.id) selectBlock(updated.id, currentOccurrence.dateKey);
+    });
   };
 
   const deleteWithScope = async (scope: RecurrenceScope) => {
-    const currentBlock = blockRef.current;
-    const currentOccurrence = occurrenceRef.current;
-    const description =
-      scope === 'occurrence'
-        ? 'Removed this occurrence.'
-        : scope === 'following'
-          ? 'Removed this & following.'
-          : 'Deleted block.';
     clearSelection();
-    await editing.deleteBlock(currentBlock, currentOccurrence.dateKey, scope, description);
+    await enqueueSave(async () => {
+      const currentBlock = blockRef.current;
+      const currentOccurrence = occurrenceRef.current;
+      const description =
+        scope === 'occurrence'
+          ? 'Removed this occurrence.'
+          : scope === 'following'
+            ? 'Removed this & following.'
+            : 'Deleted block.';
+      await editing.deleteBlock(currentBlock, currentOccurrence.dateKey, scope, description);
+    });
   };
 
   const startRitualSync = async () => {

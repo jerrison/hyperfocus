@@ -107,7 +107,7 @@ export function useBlockEditing() {
         return result.block;
       },
       duplicateBlockAt: async (block: Block, target: BlockMoveTarget) => {
-        const copy = pasteBlockAt(block, target.dateKey, target.startMinutes);
+        const copy = pasteBlockAt(block, target.dateKey, target.startMinutes, target.endMinutes);
         const entry = await applyBlockMutation(store, { save: [copy], delete: [] }, 'Duplicated block');
         record(entry);
         await refresh();

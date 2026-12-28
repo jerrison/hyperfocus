@@ -188,6 +188,68 @@ describe('Calendar keyboard editing', () => {
     expect(useUiStore.getState().view).toBe('week');
   });
 
+  it('does not toggle or delete the selected block when Enter or Backspace is pressed on a focused button', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
+    const detail = await screen.findByRole('region', { name: 'Block detail' });
+    const startButton = within(detail).getByRole('button', { name: 'Start focus' });
+    startButton.focus();
+    fireEvent.keyDown(startButton, { key: 'Enter' });
+    fireEvent.keyDown(startButton, { key: 'Backspace' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const blocks = await listBlocks(storage);
+    const lunch = blocks.find((block) => block.title === 'lunch');
+    expect(lunch).toBeTruthy();
+    expect(lunch?.isCompleted).toBe(false);
+  });
+
+  it('clears the hovered block when the date changes', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    const card = (await screen.findByRole('button', { name: /^lunch,/ })).closest('[data-block-id]') as HTMLElement;
+    fireEvent.pointerEnter(card);
+    expect(useUiStore.getState().hoveredBlock?.blockId).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(useUiStore.getState().hoveredBlock).toBeNull());
+    fireEvent.keyDown(window, { key: 'u' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const blocks = await listBlocks(storage);
+    expect(blocks.some((block) => block.title === 'lunch')).toBe(true);
+  });
+
+  it('completes a habit on its planned date from a week-view Stack chip', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    const today = todayKey();
+    await seedSampleData(store, today);
+    const monday = startOfWeek(today);
+    const otherDay = today === monday ? addDays(monday, 1) : monday;
+    const run = (await listTasks(storage)).find((task) => task.title === 'Morning run') as Task;
+    await store.tasks.save({
+      ...run,
+      plannedFor: otherDay,
+      completedAt: null,
+      completionDates: [],
+    });
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    act(() => useUiStore.setState({ view: 'week', currentDate: today }));
+    const chip = () => document.querySelector(`[data-stack-task-id="${run.id}"]`) as HTMLElement | null;
+    await waitFor(() => expect(chip()).not.toBeNull());
+    fireEvent.mouseEnter(chip()!);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await waitFor(async () => {
+      const tasks = await listTasks(storage);
+      expect(tasks.find((task) => task.id === run.id)?.completionDates).toContain(otherDay);
+    });
+    const tasks = await listTasks(storage);
+    expect(tasks.find((task) => task.id === run.id)?.completionDates).not.toContain(today);
+  });
+
   it('does not unpin a non-task block with the u shortcut', async () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
@@ -650,6 +712,35 @@ describe('Block detail editing', () => {
       expect(within(timedDetail).getByLabelText('Start time')).toHaveValue('09:00');
       expect(within(timedDetail).getByLabelText('End time')).toHaveValue('10:00');
     });
+  });
+
+  it('keeps a completion and a delete queued behind a time edit', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+    const today = todayKey();
+
+    fireEvent.doubleClick(columnFor(today), { clientY: 16 * 72 });
+    let detail = await screen.findByRole('region', { name: 'Block detail' });
+    fireEvent.change(within(detail).getByLabelText('Start time'), { target: { value: '15:00' } });
+    fireEvent.click(within(detail).getByRole('switch', { name: 'Completed' }));
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      const block = blocks.find((item) => item.title === 'New block');
+      expect(block?.isCompleted).toBe(true);
+      expect(new Date(block!.startTime).getHours()).toBe(15);
+    });
+
+    fireEvent.doubleClick(columnFor(today), { clientY: 18 * 72 });
+    detail = await screen.findByRole('region', { name: 'Block detail' });
+    fireEvent.change(within(detail).getByLabelText('Start time'), { target: { value: '17:00' } });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Delete block' }));
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      expect(blocks.filter((item) => item.title === 'New block')).toHaveLength(1);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const blocks = await listBlocks(storage);
+    expect(blocks.filter((item) => item.title === 'New block')).toHaveLength(1);
   });
 
   it('syncs time inputs after undoing a time edit', async () => {
