@@ -297,7 +297,9 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
     const goalId = block?.goalId ?? task?.goalId ?? null;
     addGoalMs(goalId, session.actualFocusDurationMs ?? 0);
   }
-  if (hasRange && goalMs.size === 0) {
+  const hasPositiveGoalMs = [...goalMs.values()].some((entry) => Math.round(entry.ms / 60_000) > 0);
+  if (hasRange && !hasPositiveGoalMs) {
+    goalMs.clear();
     const occurrences = expandBlocks([...input.blocks], range.start, range.end).filter(
       (occurrence) =>
         occurrence.dateKey >= range.start &&
@@ -315,12 +317,14 @@ export function computeStats(input: ComputeStatsInput): StatsSummary {
       );
     }
   }
-  const goalMinutes = [...goalMs.values()].map((entry) => ({
-    goalId: entry.goalId,
-    goalName: entry.goalName,
-    color: entry.color,
-    minutes: Math.round(entry.ms / 60_000),
-  }));
+  const goalMinutes = [...goalMs.values()]
+    .map((entry) => ({
+      goalId: entry.goalId,
+      goalName: entry.goalName,
+      color: entry.color,
+      minutes: Math.round(entry.ms / 60_000),
+    }))
+    .filter((entry) => entry.minutes > 0);
   const totalGoalMinutes = goalMinutes.reduce((sum, entry) => sum + entry.minutes, 0);
   const whereTimeWent: StatsGoalTime[] = goalMinutes
     .map((entry) => ({

@@ -594,6 +594,42 @@ describe('computeStats', () => {
     expect(stats.whereTimeWent).toEqual([{ goalId: studio.id, goalName: 'Studio', color: 'blue', minutes: 60, share: 1 }]);
   });
 
+  it('drops goals whose rounded focused time is zero', () => {
+    const stats = computeStats({
+      period: 'today',
+      todayKey: '2026-12-27',
+      now: NOW,
+      season: null,
+      goals: [],
+      tasks: [],
+      blocks: [],
+      focusSessions: [session({ actualFocusDurationMs: 20_000 })],
+    });
+    expect(stats.focusedMinutes).toBe(0);
+    expect(stats.whereTimeWent).toEqual([]);
+  });
+
+  it('falls back to completed blocks when sessions round to zero minutes', () => {
+    const studio = goal({ name: 'Studio', color: 'blue' });
+    const done = block({
+      goalId: studio.id,
+      isCompleted: true,
+      startTime: '2026-12-27T11:00:00.000Z',
+      endTime: '2026-12-27T12:00:00.000Z',
+    });
+    const stats = computeStats({
+      period: 'today',
+      todayKey: '2026-12-27',
+      now: NOW,
+      season: null,
+      goals: [studio],
+      tasks: [],
+      blocks: [done],
+      focusSessions: [session({ actualFocusDurationMs: 20_000 })],
+    });
+    expect(stats.whereTimeWent).toEqual([{ goalId: studio.id, goalName: 'Studio', color: 'blue', minutes: 60, share: 1 }]);
+  });
+
   it('normalises habit summary days to the supported options', () => {
     expect(normalizeHabitSummaryDays(undefined)).toBe(7);
     expect(normalizeHabitSummaryDays(Number.NaN)).toBe(7);
