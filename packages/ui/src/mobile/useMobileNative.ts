@@ -216,7 +216,7 @@ export function useMobileSync(input: MobileSyncInput): void {
           enabled: mobileSettings.notifications.enabled && allowed,
           clock24,
         });
-        await native.scheduleReminders(reminders).catch(() => undefined);
+        await native.scheduleReminders(reminders, blocks.map((block) => block.id)).catch(() => undefined);
       })();
     }, 250);
     return () => {

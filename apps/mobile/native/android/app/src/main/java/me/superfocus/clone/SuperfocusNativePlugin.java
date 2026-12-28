@@ -213,6 +213,15 @@ public class SuperfocusNativePlugin extends Plugin {
             return;
         }
         String json = reminders.toString();
+        JSArray blockIds = call.getArray("blockIds");
+        if (blockIds != null) {
+            Set<String> activeBlockIds = new HashSet<>();
+            for (int index = 0; index < blockIds.length(); index += 1) {
+                String blockId = blockIds.optString(index, "");
+                if (blockId != null && !blockId.isEmpty()) activeBlockIds.add(blockId);
+            }
+            BlockingStore.setActiveBlockIds(getContext(), activeBlockIds);
+        }
         BlockingStore.setReminders(getContext(), json);
         ReminderScheduler.reschedule(getContext(), json);
         call.resolve();

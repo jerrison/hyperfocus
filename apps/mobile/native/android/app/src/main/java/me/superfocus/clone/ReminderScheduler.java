@@ -108,7 +108,11 @@ public final class ReminderScheduler {
             for (String id : toCancel) cancelSnoozed(context, alarmManager, id);
             snoozedIds.clear();
         } else {
-            for (String id : snoozedIdsToCancel(previousIds, scheduled)) {
+            Set<String> toCancel = new HashSet<>(
+                snoozedIdsForDeletedBlocks(snoozedIds, BlockingStore.getActiveBlockIds(context))
+            );
+            toCancel.addAll(snoozedIdsToCancel(previousIds, scheduled));
+            for (String id : toCancel) {
                 cancelSnoozed(context, alarmManager, id);
                 snoozedIds.remove(id);
             }
@@ -223,6 +227,24 @@ public final class ReminderScheduler {
         } catch (SecurityException exception) {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pendingIntent);
         }
+    }
+
+    static String blockIdOfReminderId(String id) {
+        if (id == null) return "";
+        int index = id.lastIndexOf(':');
+        return index > 0 ? id.substring(0, index) : id;
+    }
+
+    static Set<String> snoozedIdsForDeletedBlocks(Set<String> snoozedIds, Set<String> activeBlockIds) {
+        Set<String> result = new HashSet<>();
+        if (activeBlockIds == null || activeBlockIds.isEmpty()) {
+            result.addAll(snoozedIds);
+            return result;
+        }
+        for (String id : snoozedIds) {
+            if (!activeBlockIds.contains(blockIdOfReminderId(id))) result.add(id);
+        }
+        return result;
     }
 
     static Set<String> snoozedIdsToCancel(Set<String> previousIds, Set<String> scheduled) {

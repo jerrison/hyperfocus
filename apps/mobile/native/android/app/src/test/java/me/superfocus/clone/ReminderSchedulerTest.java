@@ -25,6 +25,17 @@ public class ReminderSchedulerTest {
     }
 
     @Test
+    public void cancelsSnoozedAlarmsForDeletedBlocks() {
+        Set<String> snoozed = new HashSet<>(Arrays.asList("block-1:2026-12-27", "block-2:2026-12-27"));
+        Set<String> active = new HashSet<>(Collections.singletonList("block-1"));
+        assertEquals(
+            new HashSet<>(Collections.singletonList("block-2:2026-12-27")),
+            ReminderScheduler.snoozedIdsForDeletedBlocks(snoozed, active)
+        );
+        assertEquals(snoozed, ReminderScheduler.snoozedIdsForDeletedBlocks(snoozed, Collections.emptySet()));
+    }
+
+    @Test
     public void cancelsSnoozedAlarmsOnlyForIdsNoLongerScheduled() {
         Set<String> previous = new HashSet<>(Arrays.asList("block-1:2026-12-27", "block-2:2026-12-27"));
         Set<String> scheduled = new HashSet<>(Collections.singletonList("block-1:2026-12-27"));

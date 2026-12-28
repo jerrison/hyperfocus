@@ -23,6 +23,7 @@ public final class BlockingStore {
     private static final String KEY_REMINDERS = "reminders_json";
     private static final String KEY_REMINDER_IDS = "reminder_ids";
     private static final String KEY_SNOOZED_IDS = "snoozed_ids";
+    private static final String KEY_ACTIVE_BLOCK_IDS = "active_block_ids";
     private static final String KEY_PENDING_INTENT = "pending_intent";
     private static final String KEY_PENDING_FOCUS_ACTION = "pending_focus_action";
 
@@ -152,6 +153,15 @@ public final class BlockingStore {
 
     public static Set<String> getSnoozedIds(Context context) {
         Set<String> ids = prefs(context).getStringSet(KEY_SNOOZED_IDS, null);
+        return ids == null ? new HashSet<>() : new HashSet<>(ids);
+    }
+
+    public static void setActiveBlockIds(Context context, Set<String> ids) {
+        prefs(context).edit().putStringSet(KEY_ACTIVE_BLOCK_IDS, new HashSet<>(ids)).apply();
+    }
+
+    public static Set<String> getActiveBlockIds(Context context) {
+        Set<String> ids = prefs(context).getStringSet(KEY_ACTIVE_BLOCK_IDS, null);
         return ids == null ? new HashSet<>() : new HashSet<>(ids);
     }
 

@@ -45,7 +45,7 @@ export interface MobileNative {
   getInstalledApps(): Promise<NativeInstalledApp[]>;
   setBlockingConfig(config: NativeBlockingConfig): Promise<void>;
   updateWidgets(snapshot: WidgetSnapshot): Promise<void>;
-  scheduleReminders(reminders: MobileReminder[]): Promise<void>;
+  scheduleReminders(reminders: MobileReminder[], blockIds: string[]): Promise<void>;
   getLaunchIntent(): Promise<MobileIntent | null>;
   vibrate(ms?: number): Promise<void>;
   exitApp(): Promise<void>;
@@ -65,7 +65,7 @@ interface CapacitorPluginLike {
   getInstalledApps?: () => Promise<NativeInstalledApp[] | { apps?: NativeInstalledApp[] }>;
   setBlockingConfig?: (options: NativeBlockingConfig) => Promise<void>;
   updateWidgets?: (options: { snapshot: WidgetSnapshot }) => Promise<void>;
-  scheduleReminders?: (options: { reminders: MobileReminder[] }) => Promise<void>;
+  scheduleReminders?: (options: { reminders: MobileReminder[]; blockIds: string[] }) => Promise<void>;
   getLaunchIntent?: () => Promise<MobileIntent | null>;
   vibrate?: (options?: { ms?: number }) => Promise<void>;
   exitApp?: () => Promise<void>;
@@ -122,8 +122,8 @@ function wrapCapacitorPlugin(plugin: CapacitorPluginLike): MobileNative {
     async updateWidgets(snapshot) {
       await plugin.updateWidgets?.({ snapshot });
     },
-    async scheduleReminders(reminders) {
-      await plugin.scheduleReminders?.({ reminders });
+    async scheduleReminders(reminders, blockIds) {
+      await plugin.scheduleReminders?.({ reminders, blockIds });
     },
     async getLaunchIntent() {
       return (await plugin.getLaunchIntent?.()) ?? null;
