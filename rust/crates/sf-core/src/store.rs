@@ -157,7 +157,7 @@ mod tests {
             status: SeasonStatus::Active,
             manifesto: None,
             manifesto_signer_name: None,
-            manifest_signed_at: None,
+            manifesto_signed_at: None,
             wrapped_at: None,
             keep_coach_memory: true,
             created_at: now.clone(),

@@ -270,7 +270,7 @@ pub struct Season {
     pub status: SeasonStatus,
     pub manifesto: Option<String>,
     pub manifesto_signer_name: Option<String>,
-    pub manifest_signed_at: Option<Timestamp>,
+    pub manifesto_signed_at: Option<Timestamp>,
     pub wrapped_at: Option<Timestamp>,
     #[serde(default = "default_true")]
     pub keep_coach_memory: bool,

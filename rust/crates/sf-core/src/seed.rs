@@ -87,7 +87,7 @@ pub fn create_sample_data(today_key: &DateKey, now: &Timestamp) -> SampleData {
         status: SeasonStatus::Active,
         manifesto: Some("Finish what matters. Protect the time that makes it real.".to_string()),
         manifesto_signer_name: Some("Jerrison Li".to_string()),
-        manifest_signed_at: Some(created_at.clone()),
+        manifesto_signed_at: Some(created_at.clone()),
         wrapped_at: None,
         keep_coach_memory: true,
         created_at: created_at.clone(),
@@ -489,7 +489,7 @@ mod tests {
             Some("Finish what matters. Protect the time that makes it real.")
         );
         assert_eq!(data.season.manifesto_signer_name.as_deref(), Some("Jerrison Li"));
-        assert_eq!(data.season.manifest_signed_at.as_ref(), Some(&created_at));
+        assert_eq!(data.season.manifesto_signed_at.as_ref(), Some(&created_at));
         assert_eq!(data.season.wrapped_at, None);
         assert!(data.season.keep_coach_memory);
         assert_eq!(data.season.created_at, created_at);
