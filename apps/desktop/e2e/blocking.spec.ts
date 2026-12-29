@@ -75,9 +75,18 @@ async function seedProtectedBlock(page: Page, title = 'Deep work block'): Promis
     const now = Date.now();
     const bridge = (
       window as unknown as {
-        superfocus: { storage: { put(collection: string, id: string, value: unknown): Promise<void> } };
+        superfocus: {
+          storage: {
+            list(collection: string): Promise<Array<{ id: string; type?: string }>>;
+            delete(collection: string, id: string): Promise<void>;
+            put(collection: string, id: string, value: unknown): Promise<void>;
+          };
+        };
       }
     ).superfocus;
+    for (const block of await bridge.storage.list('blocks')) {
+      if (block.type === 'protected') await bridge.storage.delete('blocks', block.id);
+    }
     await bridge.storage.put('blocks', blockId, {
       id: blockId,
       title: blockTitle,
