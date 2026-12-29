@@ -470,7 +470,7 @@ interface CardInterval extends Span {
   goalId: GoalId | null;
 }
 
-interface IdleInterval extends Span {}
+type IdleInterval = Span;
 
 interface BlockWindow extends Span {
   block: Block;
