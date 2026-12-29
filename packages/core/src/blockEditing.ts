@@ -200,6 +200,15 @@ function normalizeRecurrenceRule(rule: string): string {
   return rule;
 }
 
+function withoutRecurrenceCount(rule: string): string {
+  return normalizeRecurrenceRule(rule)
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .filter((part) => !/^COUNT=/i.test(part))
+    .join(';');
+}
+
 export function withRecurrenceCount(rule: string, count: number): string {
   const parts = normalizeRecurrenceRule(rule)
     .split(';')
@@ -691,10 +700,16 @@ export function applyContainedBlockMoves(
     }
     const split = splitSeriesForFollowing(block, splitDate);
     if (!split) continue;
+    const baseRule = split.following.recurrence ?? block.recurrence;
+    const remainingCount = recurrenceCount(baseRule);
+    const parsedBase = parseRecurrence(baseRule);
+    const gapDays = parsedBase ? (parsedBase.frequency === 'daily' ? parsedBase.interval : parsedBase.interval * 7) : 7;
+    const horizonDays =
+      remainingCount !== null ? Math.min(366 * 10, Math.max(366, remainingCount * gapDays + gapDays)) : 366;
     const mappedDates = new Set<DateKey>();
     let followingStartDate: DateKey | null = null;
     let followingEndDate: DateKey | null = null;
-    for (const occurrence of expandBlock(block, splitDate, addDays(splitDate, 366))) {
+    for (const occurrence of expandBlock(block, splitDate, addDays(splitDate, horizonDays))) {
       const mappedDate = affectedDateSet.has(occurrence.dateKey)
         ? addDays(occurrence.dateKey, deltaDays)
         : occurrence.dateKey;
@@ -710,28 +725,36 @@ export function applyContainedBlockMoves(
     const newEnd = timestampFor(startDate, startMinutes + duration);
     const newStartDate = dateKeyOfTimestamp(newStart);
     const rule = ensureRecurrenceIncludesDate(
-      shiftContainedWeekdays(split.following.recurrence ?? block.recurrence, deltaDays, affectedDates),
+      shiftContainedWeekdays(baseRule, deltaDays, affectedDates),
       newStartDate,
     );
     const exceptions = new Set<DateKey>();
-    if (followingStartDate !== null && followingEndDate !== null) {
+    let generatedExceptionCount = 0;
+    if (parseRecurrence(rule)?.weekdays && followingStartDate !== null && followingEndDate !== null) {
       const generated = blockSchema.parse({
         ...split.following,
         startTime: newStart,
         endTime: newEnd,
-        recurrence: rule,
+        recurrence: withoutRecurrenceCount(rule),
         recurrenceExceptions: [],
       });
       for (const occurrence of expandBlock(generated, followingStartDate, followingEndDate)) {
-        if (!mappedDates.has(occurrence.dateKey)) exceptions.add(occurrence.dateKey);
+        if (!mappedDates.has(occurrence.dateKey)) {
+          exceptions.add(occurrence.dateKey);
+          generatedExceptionCount += 1;
+        }
       }
     }
     const affectedWeekdays = new Set(affectedDates.map((date) => fromDateKey(date).getDay()));
     for (const date of block.recurrenceExceptions) {
       if (date <= splitDate) continue;
       const mappedDate = affectedWeekdays.has(fromDateKey(date).getDay()) ? addDays(date, deltaDays) : date;
-      if (followingEndDate === null || mappedDate > followingEndDate) exceptions.add(mappedDate);
+      if (mappedDate >= newStartDate) exceptions.add(mappedDate);
     }
+    const finalRule =
+      remainingCount !== null
+        ? withRecurrenceCount(rule, Math.max(1, mappedDates.size + generatedExceptionCount))
+        : rule;
     const exceptionDates = [...exceptions].sort();
     if (split.before) {
       save.push(split.before);
@@ -740,7 +763,7 @@ export function applyContainedBlockMoves(
           ...split.following,
           startTime: newStart,
           endTime: newEnd,
-          recurrence: rule,
+          recurrence: finalRule,
           recurrenceExceptions: exceptionDates,
         }),
       );
@@ -750,7 +773,7 @@ export function applyContainedBlockMoves(
           ...block,
           startTime: newStart,
           endTime: newEnd,
-          recurrence: rule,
+          recurrence: finalRule,
           recurrenceExceptions: exceptionDates,
         }),
       );

@@ -731,6 +731,58 @@ describe('recurrence expansion and scopes', () => {
     ]);
   });
 
+  it('keeps daily contained blocks on every weekday when a protected block moves following', () => {
+    const protectedBlock = weekdayProtected();
+    const daily = createBlock({
+      title: 'Daily block',
+      dateKey: MONDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=DAILY',
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, daily],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: THURSDAY, startMinutes: 9 * 60, endMinutes: 11 * 60 },
+      'following',
+    );
+    const occurrences = expandBlocks(mutation.save, MONDAY, '2027-01-10').filter(
+      (item) => item.block.title === 'Daily block',
+    );
+    const dates = occurrences.map((item) => item.dateKey);
+    expect(dates).toContain('2026-12-28');
+    expect(dates).toContain('2027-01-04');
+    expect(dates).toHaveLength(20);
+  });
+
+  it('keeps the final occurrence of a counted contained series when following shifts', () => {
+    const protectedBlock = weekdayProtected();
+    const series = createBlock({
+      title: 'Counted series',
+      dateKey: TUESDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;BYDAY=TU,TH;COUNT=4',
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, series],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: '2026-12-26', startMinutes: 9 * 60, endMinutes: 11 * 60 },
+      'following',
+    );
+    const occurrences = expandBlocks(mutation.save, MONDAY, '2027-01-10').filter(
+      (item) => item.block.title === 'Counted series',
+    );
+    expect(occurrences.map((item) => item.dateKey)).toEqual([
+      TUESDAY,
+      THURSDAY,
+      '2026-12-31',
+      '2027-01-01',
+    ]);
+  });
+
   it('moves contained blocks near the dragged occurrence when an old protected series shifts', () => {
     const protectedBlock = createBlock({
       title: 'Deep work',
