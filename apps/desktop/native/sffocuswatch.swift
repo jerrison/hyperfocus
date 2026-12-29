@@ -440,6 +440,15 @@ struct PrivacyRules: Codable {
     let ids = resolvedBlockedIdentifiers()
     return ids.contains { id in candidates.contains { $0.contains(id) } }
   }
+
+  func blocksTitle(_ title: String?) -> Bool {
+    guard let title = title else { return false }
+    let haystack = title.lowercased()
+    return urlPatterns
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+      .filter { !$0.isEmpty }
+      .contains { haystack.contains($0) }
+  }
 }
 
 func loadPrivacyRules(at path: String) -> PrivacyRules? {
@@ -501,12 +510,19 @@ func currentHeartbeat(rules: PrivacyRules, locked: Bool) -> Heartbeat {
   let front = NSWorkspace.shared.frontmostApplication
   let bundleId = front?.bundleIdentifier
   let name = front.map { appDisplayName($0) }
-  let blocked = rules.blocks(bundleId: bundleId, name: name)
+  let appBlocked = rules.blocks(bundleId: bundleId, name: name)
+  var blocked = appBlocked
   let title: String?
-  if blocked {
+  if appBlocked {
     title = hiddenByPrivacyTitle
   } else if let front = front {
-    title = frontWindowTitle(pid: front.processIdentifier)
+    let rawTitle = frontWindowTitle(pid: front.processIdentifier)
+    if rules.blocksTitle(rawTitle) {
+      blocked = true
+      title = hiddenByPrivacyTitle
+    } else {
+      title = rawTitle
+    }
   } else {
     title = nil
   }
@@ -538,6 +554,33 @@ final class Screenshotter {
   var captureAttempts = 0
   var capturing = false
   var running = false
+  let captureStateLock = NSLock()
+
+  func beginCapture() -> Bool {
+    captureStateLock.lock()
+    defer { captureStateLock.unlock() }
+    if capturing { return false }
+    capturing = true
+    return true
+  }
+
+  func endCapture() {
+    captureStateLock.lock()
+    capturing = false
+    captureStateLock.unlock()
+  }
+
+  func setLocked(_ value: Bool) {
+    captureStateLock.lock()
+    locked = value
+    captureStateLock.unlock()
+  }
+
+  func isLocked() -> Bool {
+    captureStateLock.lock()
+    defer { captureStateLock.unlock() }
+    return locked
+  }
 
   init(dir: String, rules: PrivacyRules, rulesPath: String?, dryRun: Bool) {
     self.dir = dir
@@ -591,6 +634,10 @@ final class Screenshotter {
     ) { [weak self] _ in
       self?.emitHeartbeat(force: true)
     }
+    if let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+       let screenLocked = session["CGSSessionScreenIsLocked"] as? Bool {
+      setLocked(screenLocked)
+    }
     let distributed = DistributedNotificationCenter.default()
     for (name, isLock) in [
       ("com.apple.screenIsLocked", true),
@@ -603,7 +650,7 @@ final class Screenshotter {
         object: nil,
         queue: OperationQueue.main
       ) { [weak self] _ in
-        self?.locked = isLock
+        self?.setLocked(isLock)
       }
       lockObservers.append(observer)
     }
@@ -623,21 +670,21 @@ final class Screenshotter {
     let now = Date().timeIntervalSince1970
     if !force && now - lastHeartbeatAt < trackingHeartbeatIntervalSec - 0.25 { return }
     lastHeartbeatAt = now
-    let beat = currentHeartbeat(rules: rules, locked: locked)
+    let beat = currentHeartbeat(rules: rules, locked: isLocked())
     emitJSON(beat.dictionary())
   }
 
   func captureFrame() {
-    guard !locked, !capturing else { return }
+    guard !isLocked(), beginCapture() else { return }
     guard CGPreflightScreenCaptureAccess() else {
+      endCapture()
       captureAttempts += 1
       stdoutLine("sffocuswatch: screenshotter: screen recording permission missing [attempt \(captureAttempts)]")
       return
     }
-    capturing = true
     Task { [weak self] in
       guard let self = self else { return }
-      defer { self.capturing = false }
+      defer { self.endCapture() }
       do {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first else {
@@ -650,6 +697,7 @@ final class Screenshotter {
         config.height = display.height
         config.showsCursor = false
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        guard !self.isLocked() else { return }
         let rep = NSBitmapImageRep(cgImage: image)
         guard let data = rep.representation(using: .jpeg, properties: [.compressionFactor: trackingJpegQuality]) else {
           stdoutLine("sffocuswatch: screenshotter: jpeg encoding failed")
@@ -744,7 +792,8 @@ func runComposite(dir: String, out: String, dryRun: Bool) {
     writer.startSession(atSourceTime: .zero)
 
     let colorSpace = CGColorSpaceCreateDeviceRGB()
-    for (index, frame) in frames.enumerated() {
+    var written: [CompositeFrame] = []
+    for frame in frames {
       guard let image = NSImage(contentsOf: frame.url),
             let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
       while !input.isReadyForMoreMediaData {
@@ -775,10 +824,14 @@ func runComposite(dir: String, out: String, dryRun: Bool) {
         context?.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
       }
       CVPixelBufferUnlockBaseAddress(buffer, [])
-      let time = CMTime(value: Int64(index), timescale: 1)
+      let time = CMTime(value: Int64(written.count), timescale: 1)
       if !adaptor.append(buffer, withPresentationTime: time) {
         fail("composite failed: \(writer.error?.localizedDescription ?? "append failed")", code: 1)
       }
+      written.append(frame)
+    }
+    if written.isEmpty {
+      fail("composite failed: no readable frames", code: 1)
     }
     input.markAsFinished()
     let semaphore = DispatchSemaphore(value: 0)
@@ -789,15 +842,15 @@ func runComposite(dir: String, out: String, dryRun: Bool) {
     guard writer.status == .completed else {
       fail("composite failed: \(writer.error?.localizedDescription ?? "writer status \(writer.status.rawValue)")", code: 1)
     }
+    emitJSON([
+      "frames": written.count,
+      "frameTimestampsMs": written.map { $0.timestampMs },
+      "durationSec": Double(written.count),
+      "out": out,
+    ])
   } catch {
     fail("composite failed: \(error.localizedDescription)", code: 1)
   }
-  emitJSON([
-    "frames": frames.count,
-    "frameTimestampsMs": frames.map { $0.timestampMs },
-    "durationSec": Double(frames.count),
-    "out": out,
-  ])
 }
 
 func runRequestScreen(dryRun: Bool) {

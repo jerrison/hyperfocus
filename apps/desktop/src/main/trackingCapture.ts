@@ -10,10 +10,11 @@ import {
   heartbeatTimeMs,
   isCaptureStalled,
   isIdleSpan,
+  parseHeartbeatLine,
   privacyBlocklistSchema,
+  redactBlockedHeartbeat,
   seedPrivacyBlocklist,
   shouldKeepChunk,
-  spoolPurgePlan,
   trimHeartbeatStream,
   allHeartbeatsAfk,
   TRACKING_CAPTURE_STALL_MS,
@@ -34,6 +35,7 @@ import {
   type TrackingPrefs,
 } from '@superfocus/core';
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -43,7 +45,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import type { HelperEvent, HelperProcess, HelperRunner } from './helper';
 
 export type { TrackingPrefs };
@@ -121,6 +123,7 @@ export class TrackingCapture {
   readonly #config: TrackingConfig;
   readonly #spoolRoot: string;
   readonly #currentDir: string;
+  readonly #streamPath: string;
   readonly #privacyRulesPath: string;
   readonly #trackingDir: string;
   readonly #videosDir: string;
@@ -134,6 +137,9 @@ export class TrackingCapture {
   #tickTimer: ReturnType<typeof setInterval> | null = null;
   #respawnTimer: ReturnType<typeof setTimeout> | null = null;
   #processing: Promise<void> = Promise.resolve();
+  #syncQueue: Promise<void> = Promise.resolve();
+  #toggleQueue: Promise<void> = Promise.resolve();
+  #settingsQueue: Promise<void> = Promise.resolve();
   #generation = 0;
   #locked = false;
   #suspended = false;
@@ -150,6 +156,7 @@ export class TrackingCapture {
     this.#config = resolveConfig(options.env ?? process.env);
     this.#spoolRoot = join(options.userDataDir, 'tracking-spool');
     this.#currentDir = join(this.#spoolRoot, 'current');
+    this.#streamPath = join(this.#spoolRoot, 'stream.jsonl');
     this.#privacyRulesPath = join(options.userDataDir, 'tracking-privacy.json');
     this.#trackingDir = join(options.userDataDir, 'tracking');
     this.#videosDir = join(this.#trackingDir, 'videos');
@@ -160,11 +167,13 @@ export class TrackingCapture {
   async start(): Promise<void> {
     if (this.#started) return;
     this.#started = true;
+    this.#loadStream();
     const settings = await this.#loadDesktopSettings();
     this.#privacyBlocklist = settings.tracking.privacyBlocklist;
     this.#trackingSinceMs = settings.tracking.trackingSinceMs;
     this.#writePrivacyRules();
     await this.sync();
+    await this.#maintain();
   }
 
   stop(): void {
@@ -177,42 +186,60 @@ export class TrackingCapture {
       this.#respawnTimer = null;
     }
     this.#stopHelperWithoutFlush();
+    this.#pauseStartedMs = null;
     this.#stream = [];
   }
 
-  async sync(): Promise<void> {
+  sync(): Promise<void> {
+    const run = this.#syncQueue.then(() => this.#syncNow());
+    this.#syncQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  async #syncNow(): Promise<void> {
     if (await this.#shouldRun()) {
       await this.#seedDefaultBlockedApps();
       await this.#startHelper();
-      if (!this.#tickTimer) {
-        this.#tickTimer = setInterval(() => {
-          void this.tick();
-        }, this.#config.tickMs);
-      }
     } else {
-      if (this.#child) this.#stopHelper();
-      if (this.#tickTimer) {
-        clearInterval(this.#tickTimer);
-        this.#tickTimer = null;
-      }
+      if (this.#child) this.#stopHelper(true);
+      if (!(await this.#wantsTracking())) this.#pauseStartedMs = null;
+    }
+    if (!this.#tickTimer) {
+      this.#tickTimer = setInterval(() => {
+        void this.tick().catch((error: unknown) => {
+          console.error('[trackingCapture] tick failed', error);
+        });
+      }, this.#config.tickMs);
+    }
+  }
+
+  async #maintain(): Promise<void> {
+    try {
+      this.#stream = trimHeartbeatStream(this.#stream, this.#now(), this.#config.retentionMs);
+      this.#persistStream();
+      if (!this.#child) this.#sweepLeftoverFrames();
+      await this.processPendingChunks();
+      await this.#purgeSpool();
+    } catch (error) {
+      console.error('[trackingCapture] maintenance failed', error);
     }
   }
 
   async tick(): Promise<void> {
     await this.sync();
-    this.#stream = trimHeartbeatStream(this.#stream, this.#now(), this.#config.retentionMs);
     this.#watchdog();
     if (this.#child && this.#now() - this.#chunkStartMs >= this.#config.chunkMs) {
       this.#rotate(this.#now());
     }
-    await this.processPendingChunks();
-    this.#purgeSpool();
+    await this.#maintain();
   }
 
   async flushPartialChunk(): Promise<void> {
     if (!this.#child) return;
-    const chunkDir = this.#rotate(this.#now(), true);
-    if (!chunkDir) return;
+    this.#rotate(this.#now(), true);
     await this.processPendingChunks();
   }
 
@@ -224,7 +251,21 @@ export class TrackingCapture {
 
   async getPrefs(): Promise<TrackingPrefs> {
     const canTrack = this.#canTrack();
-    if (canTrack) await this.#seedDefaultBlockedApps();
+    if (canTrack) {
+      await this.#seedDefaultBlockedApps();
+      const autoTracking = await this.#options.getAutoTracking();
+      const permissions = this.#permissions();
+      if (
+        autoTracking &&
+        permissions.screenGranted &&
+        permissions.axGranted &&
+        !this.#child &&
+        !this.#locked &&
+        !this.#suspended
+      ) {
+        await this.sync();
+      }
+    }
     const settings = await this.#loadDesktopSettings();
     const autoTracking = await this.#options.getAutoTracking();
     const permissions = this.#permissions();
@@ -241,7 +282,16 @@ export class TrackingCapture {
     };
   }
 
-  async toggleAutoTracking(): Promise<boolean> {
+  toggleAutoTracking(): Promise<boolean> {
+    const run = this.#toggleQueue.then(() => this.#toggleAutoTrackingNow());
+    this.#toggleQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  async #toggleAutoTrackingNow(): Promise<boolean> {
     const current = await this.#options.getAutoTracking();
     const enabling = !current;
     if (enabling) {
@@ -255,8 +305,12 @@ export class TrackingCapture {
       this.#trackingSinceMs = now;
       await this.sync();
     } else {
-      await this.flushPartialChunk();
-      await this.sync();
+      try {
+        this.#stopHelper(true);
+        await this.processPendingChunks();
+      } finally {
+        await this.sync();
+      }
     }
     this.#options.onPrefsChanged?.();
     return enabling;
@@ -266,7 +320,8 @@ export class TrackingCapture {
     const blocklist = privacyBlocklistSchema.parse(value);
     this.#privacyBlocklist = blocklist;
     await this.#saveTrackingSettings({ privacyBlocklist: blocklist });
-    this.#writePrivacyRules();
+    if (!this.#writePrivacyRules()) throw new Error('Could not write privacy rules');
+    await this.#sanitizeStoredTracking();
     if (this.#child) {
       this.#stopHelper();
       await this.#startHelper();
@@ -274,6 +329,48 @@ export class TrackingCapture {
     this.#options.onStoreChanged?.(['desktopSettings']);
     this.#options.onPrefsChanged?.();
     return blocklist;
+  }
+
+  async reloadSettings(): Promise<void> {
+    const settings = await this.#loadDesktopSettings();
+    this.#privacyBlocklist = settings.tracking.privacyBlocklist;
+    this.#trackingSinceMs = settings.tracking.trackingSinceMs;
+    this.#writePrivacyRules();
+    await this.#sanitizeStoredTracking();
+    if (this.#started) {
+      if (this.#child) {
+        this.#stopHelper(true);
+        await this.processPendingChunks();
+      }
+      await this.sync();
+    }
+    this.#options.onPrefsChanged?.();
+  }
+
+  async #sanitizeStoredTracking(): Promise<void> {
+    await this.#processing.catch(() => undefined);
+    let streamChanged = false;
+    this.#stream = this.#stream.map((entry) => {
+      const beat = redactBlockedHeartbeat(entry.beat, this.#privacyBlocklist);
+      if (beat === entry.beat) return entry;
+      streamChanged = true;
+      return { ...entry, beat };
+    });
+    if (streamChanged) this.#persistStream();
+    let chunksChanged = false;
+    const chunks = await this.#options.store.trackingChunks.list();
+    for (const chunk of chunks) {
+      let changed = false;
+      const heartbeats = chunk.heartbeats.map((beat) => {
+        const next = redactBlockedHeartbeat(beat, this.#privacyBlocklist);
+        if (next !== beat) changed = true;
+        return next;
+      });
+      if (!changed) continue;
+      await this.#options.store.trackingChunks.save({ ...chunk, heartbeats });
+      chunksChanged = true;
+    }
+    if (chunksChanged) this.#options.onStoreChanged?.(['trackingChunks']);
   }
 
   async listApps(): Promise<RunningAppEntry[]> {
@@ -325,6 +422,7 @@ export class TrackingCapture {
     const now = this.#now();
     this.#stopHelperWithoutFlush();
     this.#stream = [];
+    this.#pauseStartedMs = null;
     await this.#processing.catch(() => undefined);
     rmSync(this.#spoolRoot, { recursive: true, force: true });
     rmSync(this.#trackingDir, { recursive: true, force: true });
@@ -385,12 +483,17 @@ export class TrackingCapture {
     return { screenGranted: false, axGranted: false };
   }
 
-  async #shouldRun(): Promise<boolean> {
+  async #wantsTracking(): Promise<boolean> {
     if (!this.#canTrack()) return false;
     const autoTracking = await this.#options.getAutoTracking();
     if (!autoTracking) return false;
     const permissions = this.#permissions();
     return permissions.screenGranted && permissions.axGranted;
+  }
+
+  async #shouldRun(): Promise<boolean> {
+    if (this.#locked || this.#suspended) return false;
+    return this.#wantsTracking();
   }
 
   #promptAccessibility(): boolean {
@@ -399,34 +502,55 @@ export class TrackingCapture {
     return this.#permissions().axGranted;
   }
 
-  async #loadDesktopSettings(): Promise<DesktopSettings> {
+  async #readDesktopSettings(): Promise<DesktopSettings> {
     const raw = await this.#options.store.desktopSettings.get('desktop');
     return raw ? desktopSettingsSchema.parse(raw) : defaultDesktopSettings;
   }
 
-  async #saveTrackingSettings(patch: Partial<DesktopSettings['tracking']>): Promise<void> {
-    const current = await this.#loadDesktopSettings();
-    const tracking = { ...defaultTrackingSettings, ...current.tracking, ...patch };
-    await this.#options.store.desktopSettings.save({ ...current, tracking });
+  async #loadDesktopSettings(): Promise<DesktopSettings> {
+    await this.#settingsQueue;
+    return this.#readDesktopSettings();
   }
 
-  #writePrivacyRules(): void {
+  #saveTrackingSettings(patch: Partial<DesktopSettings['tracking']>): Promise<void> {
+    const run = this.#settingsQueue.then(async () => {
+      const current = await this.#readDesktopSettings();
+      const tracking = { ...defaultTrackingSettings, ...current.tracking, ...patch };
+      await this.#options.store.desktopSettings.save({ ...current, tracking });
+    });
+    this.#settingsQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  #writePrivacyRules(): boolean {
     try {
       mkdirSync(this.#options.userDataDir, { recursive: true });
       writeFileSync(this.#privacyRulesPath, JSON.stringify(this.#privacyBlocklist), 'utf8');
+      return true;
     } catch (error) {
       console.error('[trackingCapture] could not write privacy rules', error);
+      return false;
     }
   }
 
   async #seedDefaultBlockedApps(): Promise<void> {
     if (this.#seeding) return this.#seeding;
     this.#seeding = (async () => {
-      const settings = await this.#loadDesktopSettings();
-      if (settings.tracking.didSeedDefaultBlockedApps) return;
+      const initial = await this.#loadDesktopSettings();
+      if (initial.tracking.didSeedDefaultBlockedApps) return;
       const apps = await this.listApps();
       if (apps.length === 0) return;
-      const seeded = seedPrivacyBlocklist(settings.tracking.privacyBlocklist, apps);
+      await this.#settingsQueue;
+      const current = await this.#readDesktopSettings();
+      if (current.tracking.didSeedDefaultBlockedApps) return;
+      const userChanged =
+        JSON.stringify(current.tracking.privacyBlocklist) !== JSON.stringify(initial.tracking.privacyBlocklist);
+      const seeded = userChanged
+        ? current.tracking.privacyBlocklist
+        : seedPrivacyBlocklist(current.tracking.privacyBlocklist, apps);
       await this.#saveTrackingSettings({
         privacyBlocklist: seeded,
         didSeedDefaultBlockedApps: true,
@@ -441,9 +565,10 @@ export class TrackingCapture {
 
   async #startHelper(): Promise<void> {
     if (this.#child) return;
+    if (this.#locked || this.#suspended) return;
     const helper = this.#options.helper;
     if (!helper.available()) return;
-    this.#writePrivacyRules();
+    if (!this.#writePrivacyRules()) return;
     try {
       mkdirSync(this.#currentDir, { recursive: true });
     } catch (error) {
@@ -459,17 +584,21 @@ export class TrackingCapture {
       this.#trackingSinceMs = now;
       await this.#saveTrackingSettings({ trackingSinceMs: now });
     }
+    if (this.#child) return;
     const generation = ++this.#generation;
     const process = helper.spawnStream(
       ['--screenshots', this.#currentDir, '--privacy-rules', this.#privacyRulesPath],
-      (event) => this.#onHeartbeat(event),
+      (event) => {
+        if (generation !== this.#generation) return;
+        this.#onHeartbeat(event);
+      },
       () => this.#onHelperExit(generation),
     );
     if (!process) return;
     this.#child = process;
   }
 
-  #stopHelper(): void {
+  #stopHelper(flush = false): void {
     this.#deliberateStop = true;
     if (this.#respawnTimer) {
       clearTimeout(this.#respawnTimer);
@@ -480,7 +609,7 @@ export class TrackingCapture {
     this.#generation += 1;
     child?.stop();
     if (this.#chunkStartMs > 0) {
-      this.#rotate(this.#now(), true);
+      this.#rotate(this.#now(), flush);
       this.#chunkStartMs = 0;
     }
     void this.processPendingChunks().catch((error: unknown) => {
@@ -501,13 +630,57 @@ export class TrackingCapture {
     this.#chunkStartMs = 0;
   }
 
+  #loadStream(): void {
+    if (!existsSync(this.#streamPath)) return;
+    try {
+      const now = this.#now();
+      const entries: StreamEntry[] = [];
+      for (const line of readFileSync(this.#streamPath, 'utf8').split('\n')) {
+        if (!line.trim()) continue;
+        const beat = parseHeartbeatLine(line);
+        if (!beat) continue;
+        const ms = heartbeatTimeMs(beat);
+        if (ms <= 0 || now - ms > this.#config.retentionMs) continue;
+        entries.push({ ms, beat });
+      }
+      entries.sort((a, b) => a.ms - b.ms);
+      this.#stream = entries;
+    } catch (error) {
+      console.error('[trackingCapture] could not load heartbeat stream', error);
+    }
+  }
+
+  #appendStreamBeat(beat: Heartbeat): void {
+    try {
+      mkdirSync(this.#spoolRoot, { recursive: true });
+      appendFileSync(this.#streamPath, `${JSON.stringify(beat)}\n`, 'utf8');
+    } catch (error) {
+      console.error('[trackingCapture] could not persist heartbeat', error);
+    }
+  }
+
+  #persistStream(): void {
+    if (this.#stream.length === 0 && !existsSync(this.#streamPath)) return;
+    try {
+      mkdirSync(this.#spoolRoot, { recursive: true });
+      const tempPath = `${this.#streamPath}.tmp`;
+      const body = this.#stream.map((entry) => JSON.stringify(entry.beat)).join('\n');
+      writeFileSync(tempPath, body.length > 0 ? `${body}\n` : '', 'utf8');
+      renameSync(tempPath, this.#streamPath);
+    } catch (error) {
+      console.error('[trackingCapture] could not persist heartbeat stream', error);
+    }
+  }
+
   #onHeartbeat(event: HelperEvent): void {
     const parsed = heartbeatSchema.safeParse(event);
     if (!parsed.success) return;
-    const beat = parsed.data;
-    const ms = heartbeatTimeMs(beat);
+    const raw = parsed.data;
+    const ms = heartbeatTimeMs(raw);
     if (ms <= 0) return;
+    const beat: Heartbeat = redactBlockedHeartbeat(raw, this.#privacyBlocklist);
     this.#stream.push({ ms, beat });
+    this.#appendStreamBeat(beat);
   }
 
   #onHelperExit(generation: number): void {
@@ -516,12 +689,16 @@ export class TrackingCapture {
     if (this.#deliberateStop) return;
     void this.#shouldRun().then((run) => {
       if (!run) return;
-      if (this.#respawnTimer) clearTimeout(this.#respawnTimer);
-      this.#respawnTimer = setTimeout(() => {
-        this.#respawnTimer = null;
-        void this.sync();
-      }, this.#config.respawnMs);
+      this.#scheduleRespawn();
     });
+  }
+
+  #scheduleRespawn(): void {
+    if (this.#respawnTimer) clearTimeout(this.#respawnTimer);
+    this.#respawnTimer = setTimeout(() => {
+      this.#respawnTimer = null;
+      void this.sync();
+    }, this.#config.respawnMs);
   }
 
   #newestFrameMs(): number {
@@ -560,23 +737,32 @@ export class TrackingCapture {
     );
     this.#options.onCaptureStalled?.({ consecutiveStalls: this.#consecutiveStalls, staleMs });
     this.#stopHelper();
-    void this.#startHelper();
+    this.#scheduleRespawn();
   }
 
   #updatePauseState(): void {
+    if (!this.#started) return;
     const paused = this.#locked || this.#suspended;
     if (paused) {
       if (this.#pauseStartedMs === null && this.#child) this.#pauseStartedMs = this.#now();
+      void this.sync();
       return;
     }
-    if (this.#pauseStartedMs === null) return;
+    if (this.#pauseStartedMs === null) {
+      void this.sync();
+      return;
+    }
     const startedAtMs = this.#pauseStartedMs;
     this.#pauseStartedMs = null;
     const endedAtMs = this.#now();
-    if (!isIdleSpan(startedAtMs, endedAtMs, this.#config.minIdleMs)) return;
+    if (!isIdleSpan(startedAtMs, endedAtMs, this.#config.minIdleMs)) {
+      void this.sync();
+      return;
+    }
     void this.#shouldRun().then((run) => {
       if (!run) return;
       void this.#recordIdleSpan(startedAtMs, endedAtMs);
+      void this.sync();
     });
   }
 
@@ -590,6 +776,13 @@ export class TrackingCapture {
     };
     await this.#options.store.trackingIdleSpans.save(span);
     this.#options.onStoreChanged?.(['trackingIdleSpans']);
+  }
+
+  #videoPathFor(videoFile: string): string | null {
+    if (!/^videos\/\d+\.mp4$/.test(videoFile)) return null;
+    const videosRoot = resolve(this.#videosDir);
+    const target = resolve(this.#trackingDir, videoFile);
+    return target.startsWith(`${videosRoot}${sep}`) ? target : null;
   }
 
   #timezone(): string {
@@ -680,82 +873,125 @@ export class TrackingCapture {
   async #processPendingChunksNow(): Promise<void> {
     const dirs = this.#chunkDirs();
     for (const chunkDir of dirs) {
-      const metaPath = join(chunkDir, 'meta.json');
-      if (!existsSync(metaPath)) continue;
-      let meta: { startMs: number; endMs: number; flush?: boolean };
       try {
-        meta = JSON.parse(readFileSync(metaPath, 'utf8')) as { startMs: number; endMs: number; flush?: boolean };
-      } catch {
-        rmSync(chunkDir, { recursive: true, force: true });
-        continue;
+        await this.#processChunkDir(chunkDir);
+      } catch (error) {
+        console.error('[trackingCapture] chunk processing failed', error);
       }
-      if (
-        typeof meta.startMs !== 'number' ||
-        typeof meta.endMs !== 'number' ||
-        !Number.isFinite(meta.startMs) ||
-        !Number.isFinite(meta.endMs)
-      ) {
-        rmSync(chunkDir, { recursive: true, force: true });
-        continue;
-      }
-      const flush = meta.flush === true;
-      const beats = this.#beatsBetween(meta.startMs, meta.endMs);
-      if (allHeartbeatsAfk(beats) && !flush) {
-        if (isIdleSpan(meta.startMs, meta.endMs, this.#config.minIdleMs)) {
-          await this.#recordIdleSpan(meta.startMs, meta.endMs);
-        }
-        rmSync(chunkDir, { recursive: true, force: true });
-        continue;
-      }
-      const outPath = join(chunkDir, 'video.mp4');
-      const result = await this.#options.helper.runJson<CompositeResult>(
-        ['composite', '--dir', chunkDir, '--out', outPath],
-        30_000,
-      );
-      const frameCount = result && typeof result.frames === 'number' ? result.frames : 0;
-      if (!result || !shouldKeepChunk(frameCount, flush) || !existsSync(outPath)) {
-        console.error(
-          `[trackingCapture] discarding ${chunkDir.split('/').pop()}: ${result ? `${frameCount} frames` : 'composite failed'}`,
-        );
-        rmSync(chunkDir, { recursive: true, force: true });
-        continue;
-      }
-      const videoBytes = statSync(outPath).size;
-      mkdirSync(this.#videosDir, { recursive: true });
-      const videoName = `${meta.startMs}.mp4`;
-      const targetPath = join(this.#videosDir, videoName);
-      try {
-        renameSync(outPath, targetPath);
-      } catch {
-        rmSync(targetPath, { force: true });
-        renameSync(outPath, targetPath);
-      }
-      const frameTimestampsMs = Array.isArray(result.frameTimestampsMs)
-        ? result.frameTimestampsMs.filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
-        : frameTimestamps(readdirSync(chunkDir));
-      const record: TrackingChunk = {
-        id: `chunk-${meta.startMs}`,
-        startedAtMs: meta.startMs,
-        endedAtMs: meta.endMs,
-        frameTimestampsMs,
-        heartbeats: beats,
-        videoFile: `videos/${videoName}`,
-        videoBytes,
-        timezone: this.#timezone(),
-        platform: this.#platform,
-        createdAt: new Date(this.#now()).toISOString(),
-      };
-      await this.#options.store.trackingChunks.save(record);
-      rmSync(chunkDir, { recursive: true, force: true });
-      this.#options.onStoreChanged?.(['trackingChunks']);
-      this.#options.onPrefsChanged?.();
     }
   }
 
-  #purgeSpool(): void {
+  async #processChunkDir(chunkDir: string): Promise<void> {
+    const metaPath = join(chunkDir, 'meta.json');
+    if (!existsSync(metaPath)) return;
+    let meta: { startMs: number; endMs: number; flush?: boolean; attempts?: number; lastTriedAt?: number };
+    try {
+      meta = JSON.parse(readFileSync(metaPath, 'utf8')) as typeof meta;
+    } catch {
+      rmSync(chunkDir, { recursive: true, force: true });
+      return;
+    }
+    if (
+      typeof meta.startMs !== 'number' ||
+      typeof meta.endMs !== 'number' ||
+      !Number.isFinite(meta.startMs) ||
+      !Number.isFinite(meta.endMs)
+    ) {
+      rmSync(chunkDir, { recursive: true, force: true });
+      return;
+    }
+    if (this.#now() - meta.startMs > this.#config.retentionMs) {
+      rmSync(chunkDir, { recursive: true, force: true });
+      return;
+    }
+    const flush = meta.flush === true;
+    const rawBeats = this.#beatsBetween(meta.startMs, meta.endMs);
+    const beats = rawBeats.map((beat) => redactBlockedHeartbeat(beat, this.#privacyBlocklist));
+    if (allHeartbeatsAfk(beats)) {
+      if (isIdleSpan(meta.startMs, meta.endMs, this.#config.minIdleMs)) {
+        await this.#recordIdleSpan(meta.startMs, meta.endMs);
+      }
+      rmSync(chunkDir, { recursive: true, force: true });
+      return;
+    }
+    const outPath = join(chunkDir, 'video.mp4');
+    let result: CompositeResult | null = null;
+    try {
+      result = await this.#options.helper.runJson<CompositeResult>(
+        ['composite', '--dir', chunkDir, '--out', outPath],
+        30_000,
+      );
+    } catch {
+      result = null;
+    }
+    const frameCount = result && typeof result.frames === 'number' ? result.frames : 0;
+    const hasOutput = existsSync(outPath);
+    if (!result || !hasOutput) {
+      if (!existsSync(metaPath)) return;
+      const attempts = (typeof meta.attempts === 'number' ? meta.attempts : 0) + 1;
+      if (attempts < 6) {
+        try {
+          writeFileSync(metaPath, JSON.stringify({ ...meta, attempts, lastTriedAt: this.#now() }), 'utf8');
+        } catch {
+          return;
+        }
+        console.error(
+          `[trackingCapture] composite failed for ${chunkDir.split('/').pop()} (attempt ${attempts}); retrying`,
+        );
+        return;
+      }
+      console.error(
+        `[trackingCapture] discarding ${chunkDir.split('/').pop()}: composite failed after ${attempts} attempts`,
+      );
+      rmSync(chunkDir, { recursive: true, force: true });
+      return;
+    }
+    if (!shouldKeepChunk(frameCount, flush)) {
+      console.error(`[trackingCapture] discarding ${chunkDir.split('/').pop()}: ${frameCount} frames`);
+      rmSync(chunkDir, { recursive: true, force: true });
+      return;
+    }
+    const videoBytes = statSync(outPath).size;
+    mkdirSync(this.#videosDir, { recursive: true });
+    const videoName = `${meta.startMs}.mp4`;
+    const targetPath = join(this.#videosDir, videoName);
+    try {
+      renameSync(outPath, targetPath);
+    } catch {
+      rmSync(targetPath, { force: true });
+      renameSync(outPath, targetPath);
+    }
+    const frameTimestampsMs = Array.isArray(result.frameTimestampsMs)
+      ? result.frameTimestampsMs.filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+      : frameTimestamps(readdirSync(chunkDir));
+    const record: TrackingChunk = {
+      id: `chunk-${meta.startMs}`,
+      startedAtMs: meta.startMs,
+      endedAtMs: meta.endMs,
+      frameTimestampsMs,
+      heartbeats: beats.map((beat) => redactBlockedHeartbeat(beat, this.#privacyBlocklist)),
+      videoFile: `videos/${videoName}`,
+      videoBytes,
+      timezone: this.#timezone(),
+      platform: this.#platform,
+      createdAt: new Date(this.#now()).toISOString(),
+    };
+    await this.#options.store.trackingChunks.save(record);
+    rmSync(chunkDir, { recursive: true, force: true });
+    this.#options.onStoreChanged?.(['trackingChunks']);
+    this.#options.onPrefsChanged?.();
+  }
+
+  async #purgeSpool(): Promise<void> {
+    const now = this.#now();
     const dirs = this.#chunkDirs();
-    if (dirs.length === 0) return;
-    const entries = dirs.map((dir) => {
+    const pending: Array<{ dir: string; startMs: number; size: number }> = [];
+    for (const dir of dirs) {
+      const startMs = chunkDirStartMs(dir) ?? 0;
+      if (startMs > 0 && now - startMs > this.#config.retentionMs) {
+        rmSync(dir, { recursive: true, force: true });
+        continue;
+      }
       let size = 0;
       try {
         for (const name of readdirSync(dir)) {
@@ -768,12 +1004,66 @@ export class TrackingCapture {
       } catch {
         // Ignore disappearing directories.
       }
-      return { dir, size };
-    });
-    for (const dir of spoolPurgePlan(entries, this.#config.spoolCapBytes)) {
-      rmSync(dir, { recursive: true, force: true });
+      pending.push({ dir, startMs, size });
+    }
+    let archived: TrackingChunk[] = [];
+    try {
+      archived = await this.#options.store.trackingChunks.list();
+    } catch {
+      archived = [];
+    }
+    const items: Array<
+      | { kind: 'pending'; startMs: number; size: number; dir: string }
+      | { kind: 'archived'; startMs: number; size: number; chunk: TrackingChunk }
+    > = [
+      ...pending.map((entry) => ({
+        kind: 'pending' as const,
+        startMs: entry.startMs,
+        size: entry.size,
+        dir: entry.dir,
+      })),
+      ...archived.map((chunk) => ({
+        kind: 'archived' as const,
+        startMs: chunk.startedAtMs,
+        size: chunk.videoBytes,
+        chunk,
+      })),
+    ].sort(
+      (a, b) =>
+        a.startMs - b.startMs ||
+        (a.kind === b.kind ? 0 : a.kind === 'archived' ? -1 : 1),
+    );
+    let total = items.reduce((sum, item) => sum + item.size, 0);
+    let removedChunks = false;
+    for (const item of items) {
+      if (total <= this.#config.spoolCapBytes) break;
+      if (item.kind === 'pending') {
+        rmSync(item.dir, { recursive: true, force: true });
+        total -= item.size;
+        continue;
+      }
+      try {
+        await this.#options.store.trackingChunks.delete(item.chunk.id);
+      } catch (error) {
+        console.error('[trackingCapture] could not remove old chunk', error);
+        continue;
+      }
+      removedChunks = true;
+      if (item.chunk.videoFile) {
+        const videoPath = this.#videoPathFor(item.chunk.videoFile);
+        if (videoPath) {
+          try {
+            rmSync(videoPath, { force: true });
+          } catch (error) {
+            console.error('[trackingCapture] could not remove old video', error);
+          }
+        }
+      }
+      total -= item.size;
+    }
+    if (removedChunks) {
+      this.#options.onStoreChanged?.(['trackingChunks']);
+      this.#options.onPrefsChanged?.();
     }
   }
 }
-
-

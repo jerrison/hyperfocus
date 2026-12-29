@@ -1,6 +1,6 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MemoryStorageAdapter,
   TRACKING_FILLED_IN_LABEL,
@@ -31,8 +31,8 @@ import { createTestBridge, seedCompletedOnboarding } from './test/helpers';
 import { renderWithProviders } from './test/render';
 import type { TrackingBridge } from './lib/windows';
 
-const NOW = new Date();
-const TODAY = toDateKey(NOW);
+let NOW: Date;
+let TODAY: string;
 
 function denseBeats(
   startMs: number,
@@ -169,6 +169,10 @@ function renderApp(options: { storage?: MemoryStorageAdapter; bridge?: ReturnTyp
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 29, 12, 0, 0));
+  NOW = new Date();
+  TODAY = toDateKey(NOW);
   useUiStore.setState({
     theme: 'light',
     view: 'day',
@@ -191,6 +195,10 @@ beforeEach(() => {
   });
   document.documentElement.classList.remove('dark');
   document.documentElement.removeAttribute('data-theme');
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 function trackingBridge(options: {
@@ -399,6 +407,69 @@ describe('Reality Tracking settings', () => {
     await waitFor(() => expect(stored).toHaveTextContent('0 chunks · 0 cards'));
   });
 
+  it('shows live permission status from tracking prefs and toggles tracking through the bridge', async () => {
+    const storage = new MemoryStorageAdapter();
+    const tracking = trackingBridge({
+      prefs: { autoTracking: false, screenGranted: true, axGranted: true },
+    });
+    const bridge = createTestBridge({
+      getAppInfo: vi.fn(async () => ({
+        platform: 'darwin',
+        version: '1.0.0',
+        openAtLogin: false,
+        screenPermission: 'denied',
+        accessibilityPermission: false,
+        shortcutsRegistered: {},
+      })),
+      tracking: tracking.bridge,
+    });
+    renderApp({ storage, bridge });
+    const dialog = await openDesktopTab();
+    await within(dialog).findByText('Privacy blocklist');
+    await waitFor(() =>
+      expect(within(dialog).getByText('Screen Recording: Granted · Accessibility: Granted')).toBeInTheDocument(),
+    );
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Track what you work on during focus' }));
+    await waitFor(() => expect(tracking.bridge.toggleAutoTracking).toHaveBeenCalledTimes(1));
+  });
+
+  it('waits for tracking prefs before allowing privacy blocklist edits', async () => {
+    const storage = new MemoryStorageAdapter();
+    let resolvePrefs: (prefs: TrackingPrefs) => void = () => undefined;
+    const pending = new Promise<TrackingPrefs>((resolve) => {
+      resolvePrefs = resolve;
+    });
+    const blocklist: PrivacyBlocklist = {
+      blockedIdentifiers: ['com.apple.Safari'],
+      urlPatterns: [],
+      useDefaults: false,
+    };
+    const tracking = trackingBridge({ blocklist });
+    tracking.bridge.getPrefs = vi.fn(() => pending);
+    renderApp({ storage, bridge: createTestBridge({ tracking: tracking.bridge }) });
+    const dialog = await openDesktopTab();
+    await within(dialog).findByText('Privacy blocklist');
+    expect(within(dialog).getByText('Loading privacy blocklist…')).toBeInTheDocument();
+    expect(within(dialog).getByRole('switch', { name: 'Use default privacy list' })).toBeDisabled();
+    expect(
+      within(dialog).queryByRole('button', { name: 'Remove Safari from privacy blocklist' }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Add blocked app')).not.toBeInTheDocument();
+    resolvePrefs({
+      canTrack: true,
+      autoTracking: false,
+      screenGranted: true,
+      screenPrompted: false,
+      axGranted: true,
+      introSeen: true,
+      blocklist,
+      captureStartedMs: null,
+    });
+    await within(dialog).findByRole('button', { name: 'Remove Safari from privacy blocklist' });
+    expect(within(dialog).getByRole('switch', { name: 'Use default privacy list' })).toBeEnabled();
+    expect(tracking.bridge.setPrivacyBlocklist).not.toHaveBeenCalled();
+  });
+
   it('deletes local tracking data and shows defaults when no desktop bridge is present', async () => {
     const storage = new MemoryStorageAdapter();
     await seedFixture(storage);
@@ -513,8 +584,8 @@ describe('Focus summary breakdown', () => {
     const breakdown: FocusQualityBreakdown = {
       startedAtMs: NOW.getTime() - 30_000,
       endedAtMs: NOW.getTime(),
-      totalMinutes: 0,
-      trackedMinutes: 0,
+      totalMinutes: 1,
+      trackedMinutes: 1,
       untrackedMinutes: 0,
       taskWork: [
         {

@@ -33,6 +33,8 @@ import {
   heartbeatSchema,
   heartbeatTimeMs,
   isBlockedIdentifier,
+  isBlockedUrlTitle,
+  isBlockedWindow,
   isCaptureStalled,
   isIdleSpan,
   matchesTargetTitle,
@@ -42,6 +44,7 @@ import {
   seedPrivacyBlocklist,
   shouldKeepChunk,
   spoolPurgePlan,
+  titleTokens,
   trimHeartbeatStream,
   type Heartbeat,
   type TrackingCard,
@@ -175,6 +178,32 @@ describe('privacy blocklist', () => {
     expect(seeded.useDefaults).toBe(true);
     const again = seedPrivacyBlocklist(seeded, [{ bundleId: 'com.1password.1password', name: '1Password' }]);
     expect(again.blockedIdentifiers).toEqual(seeded.blockedIdentifiers);
+  });
+
+  it('does not seed default-matched apps when default hints are off', () => {
+    const blocklist = privacyBlocklistSchema.parse({
+      blockedIdentifiers: ['com.example.bank'],
+      useDefaults: false,
+    });
+    const seeded = seedPrivacyBlocklist(blocklist, [
+      { bundleId: 'com.1password.1password', name: '1Password' },
+      { bundleId: 'com.apple.Safari', name: 'Safari' },
+    ]);
+    expect(seeded).toEqual(blocklist);
+  });
+
+  it('hides window titles whose title matches a URL pattern', () => {
+    const blocklist = privacyBlocklistSchema.parse({
+      blockedIdentifiers: [],
+      urlPatterns: ['bank.example', '  SECRET '],
+      useDefaults: false,
+    });
+    expect(isBlockedUrlTitle('Online Banking — bank.example/login', blocklist)).toBe(true);
+    expect(isBlockedUrlTitle('secret project — Notes', blocklist)).toBe(true);
+    expect(isBlockedUrlTitle('tracking.test.ts — hyperfocus', blocklist)).toBe(false);
+    expect(isBlockedUrlTitle(null, blocklist)).toBe(false);
+    expect(isBlockedWindow('com.apple.Safari', 'Safari', 'bank.example — Safari', blocklist)).toBe(true);
+    expect(isBlockedWindow('com.apple.Safari', 'Safari', 'Tracking — Safari', blocklist)).toBe(false);
   });
 });
 
@@ -511,5 +540,118 @@ describe('reality lane and focus quality breakdown', () => {
     expect(matchesTargetTitle('Write tracking tests', { frontName: 'Slack', title: '#general' })).toBe(false);
     expect(matchesTargetTitle('PR', { title: 'Slack' })).toBe(true);
     expect(matchesTargetTitle(null, { title: 'Slack' })).toBe(true);
+  });
+
+  it('tokenizes non-ASCII task titles and does not treat them as matching every app', () => {
+    expect(titleTokens('写报告')).toEqual(['写报告']);
+    expect(titleTokens('报告')).toEqual(['报告']);
+    expect(matchesTargetTitle('写报告', { title: '写报告 — Notion' })).toBe(true);
+    expect(matchesTargetTitle('写报告', { frontName: 'Slack', title: '#general — Slack' })).toBe(false);
+    expect(matchesTargetTitle('写', { frontName: 'Slack', title: '#general' })).toBe(false);
+    expect(matchesTargetTitle('PR', { frontName: 'Slack', title: '#general' })).toBe(true);
+  });
+
+  it('does not count paused time as task work or distraction', () => {
+    const start = at(-60).getTime();
+    const pausedSession: FocusSession = focusSessionSchema.parse({
+      ...session,
+      pauses: [
+        {
+          pausedAt: at(-55).toISOString(),
+          resumedAt: at(-45).toISOString(),
+          reason: 'manual',
+          breakEndsAt: null,
+        },
+      ],
+    });
+    const beats: Heartbeat[] = [
+      ...denseBeats(start, start + 5 * 60_000, { title: 'tracking.test.ts — hyperfocus' }),
+      ...denseBeats(start + 5 * 60_000, start + 15 * 60_000, {
+        title: '#general — Slack',
+        front: 'com.tinyspeck.slackmacgap',
+        frontName: 'Slack',
+      }),
+      ...denseBeats(start + 15 * 60_000, start + 20 * 60_000, { title: 'tracking.test.ts — hyperfocus' }),
+    ];
+    const lane = buildRealityLane({
+      dateKey: DATE_KEY,
+      nowMs: NOW.getTime(),
+      chunks: [chunk('chunk-pause', start, start + 20 * 60_000, beats)],
+      idleSpans: [],
+      cards: [],
+      blocks: [],
+      tasks: [],
+      focusSessions: [pausedSession],
+    });
+    expect(lane.segments.some((segment) => segment.kind === 'distraction')).toBe(false);
+    expect(lane.breakdown.taskWork[0]?.minutes).toBe(10);
+    expect(lane.breakdown.pulledAway).toEqual([]);
+    expect(lane.breakdown.otherWork).toHaveLength(1);
+    expect(lane.breakdown.otherWork[0]).toMatchObject({ app: 'Slack', minutes: 10 });
+    expect(lane.breakdown.focusScore).toBe(50);
+
+    const summary = buildRealityLane({
+      dateKey: DATE_KEY,
+      nowMs: NOW.getTime(),
+      chunks: [chunk('chunk-pause', start, start + 20 * 60_000, beats)],
+      idleSpans: [],
+      cards: [],
+      blocks: [],
+      tasks: [],
+      focusSessions: [pausedSession],
+      window: { startedAtMs: start, endedAtMs: start + 20 * 60_000 },
+      excludeSpans: [{ startedAtMs: start + 5 * 60_000, endedAtMs: start + 15 * 60_000 }],
+    });
+    expect(summary.breakdown.totalMinutes).toBe(10);
+    expect(summary.breakdown.untrackedMinutes).toBe(0);
+    expect(summary.breakdown.taskWork[0]?.minutes).toBe(10);
+    expect(summary.breakdown.otherWork).toEqual([]);
+    expect(summary.breakdown.pulledAway).toEqual([]);
+    expect(summary.breakdown.focusScore).toBe(100);
+  });
+
+  it('does not let a fill card overwrite tracked work', () => {
+    const start = at(-60).getTime();
+    const beats = [
+      ...denseBeats(start, start + 10 * 60_000, { title: 'tracking.test.ts — hyperfocus', front: 'com.microsoft.VSCode', frontName: 'Code' }),
+      ...denseBeats(start + 10 * 60_000, start + 20 * 60_000, { title: '#general — Slack', front: 'com.tinyspeck.slackmacgap', frontName: 'Slack' }),
+    ];
+    const result = buildRealityLane({
+      dateKey: DATE_KEY,
+      nowMs: NOW.getTime(),
+      chunks: [chunk('chunk-a', start, start + 20 * 60_000, beats)],
+      idleSpans: [],
+      cards: [card('card-a', start + 5 * 60_000, start + 15 * 60_000, 'Deep work')],
+      blocks: [block],
+      tasks: [task],
+      focusSessions: [session],
+      trackingSinceMs: start,
+    });
+    expect(result.segments.some((segment) => segment.kind === 'filled')).toBe(false);
+    expect(result.breakdown.filledMinutes).toBe(0);
+    expect(result.breakdown.taskWork[0]?.minutes).toBe(10);
+    expect(result.breakdown.pulledAway[0]?.minutes).toBe(10);
+  });
+
+  it('counts overlapping fill cards once when they start at the same time', () => {
+    const start = at(-60).getTime();
+    const result = buildRealityLane({
+      dateKey: DATE_KEY,
+      nowMs: NOW.getTime(),
+      chunks: [],
+      idleSpans: [],
+      cards: [
+        card('card-b', start, start + 10 * 60_000, 'Deep work'),
+        card('card-a', start, start + 10 * 60_000, 'Planning'),
+      ],
+      blocks: [],
+      tasks: [],
+      focusSessions: [],
+    });
+    const filled = result.segments.filter((segment) => segment.kind === 'filled');
+    expect(filled).toHaveLength(1);
+    expect(filled[0]?.fillLabel).toBe('Planning');
+    expect(result.breakdown.filledMinutes).toBe(10);
+    expect(result.breakdown.otherWork).toHaveLength(1);
   });
 });

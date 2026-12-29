@@ -39,15 +39,29 @@ import { useTrackingPrefs } from '../../lib/useTrackingPrefs';
 import type { DesktopAppInfo } from '../../lib/windows';
 import { Modal } from '../ui/Modal';
 
-function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+function Switch({
+  label,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
   return (
     <button
       type="button"
       role="switch"
       aria-label={label}
       aria-checked={checked}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', checked ? 'bg-primary' : 'bg-muted')}
+      className={cn(
+        'relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50',
+        checked ? 'bg-primary' : 'bg-muted',
+      )}
     >
       <span
         className={cn(
@@ -158,6 +172,15 @@ export function DesktopSettingsTab() {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [recording, appSettings, isMac, bridge, store, saveAppSettingsMutation]);
 
+  const permissionLabel = (value: string | undefined): string => {
+    if (!value) return 'Unknown';
+    if (value === 'granted') return 'Granted';
+    if (value === 'denied') return 'Denied';
+    if (value === 'restricted') return 'Restricted';
+    if (value === 'not-determined') return 'Not asked yet';
+    return value;
+  };
+
   if (!appSettings || !reminderSettings || !focusSettings || !toolkit) return null;
 
   const shortcuts = effectiveShortcuts(appSettings, isMac);
@@ -186,6 +209,19 @@ export function DesktopSettingsTab() {
   };
 
   const toggleRealityTracking = async (enabled: boolean) => {
+    if (bridge?.tracking) {
+      try {
+        const actual = await bridge.tracking.toggleAutoTracking();
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['toolkitSettings'] }),
+          queryClient.invalidateQueries({ queryKey: ['trackingPrefs'] }),
+        ]);
+        toast(actual ? 'Reality Tracking turned on' : 'Reality Tracking turned off');
+      } catch {
+        toast("Couldn't update Reality Tracking.");
+      }
+      return;
+    }
     const current = queryClient.getQueryData<typeof toolkit>(queryKeys.toolkitSettings) ?? toolkit;
     await saveToolkit.mutateAsync({ ...current, extensions: { ...current.extensions, realityTracking: enabled } });
     await queryClient.invalidateQueries({ queryKey: ['trackingPrefs'] });
@@ -193,6 +229,21 @@ export function DesktopSettingsTab() {
   };
 
   const blocklist: PrivacyBlocklist = trackingPrefs?.blocklist ?? defaultPrivacyBlocklist;
+  const blocklistReady = !bridge?.tracking || trackingPrefs !== null;
+  const screenStatus = trackingPrefs
+    ? trackingPrefs.screenGranted
+      ? 'Granted'
+      : 'Denied'
+    : permissionLabel(appInfo?.screenPermission);
+  const accessibilityStatus = trackingPrefs
+    ? trackingPrefs.axGranted
+      ? 'Granted'
+      : 'Not granted'
+    : appInfo
+      ? appInfo.accessibilityPermission
+        ? 'Granted'
+        : 'Not granted'
+      : 'Unknown';
 
   const saveBlocklist = async (next: PrivacyBlocklist) => {
     if (!bridge?.tracking) {
@@ -304,15 +355,6 @@ export function DesktopSettingsTab() {
     toast('Shortcuts reset to defaults');
   };
 
-  const permissionLabel = (value: string | undefined): string => {
-    if (!value) return 'Unknown';
-    if (value === 'granted') return 'Granted';
-    if (value === 'denied') return 'Denied';
-    if (value === 'restricted') return 'Restricted';
-    if (value === 'not-determined') return 'Not asked yet';
-    return value;
-  };
-
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -399,9 +441,7 @@ export function DesktopSettingsTab() {
           </div>
           <p className="mt-2 text-caption text-muted-foreground">
             {bridge
-              ? `Screen Recording: ${permissionLabel(appInfo?.screenPermission)} · Accessibility: ${
-                  appInfo ? (appInfo.accessibilityPermission ? 'Granted' : 'Not granted') : 'Unknown'
-                }`
+              ? `Screen Recording: ${screenStatus} · Accessibility: ${accessibilityStatus}`
               : 'Available in the desktop app.'}
           </p>
           {bridge?.tracking && trackingPrefs && (!trackingPrefs.screenGranted || !trackingPrefs.axGranted) ? (
@@ -435,39 +475,47 @@ export function DesktopSettingsTab() {
               <Switch
                 label="Use default privacy list"
                 checked={blocklist.useDefaults}
+                disabled={!blocklistReady}
                 onChange={(checked) => void saveBlocklist({ ...blocklist, useDefaults: checked })}
               />
             </div>
-            <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Blocked apps">
-              {resolveBlockedIdentifiers(blocklist).map((identifier) => {
-                const custom = blocklist.blockedIdentifiers.some(
-                  (item) => normalizeIdentifier(item) === identifier,
-                );
-                const app = runningApps.find(
-                  (item) =>
-                    normalizeIdentifier(item.bundleId) === identifier ||
-                    normalizeIdentifier(item.name) === identifier,
-                );
-                const label = app?.name ?? identifier;
-                return custom ? (
-                  <button
-                    key={identifier}
-                    type="button"
-                    aria-label={`Remove ${label} from privacy blocklist`}
-                    onClick={() => void removeBlocked(identifier)}
-                    className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-1 px-2 py-0.5 text-caption text-foreground transition-colors hover:bg-hover"
-                  >
-                    {label}
-                    <X className="size-3" aria-hidden="true" />
-                  </button>
-                ) : (
-                  <span key={identifier} className="rounded-full bg-surface-2 px-2 py-0.5 text-caption text-muted-foreground">
-                    {label}
-                  </span>
-                );
-              })}
-            </div>
-            {bridge?.tracking ? (
+            {blocklistReady ? (
+              <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Blocked apps">
+                {resolveBlockedIdentifiers(blocklist).map((identifier) => {
+                  const custom = blocklist.blockedIdentifiers.some(
+                    (item) => normalizeIdentifier(item) === identifier,
+                  );
+                  const app = runningApps.find(
+                    (item) =>
+                      normalizeIdentifier(item.bundleId) === identifier ||
+                      normalizeIdentifier(item.name) === identifier,
+                  );
+                  const label = app?.name ?? identifier;
+                  return custom ? (
+                    <button
+                      key={identifier}
+                      type="button"
+                      aria-label={`Remove ${label} from privacy blocklist`}
+                      onClick={() => void removeBlocked(identifier)}
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-1 px-2 py-0.5 text-caption text-foreground transition-colors hover:bg-hover"
+                    >
+                      {label}
+                      <X className="size-3" aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <span
+                      key={identifier}
+                      className="rounded-full bg-surface-2 px-2 py-0.5 text-caption text-muted-foreground"
+                    >
+                      {label}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="mt-2 text-caption text-muted-foreground">Loading privacy blocklist…</p>
+            )}
+            {bridge?.tracking && blocklistReady ? (
               <div className="mt-2 flex items-center gap-2">
                 <select
                   aria-label="Add blocked app"
@@ -500,7 +548,7 @@ export function DesktopSettingsTab() {
                   Add app
                 </button>
               </div>
-            ) : (
+            ) : bridge?.tracking ? null : (
               <p className="mt-2 text-caption text-muted-foreground">
                 Editing the privacy blocklist is available in the desktop app.
               </p>

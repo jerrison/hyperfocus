@@ -77,6 +77,24 @@ describe('NativeHelperRunner', () => {
     expect(process?.stopped).toBe(true);
   });
 
+  it('ignores helper events that arrive after stop', async () => {
+    const path = await writeScript(
+      '#!/bin/sh\ntrap \'\' TERM\necho \'{"blocked":"com.a"}\'\nsleep 0.2\necho \'{"blocked":"com.b"}\'\nsleep 0.3\n',
+    );
+    const runner = new NativeHelperRunner(() => path);
+    const events: HelperEvent[] = [];
+    const process = runner.spawnStream(['watch', '--apps', 'com.a,com.b'], (event) => events.push(event));
+    expect(process).not.toBeNull();
+    const started = Date.now();
+    while (events.length === 0 && Date.now() - started < 3000) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(events).toEqual([{ blocked: 'com.a' }]);
+    process?.stop();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(events).toEqual([{ blocked: 'com.a' }]);
+  });
+
   it('reports an unexpected exit once', async () => {
     const path = await writeScript('#!/bin/sh\necho \'{"blocked":"com.a"}\'\nexit 0\n');
     const runner = new NativeHelperRunner(() => path);

@@ -53,14 +53,10 @@ export function FocusQualityBreakdownRows({
   isDark,
   onFillIdle,
 }: FocusQualityBreakdownRowsProps) {
-  const total = breakdown.totalMinutes;
   const rows = [...breakdown.taskWork, ...breakdown.blockWork, ...breakdown.otherWork, ...breakdown.pulledAway];
   const totalMs = rows.reduce((sum, row) => sum + row.durationMs, 0);
-  const percent = (row: FocusQualityRow) => {
-    if (total > 0) return Math.min(100, Math.round((row.minutes / total) * 100));
-    if (totalMs > 0) return Math.min(100, Math.round((row.durationMs / totalMs) * 100));
-    return 0;
-  };
+  const percent = (row: FocusQualityRow) =>
+    totalMs > 0 ? Math.min(100, Math.round((row.durationMs / totalMs) * 100)) : 0;
   const goalColor = (goalId: GoalId | null) => {
     const goal = goalId ? goals.find((item) => item.id === goalId) : undefined;
     return resolveGoalColors(goal?.color, isDark).lineColor;

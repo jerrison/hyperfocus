@@ -42,7 +42,7 @@ export const EXTENSION_CARDS: readonly ExtensionCard[] = [
     id: 'realityTracking',
     name: 'Reality Tracking',
     description: 'See where your day really went, next to what you planned.',
-    detail: 'Desktop only. Needs Screen Recording and Accessibility permissions. Capture itself is not part of this build.',
+    detail: 'Desktop only. Captures local chunks and heartbeats during focus with a privacy blocklist; needs Screen Recording and Accessibility permissions. Nothing is uploaded.',
   },
   {
     id: 'meetingsCoach',

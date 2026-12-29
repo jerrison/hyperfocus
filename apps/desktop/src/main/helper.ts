@@ -150,13 +150,14 @@ export class NativeHelperRunner implements HelperRunner {
     let stopped = false;
     let buffer = '';
     child.stdout?.on('data', (chunk: Buffer) => {
+      if (stopped) return;
       buffer += chunk.toString('utf8');
       let newline = buffer.indexOf('\n');
       while (newline >= 0) {
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
         const event = parseJsonLine(line);
-        if (event) onEvent(event);
+        if (event && !stopped) onEvent(event);
         newline = buffer.indexOf('\n');
       }
     });

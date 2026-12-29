@@ -16,17 +16,22 @@ export interface FillIdleDialogProps {
 
 export function FillIdleDialog({ open, span, onClose, onSave }: FillIdleDialogProps) {
   const [text, setText] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (open) setText('');
+    if (open) {
+      setText('');
+      setSubmitting(false);
+    }
   }, [open, span?.startedAtMs]);
 
   if (!open || !span) return null;
   const minutes = Math.max(1, Math.round((span.endedAtMs - span.startedAtMs) / 60_000));
   const submit = () => {
     const label = text.trim();
-    if (!label) return;
-    void onSave(label, span);
+    if (!label || submitting) return;
+    setSubmitting(true);
+    Promise.resolve(onSave(label, span)).catch(() => setSubmitting(false));
   };
 
   return (
@@ -62,7 +67,7 @@ export function FillIdleDialog({ open, span, onClose, onSave }: FillIdleDialogPr
         </button>
         <button
           type="button"
-          disabled={text.trim().length === 0}
+          disabled={text.trim().length === 0 || submitting}
           onClick={submit}
           className="h-8 rounded-lg bg-primary px-3 text-caption font-medium text-primary-foreground transition-opacity disabled:opacity-50"
         >

@@ -86,6 +86,13 @@ describe('mechanics: reality tracking helper', () => {
     expect(TRACKING_HIDDEN_TITLE).toBe('hidden by your privacy settings');
     expect(laneSource).toContain('Hidden by your privacy settings');
     expect(laneSource).toContain('Fill in idle time');
+    expect(helperSource).toContain('rules.blocksTitle(rawTitle)');
+    expect(helperSource).toContain('case urlPatterns');
+    expect(helperSource).toContain('captureStateLock');
+    expect(helperSource).toContain('if written.isEmpty');
+    expect(helperSource).toContain('CGSSessionScreenIsLocked');
+    expect(helperSource).toContain('guard !self.isLocked() else { return }');
+    expect(helperSource).toContain('self?.setLocked(isLock)');
   });
 });
 

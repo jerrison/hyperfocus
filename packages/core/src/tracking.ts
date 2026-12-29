@@ -92,10 +92,42 @@ export function isBlockedIdentifier(
   );
 }
 
+export function isBlockedUrlTitle(
+  title: string | null | undefined,
+  blocklist: PrivacyBlocklist,
+): boolean {
+  if (!title) return false;
+  const haystack = title.toLowerCase();
+  return blocklist.urlPatterns
+    .map((pattern) => pattern.trim().toLowerCase())
+    .filter((pattern) => pattern.length > 0)
+    .some((pattern) => haystack.includes(pattern));
+}
+
+export function isBlockedWindow(
+  bundleId: string | null | undefined,
+  name: string | null | undefined,
+  title: string | null | undefined,
+  blocklist: PrivacyBlocklist,
+): boolean {
+  return isBlockedIdentifier(bundleId, name, blocklist) || isBlockedUrlTitle(title, blocklist);
+}
+
+export function redactBlockedHeartbeat(beat: Heartbeat, blocklist: PrivacyBlocklist): Heartbeat {
+  const blocked =
+    beat.blocked ||
+    beat.title === TRACKING_HIDDEN_TITLE ||
+    isBlockedWindow(beat.front, beat.frontName, beat.title, blocklist);
+  if (!blocked) return beat;
+  if (beat.blocked && beat.allowed === false && beat.title === TRACKING_HIDDEN_TITLE) return beat;
+  return { ...beat, blocked: true, allowed: false, title: TRACKING_HIDDEN_TITLE };
+}
+
 export function seedPrivacyBlocklist(
   blocklist: PrivacyBlocklist,
   apps: readonly { bundleId: string; name: string }[],
 ): PrivacyBlocklist {
+  if (!blocklist.useDefaults) return blocklist;
   const known = new Set(blocklist.blockedIdentifiers.map(normalizeIdentifier));
   const added: string[] = [];
   for (const app of apps) {
@@ -153,13 +185,15 @@ export function heartbeatTimeMs(beat: Heartbeat): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+export const trackingVideoFileSchema = z.string().regex(/^videos\/\d+\.mp4$/);
+
 export const trackingChunkSchema = z.object({
   id: z.string().min(1),
   startedAtMs: z.number().int().nonnegative(),
   endedAtMs: z.number().int().nonnegative(),
   frameTimestampsMs: z.array(z.number().int().nonnegative()).default([]),
   heartbeats: z.array(heartbeatSchema).default([]),
-  videoFile: z.string().nullable().default(null),
+  videoFile: trackingVideoFileSchema.nullable().default(null),
   videoBytes: z.number().int().nonnegative().default(0),
   timezone: z.string().default('local'),
   platform: z.string().default('darwin'),
@@ -370,6 +404,7 @@ export interface RealityLaneInput {
   focusSessions: readonly FocusSession[];
   trackingSinceMs?: number | null;
   window?: { startedAtMs: number; endedAtMs: number } | null;
+  excludeSpans?: readonly { startedAtMs: number; endedAtMs: number }[];
   minUntrackedGapMs?: number;
 }
 
@@ -433,8 +468,13 @@ const STOP_WORDS = new Set([
 export function titleTokens(title: string): string[] {
   return title
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length >= 3 && !STOP_WORDS.has(token));
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((token) => {
+      if (STOP_WORDS.has(token)) return false;
+      const length = [...token].length;
+      if (length >= 3) return true;
+      return length >= 2 && /[^\x00-\x7F]/.test(token);
+    });
 }
 
 export function matchesTargetTitle(
@@ -442,7 +482,7 @@ export function matchesTargetTitle(
   beat: { title?: string | null; frontName?: string | null; front?: string | null },
 ): boolean {
   const tokens = targetTitle ? titleTokens(targetTitle) : [];
-  if (tokens.length === 0) return true;
+  if (tokens.length === 0) return !targetTitle || !/[^\x00-\x7F]/.test(targetTitle);
   const haystack = [beat.title, beat.frontName, beat.front]
     .filter((value): value is string => Boolean(value))
     .join(' ')
@@ -567,15 +607,24 @@ function buildIntervals(
     .map((session) => {
       const start = new Date(session.startedAt).getTime();
       const end = session.endedAt ? new Date(session.endedAt).getTime() : nowMs;
-      return { session, start, end };
+      const pauses = session.pauses
+        .map((pause) => {
+          const pauseStart = new Date(pause.pausedAt).getTime();
+          const pauseEnd = pause.resumedAt ? new Date(pause.resumedAt).getTime() : end;
+          return { start: pauseStart, end: pauseEnd };
+        })
+        .filter((pause) => Number.isFinite(pause.start) && Number.isFinite(pause.end) && pause.end > pause.start);
+      return { session, start, end, pauses };
     })
     .filter((entry) => Number.isFinite(entry.start) && Number.isFinite(entry.end) && entry.end > entry.start)
     .sort((a, b) => a.start - b.start);
 
   const sessionAt = (ms: number) => {
-    let match: { session: FocusSession; start: number; end: number } | null = null;
+    let match: { session: FocusSession; start: number; end: number; pauses: Span[] } | null = null;
     for (const entry of activeSessions) {
-      if (ms >= entry.start && ms < entry.end) match = entry;
+      if (ms >= entry.start && ms < entry.end && !entry.pauses.some((pause) => ms >= pause.start && ms < pause.end)) {
+        match = entry;
+      }
     }
     return match;
   };
@@ -637,6 +686,12 @@ function buildIntervals(
 
   const trackedRaw: ClassifiedInterval[] = [];
   const idleRaw: Span[] = [];
+  const excluded: Span[] = (input.excludeSpans ?? [])
+    .map((span) => ({
+      start: Math.max(span.startedAtMs, windowStart),
+      end: Math.min(span.endedAtMs, windowEnd),
+    }))
+    .filter((span) => span.end > span.start);
 
   for (const chunk of input.chunks) {
     const chunkStart = chunk.startedAtMs;
@@ -658,19 +713,23 @@ function buildIntervals(
       );
       const end = Math.max(start, endLimit);
       if (end <= start) continue;
+      const pieces = subtractAll({ start, end }, excluded);
+      if (pieces.length === 0) continue;
       if (entry.beat.afk) {
-        idleRaw.push({ start, end });
+        for (const piece of pieces) idleRaw.push(piece);
         continue;
       }
       const classified = classifyBeat(entry.beat);
-      trackedRaw.push({ ...classified, start, end });
+      for (const piece of pieces) trackedRaw.push({ ...classified, start: piece.start, end: piece.end });
     }
   }
 
   for (const span of input.idleSpans) {
     const start = Math.max(span.startedAtMs, windowStart);
     const end = Math.min(span.endedAtMs, windowEnd);
-    if (end > start) idleRaw.push({ start, end });
+    if (end > start) {
+      for (const piece of subtractAll({ start, end }, excluded)) idleRaw.push(piece);
+    }
   }
 
   const cards: CardInterval[] = [];
@@ -680,35 +739,26 @@ function buildIntervals(
     if (end <= start) continue;
     const task = card.taskId ? (tasksById.get(card.taskId) ?? null) : null;
     const block = card.blockId ? (blocksById.get(card.blockId) ?? null) : null;
-    cards.push({ start, end, card, goalId: task?.goalId ?? block?.goalId ?? null });
+    const goalId = task?.goalId ?? block?.goalId ?? null;
+    for (const piece of subtractAll({ start, end }, excluded)) {
+      cards.push({ start: piece.start, end: piece.end, card, goalId });
+    }
   }
   cards.sort((a, b) => a.start - b.start || a.end - b.end);
 
   const dataStarts: number[] = [];
   const dataEnds: number[] = [];
-  for (const chunk of input.chunks) {
-    const start = Math.max(chunk.startedAtMs, windowStart);
-    const end = Math.min(chunk.endedAtMs, windowEnd);
-    if (end > start) {
-      dataStarts.push(start);
-      dataEnds.push(end);
-    }
+  for (const item of trackedRaw) {
+    dataStarts.push(item.start);
+    dataEnds.push(item.end);
   }
-  for (const span of input.idleSpans) {
-    const start = Math.max(span.startedAtMs, windowStart);
-    const end = Math.min(span.endedAtMs, windowEnd);
-    if (end > start) {
-      dataStarts.push(start);
-      dataEnds.push(end);
-    }
+  for (const item of idleRaw) {
+    dataStarts.push(item.start);
+    dataEnds.push(item.end);
   }
   for (const card of cards) {
     dataStarts.push(card.start);
     dataEnds.push(card.end);
-  }
-  if (trackedRaw.length > 0) {
-    dataStarts.push(Math.min(...trackedRaw.map((item) => item.start)));
-    dataEnds.push(Math.max(...trackedRaw.map((item) => item.end)));
   }
 
   if (dataStarts.length === 0) {
@@ -791,19 +841,24 @@ export function buildRealityLane(input: RealityLaneInput): RealityLaneResult {
     return { segments: [], breakdown: emptyBreakdown, trackingSinceMs: built.trackingSinceMs };
   }
 
-  const cardSpans: Span[] = cards.map((card) => ({ start: card.start, end: card.end }));
-  const resolvedCards = cards.map((card) => {
-    const earlierCards = cards.filter((other) => other !== card && other.start < card.start);
-    const pieces = subtractAll(card, earlierCards);
-    return pieces.map((piece) => ({ ...card, start: piece.start, end: piece.end }));
-  }).flat();
-
   const resolvedTracked: ClassifiedInterval[] = [];
-  const taken: Span[] = [...cardSpans];
+  const taken: Span[] = [];
   for (const interval of [...tracked].sort((a, b) => a.start - b.start || a.end - b.end)) {
     const pieces = subtractAll(interval, taken);
     for (const piece of pieces) {
       resolvedTracked.push({ ...interval, start: piece.start, end: piece.end });
+      taken.push(piece);
+    }
+  }
+
+  const sortedCards = [...cards].sort(
+    (a, b) => a.start - b.start || a.end - b.end || a.card.id.localeCompare(b.card.id),
+  );
+  const resolvedCards: CardInterval[] = [];
+  for (const card of sortedCards) {
+    const pieces = subtractAll(card, taken);
+    for (const piece of pieces) {
+      resolvedCards.push({ ...card, start: piece.start, end: piece.end });
       taken.push(piece);
     }
   }
@@ -818,10 +873,18 @@ export function buildRealityLane(input: RealityLaneInput): RealityLaneResult {
   }
 
   const coverage = mergeSpans(taken);
-  const gaps =
+  const gapCandidates =
     gapEnd > gapStart
-      ? subtractAll({ start: gapStart, end: gapEnd }, coverage).filter((piece) => piece.end > piece.start)
+      ? subtractAll(
+          { start: gapStart, end: gapEnd },
+          (input.excludeSpans ?? [])
+            .map((span) => ({ start: span.startedAtMs, end: span.endedAtMs }))
+            .filter((span) => span.end > span.start),
+        )
       : [];
+  const gaps = gapCandidates
+    .flatMap((piece) => subtractAll(piece, coverage))
+    .filter((piece) => piece.end > piece.start);
 
   const rawSegments: RealitySegment[] = [];
   let idCounter = 0;

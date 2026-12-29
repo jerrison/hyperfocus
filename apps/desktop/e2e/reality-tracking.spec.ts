@@ -76,7 +76,11 @@ test('captures chunks locally, hides blocked titles, shows the reality lane and 
     { durationMs: 1000, front: 'com.1password.1password', frontName: '1Password', title: 'Secret Vault — 1Password' },
     { durationMs: 30000, front: 'com.microsoft.VSCode', frontName: 'Code', title: 'reality-e2e.ts — hyperfocus' },
   ];
-  session = await launchApp({ fakeHelper: 'tracking', scenario: { phases }, env: FAST_TRACKING_ENV });
+  session = await launchApp({
+    fakeHelper: 'tracking',
+    scenario: { phases },
+    env: { ...FAST_TRACKING_ENV, SUPERFOCUS_TRACKING_CHUNK_MS: '100000' },
+  });
   const { page } = session;
   await setView(page, 'Day');
   const today = await todayKey(page);
@@ -118,22 +122,31 @@ test('captures chunks locally, hides blocked titles, shows the reality lane and 
   expect(rules.useDefaults).toBe(true);
 
   await expect
-    .poll(async () => (await readHelperLog(session!)).some((entry) => entry.command === 'screenshots'))
+    .poll(async () => (await readHelperLog(session!)).some((entry) => entry.command === 'screenshots'), {
+      timeout: 15000,
+    })
     .toBe(true);
+  const spawn = (await readHelperLog(session)).find((entry) => entry.command === 'screenshots');
+  expect(spawn?.ts).toEqual(expect.any(Number));
+  const helperDir = spawn?.dir;
+  expect(helperDir).toEqual(expect.any(String));
+  await expect
+    .poll(async () => (await readdir(helperDir!)).filter((name) => name.endsWith('.jpg')).length, { timeout: 15000 })
+    .toBeGreaterThan(0);
+  await expect.poll(async () => Date.now() - spawn!.ts!, { timeout: 15000 }).toBeGreaterThan(5300);
+
+  const beforeFinish = await waitForStore(session, () => true);
+  expect(Object.keys(beforeFinish.collections.trackingChunks ?? {})).toHaveLength(0);
+  expect((await readHelperLog(session)).filter((entry) => entry.command === 'composite')).toHaveLength(0);
+  await expect(placeholder).toBeVisible();
+
+  await page.getByTestId('focus-bar').getByRole('button', { name: 'Finish focus' }).click();
+  const summary = page.getByRole('dialog', { name: 'Focus session complete' });
+  await expect(summary).toBeVisible();
 
   const store = await waitForStore(
     session,
-    (value) => {
-      const chunks = Object.values(value.collections.trackingChunks ?? {});
-      return (
-        chunks.length >= 2 &&
-        chunks.some((chunk) =>
-          ((chunk.heartbeats as Array<Record<string, unknown>>) ?? []).some(
-            (beat) => beat.front === 'com.1password.1password' && beat.blocked === true,
-          ),
-        )
-      );
-    },
+    (value) => Object.keys(value.collections.trackingChunks ?? {}).length >= 1,
     15000,
   );
   const chunks = Object.values(store.collections.trackingChunks ?? {});
@@ -156,10 +169,23 @@ test('captures chunks locally, hides blocked titles, shows the reality lane and 
   for (const chunk of chunks) {
     expect(String(chunk.videoFile)).toMatch(/^videos\/\d+\.mp4$/);
     expect(Number(chunk.videoBytes)).toBeGreaterThan(0);
+    expect((chunk.frameTimestampsMs as unknown[]).length).toBeGreaterThan(0);
   }
   await expect
     .poll(async () => (await readHelperLog(session!)).filter((entry) => entry.command === 'composite').length)
-    .toBeGreaterThanOrEqual(2);
+    .toBeGreaterThanOrEqual(1);
+
+  const sessionBreakdown = summary.getByTestId('session-focus-breakdown');
+  await expect(sessionBreakdown).toBeVisible();
+  await expect(sessionBreakdown).toContainText('Focus quality breakdown');
+  await expect(sessionBreakdown).toContainText('Reality E2E');
+  await expect(sessionBreakdown.locator('[data-breakdown-row="distraction"]')).toContainText(
+    'Distraction · Slack: #general — Slack',
+  );
+  await expect(sessionBreakdown).toContainText('1Password: hidden by your privacy settings');
+  await expect(sessionBreakdown).not.toContainText('Secret Vault');
+  await summary.getByRole('button', { name: 'Close' }).click();
+  await expect(summary).toBeHidden();
 
   const lane = page.getByTestId(`reality-lane-${today}`);
   await expect(lane).toBeVisible();
@@ -182,20 +208,6 @@ test('captures chunks locally, hides blocked titles, shows the reality lane and 
   await expect(breakdown).toContainText('1Password: hidden by your privacy settings');
   await expect(breakdown).not.toContainText('Secret Vault');
   await expect(breakdown.getByTestId('focus-quality-score')).toContainText('%');
-
-  await page.getByTestId('focus-bar').getByRole('button', { name: 'Finish focus' }).click();
-  const summary = page.getByRole('dialog', { name: 'Focus session complete' });
-  await expect(summary).toBeVisible();
-  const sessionBreakdown = summary.getByTestId('session-focus-breakdown');
-  await expect(sessionBreakdown).toBeVisible();
-  await expect(sessionBreakdown).toContainText('Focus quality breakdown');
-  await expect(sessionBreakdown).toContainText('Reality E2E');
-  await expect(sessionBreakdown.locator('[data-breakdown-row="distraction"]')).toContainText(
-    'Distraction · Slack: #general — Slack',
-  );
-  await expect(sessionBreakdown).not.toContainText('Secret Vault');
-  await summary.getByRole('button', { name: 'Close' }).click();
-  await expect(summary).toBeHidden();
 });
 
 test('records idle spans, fills idle time, persists blocklist edits, stops capture and deletes stored data', async () => {
@@ -392,6 +404,80 @@ test('records idle spans, fills idle time, persists blocklist edits, stops captu
   await expect(settingsFinal).toBeHidden();
   await expect(page2.getByText('As you make progress, what you actually did will appear here')).toBeVisible();
   await expect(page2.getByTestId('focus-quality-breakdown')).toContainText('No tracking yet.');
+});
+
+test('applies an imported desktop settings blocklist to stored chunks and restarts capture', async () => {
+  session = await launchApp({
+    fakeHelper: 'tracking',
+    scenario: {
+      phases: [
+        { durationMs: 30000, front: 'com.tinyspeck.slackmacgap', frontName: 'Slack', title: '#general — Slack' },
+      ],
+    },
+    env: FAST_TRACKING_ENV,
+  });
+  const { page } = session;
+  await setView(page, 'Day');
+  const settings = await openSettings(page);
+  await settings.getByRole('switch', { name: 'Track what you work on during focus', exact: true }).click();
+  await expectToast(page, 'Reality Tracking turned on');
+  await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await expect(settings).toBeHidden();
+
+  await waitForStore(
+    session,
+    (value) => {
+      const chunks = Object.values(value.collections.trackingChunks ?? {});
+      return chunks.some((chunk) =>
+        ((chunk.heartbeats as Array<Record<string, unknown>>) ?? []).some(
+          (beat) => beat.front === 'com.tinyspeck.slackmacgap' && beat.title === '#general — Slack',
+        ),
+      );
+    },
+    15000,
+  );
+
+  await page.evaluate(async () => {
+    const list = await window.superfocus!.storage.list('desktopSettings');
+    const current = (list[0] ?? { id: 'desktop' }) as Record<string, unknown>;
+    const tracking = (current.tracking ?? {}) as Record<string, unknown>;
+    await window.superfocus!.storage.put('desktopSettings', 'desktop', {
+      ...current,
+      id: 'desktop',
+      tracking: {
+        ...tracking,
+        privacyBlocklist: {
+          blockedIdentifiers: ['com.tinyspeck.slackmacgap'],
+          urlPatterns: [],
+          useDefaults: false,
+        },
+      },
+    });
+  });
+
+  await expect
+    .poll(async () => {
+      const rules = JSON.parse(
+        await readFile(join(session!.userDataDir, 'tracking-privacy.json'), 'utf8'),
+      ) as { blockedIdentifiers: string[]; useDefaults: boolean };
+      return rules.blockedIdentifiers.includes('com.tinyspeck.slackmacgap') && rules.useDefaults === false;
+    })
+    .toBe(true);
+  await expect
+    .poll(async () => (await readHelperLog(session!)).filter((entry) => entry.command === 'screenshots').length)
+    .toBeGreaterThanOrEqual(2);
+  const store = await waitForStore(session, (value) => {
+    const chunks = Object.values(value.collections.trackingChunks ?? {});
+    if (chunks.length === 0) return false;
+    const beats = chunks.flatMap((chunk) => (chunk.heartbeats as Array<Record<string, unknown>>) ?? []);
+    const slackBeats = beats.filter((beat) => beat.front === 'com.tinyspeck.slackmacgap');
+    return (
+      slackBeats.length > 0 &&
+      slackBeats.every((beat) => beat.blocked === true && beat.title === 'hidden by your privacy settings') &&
+      !JSON.stringify(chunks).includes('#general — Slack')
+    );
+  }, 15000);
+  expect(JSON.stringify(store.collections.trackingChunks)).not.toContain('#general — Slack');
 });
 
 test('requests permissions when denied and does not capture without them', async () => {

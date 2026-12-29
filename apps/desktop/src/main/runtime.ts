@@ -261,8 +261,13 @@ export class DesktopRuntime {
     });
     this.#budget.start();
     await this.#blocking.start();
-    await this.#tracking.start();
     this.#wirePowerMonitor();
+    try {
+      if (powerMonitor.getSystemIdleState(60) === 'locked') this.#tracking.setLocked(true);
+    } catch {
+      // Some platforms do not expose lock state.
+    }
+    await this.#tracking.start();
     this.#startLoopScheduler();
     await websiteStart;
     nativeTheme.on('updated', () => {
@@ -663,6 +668,9 @@ export class DesktopRuntime {
     if (collection === 'toolkitSettings') {
       void this.#budget.tick();
       void this.#tracking.sync();
+    }
+    if (collection === 'desktopSettings') {
+      await this.#tracking.reloadSettings();
     }
     if (collection === 'goals' || collection === 'blocks' || collection === 'tasks') {
       await this.#pushSpotlightData();
