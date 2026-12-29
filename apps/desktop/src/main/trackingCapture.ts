@@ -292,19 +292,30 @@ export class TrackingCapture {
   async requestScreenRecording(): Promise<boolean> {
     if (this.#platform === 'win32') {
       await this.#saveTrackingSettings({ didPromptScreenRecording: true });
+      await this.sync();
       return true;
     }
-    if (this.#permissions().screenGranted) return true;
+    if (this.#permissions().screenGranted) {
+      await this.sync();
+      return true;
+    }
     await this.#saveTrackingSettings({ didPromptScreenRecording: true });
     const helper = this.#options.helper;
-    if (!helper.available()) return this.#permissions().screenGranted;
+    if (!helper.available()) {
+      const granted = this.#permissions().screenGranted;
+      if (granted) await this.sync();
+      return granted;
+    }
     await helper.runExit(['request-screen']);
+    const granted = this.#permissions().screenGranted;
+    if (granted) await this.sync();
     this.#options.onPrefsChanged?.();
-    return this.#permissions().screenGranted;
+    return granted;
   }
 
   async requestAccessibility(): Promise<boolean> {
     const granted = this.#promptAccessibility();
+    if (granted) await this.sync();
     this.#options.onPrefsChanged?.();
     return granted;
   }

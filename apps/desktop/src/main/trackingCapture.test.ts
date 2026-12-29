@@ -395,4 +395,32 @@ describe('TrackingCapture', () => {
     expect(await ctx.capture.requestAccessibility()).toBe(true);
     expect((await ctx.capture.getPrefs()).axGranted).toBe(true);
   }, 15_000);
+
+  it('starts capturing after screen recording permission is granted while tracking is on', async () => {
+    let permissions: TrackingPermissions = { screenGranted: false, axGranted: true };
+    const ctx = await setup({ autoTracking: true, permissions: () => permissions });
+    await ctx.capture.start();
+    expect(ctx.capture.capturing).toBe(false);
+    permissions = { screenGranted: true, axGranted: true };
+    expect(await ctx.capture.requestScreenRecording()).toBe(true);
+    expect(ctx.capture.capturing).toBe(true);
+    await waitFor(async () => (await ctx.store.trackingChunks.list()).length > 0);
+  }, 15_000);
+
+  it('starts capturing after accessibility permission is granted while tracking is on', async () => {
+    let trusted = false;
+    const ctx = await setup({
+      autoTracking: true,
+      permissions: () => ({ screenGranted: true, axGranted: trusted }),
+      promptAccessibility: () => {
+        trusted = true;
+        return true;
+      },
+    });
+    await ctx.capture.start();
+    expect(ctx.capture.capturing).toBe(false);
+    expect(await ctx.capture.requestAccessibility()).toBe(true);
+    expect(ctx.capture.capturing).toBe(true);
+    await waitFor(async () => (await ctx.store.trackingChunks.list()).length > 0);
+  }, 15_000);
 });
