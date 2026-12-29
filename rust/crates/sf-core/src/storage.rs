@@ -1,7 +1,7 @@
 use crate::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::str::FromStr;
 use std::sync::Mutex;
@@ -161,6 +161,62 @@ pub trait StorageAdapter: Send + Sync {
     fn delete(&self, collection: CollectionName, id: &str) -> Result<()>;
     fn list(&self, collection: CollectionName) -> Result<Vec<Value>>;
     fn clear(&self, collection: CollectionName) -> Result<()>;
+
+    fn replace_all(&self, collections: &BTreeMap<CollectionName, Vec<Value>>) -> Result<()> {
+        let mut previous = BTreeMap::new();
+        for name in CollectionName::ALL {
+            previous.insert(name, self.list(name)?);
+        }
+        let apply = (|| -> Result<()> {
+            for name in CollectionName::ALL {
+                let items = collections.get(&name).map(Vec::as_slice).unwrap_or(&[]);
+                let incoming: HashSet<&str> = items
+                    .iter()
+                    .filter_map(|item| item.get("id").and_then(Value::as_str))
+                    .collect();
+                for item in items {
+                    let id = item
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| CoreError::validation("item is missing an id"))?;
+                    self.put(name, id, item)?;
+                }
+                for old in &previous[&name] {
+                    if let Some(old_id) = old.get("id").and_then(Value::as_str) {
+                        if !incoming.contains(old_id) {
+                            self.delete(name, old_id)?;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })();
+        if apply.is_err() {
+            for name in CollectionName::ALL {
+                let current_ids: HashSet<String> = self
+                    .list(name)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|item| item.get("id").and_then(Value::as_str).map(str::to_string))
+                    .collect();
+                let previous_ids: HashSet<&str> = previous[&name]
+                    .iter()
+                    .filter_map(|item| item.get("id").and_then(Value::as_str))
+                    .collect();
+                for old in &previous[&name] {
+                    if let Some(id) = old.get("id").and_then(Value::as_str) {
+                        let _ = self.put(name, id, old);
+                    }
+                }
+                for id in current_ids {
+                    if !previous_ids.contains(id.as_str()) {
+                        let _ = self.delete(name, &id);
+                    }
+                }
+            }
+        }
+        apply
+    }
 }
 
 #[derive(Default)]
@@ -211,6 +267,25 @@ impl StorageAdapter for MemoryStorageAdapter {
     fn clear(&self, collection: CollectionName) -> Result<()> {
         let mut collections = self.collections.lock().expect("memory storage lock");
         collections.remove(&collection);
+        Ok(())
+    }
+
+    fn replace_all(&self, collections: &BTreeMap<CollectionName, Vec<Value>>) -> Result<()> {
+        let mut next = BTreeMap::new();
+        for name in CollectionName::ALL {
+            let mut bucket = serde_json::Map::new();
+            for item in collections.get(&name).into_iter().flatten() {
+                let id = item
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| CoreError::validation("item is missing an id"))?;
+                bucket.insert(id.to_string(), item.clone());
+            }
+            if !bucket.is_empty() {
+                next.insert(name, bucket);
+            }
+        }
+        *self.collections.lock().expect("memory storage lock") = next;
         Ok(())
     }
 }

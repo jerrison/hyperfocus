@@ -6,7 +6,7 @@ use crate::store::LocalStore;
 use crate::tracking::{redact_blocked_heartbeat, Heartbeat, TrackingChunk};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 pub const DATA_EXPORT_FORMAT: &str = "superfocus-clone-export";
 pub const DATA_EXPORT_VERSION: u32 = 1;
@@ -279,6 +279,7 @@ pub fn import_all_data(store: &LocalStore, json: &str) -> Result<ImportDataResul
 
     let mut counts = BTreeMap::new();
     let mut total = 0usize;
+    let mut final_collections: BTreeMap<CollectionName, Vec<Value>> = BTreeMap::new();
     for name in CollectionName::ALL {
         let raw_items = validated.get(&name).cloned().unwrap_or_default();
         let items: Vec<Value> = if name == CollectionName::TrackingChunks {
@@ -293,24 +294,11 @@ pub fn import_all_data(store: &LocalStore, json: &str) -> Result<ImportDataResul
         } else {
             raw_items
         };
-        let incoming_ids: HashSet<String> = items
-            .iter()
-            .filter_map(|item| item.get("id").and_then(Value::as_str).map(str::to_string))
-            .collect();
-        let existing = store.list_values(name)?;
-        for item in &items {
-            store.save_item_value(name, item)?;
-        }
-        for old in &existing {
-            if let Some(old_id) = old.get("id").and_then(Value::as_str) {
-                if !incoming_ids.contains(old_id) {
-                    store.delete_id(name, old_id)?;
-                }
-            }
-        }
         counts.insert(name, items.len());
         total += items.len();
+        final_collections.insert(name, items);
     }
+    store.adapter().replace_all(&final_collections)?;
     Ok(ImportDataResult { counts, total })
 }
 
@@ -381,9 +369,41 @@ mod tests {
     use crate::domain::*;
     use crate::ids::*;
     use crate::seed::seed_sample_data;
-    use crate::storage::MemoryStorageAdapter;
+    use crate::storage::{MemoryStorageAdapter, StorageAdapter};
     use crate::store::create_local_store;
     use crate::tracking::{TrackingCard, TrackingCardKind, TrackingIdleSpan};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    struct FailOnceOnTasksAdapter {
+        inner: MemoryStorageAdapter,
+        fail_next: Arc<AtomicBool>,
+    }
+
+    impl StorageAdapter for FailOnceOnTasksAdapter {
+        fn get(&self, collection: CollectionName, id: &str) -> Result<Option<Value>> {
+            self.inner.get(collection, id)
+        }
+
+        fn put(&self, collection: CollectionName, id: &str, value: &Value) -> Result<()> {
+            if collection == CollectionName::Tasks && self.fail_next.swap(false, Ordering::SeqCst) {
+                return Err(CoreError::io("disk full"));
+            }
+            self.inner.put(collection, id, value)
+        }
+
+        fn delete(&self, collection: CollectionName, id: &str) -> Result<()> {
+            self.inner.delete(collection, id)
+        }
+
+        fn list(&self, collection: CollectionName) -> Result<Vec<Value>> {
+            self.inner.list(collection)
+        }
+
+        fn clear(&self, collection: CollectionName) -> Result<()> {
+            self.inner.clear(collection)
+        }
+    }
 
     fn now() -> Timestamp {
         Timestamp::new("2026-12-26T15:00:00.000Z").unwrap()
@@ -880,6 +900,37 @@ mod tests {
             target.app_settings.get("app").unwrap().unwrap().journal.transcription.api_key,
             "existing-speech-token"
         );
+    }
+
+    #[test]
+    fn failed_import_restores_the_previous_store_state() {
+        let source = seeded_store();
+        save_journal_entry(&source, "Imported note", "2026-12-20");
+        let json = serialize_data_export(&export_all_data(&source, &now()).unwrap()).unwrap();
+
+        let fail_next = Arc::new(AtomicBool::new(false));
+        let target = create_local_store(FailOnceOnTasksAdapter {
+            inner: MemoryStorageAdapter::new(),
+            fail_next: Arc::clone(&fail_next),
+        });
+        seed_sample_data(&target, &DateKey::new("2026-12-20").unwrap(), &now()).unwrap();
+        save_journal_entry(&target, "Existing note", "2026-12-19");
+        let mut before = BTreeMap::new();
+        for name in CollectionName::ALL {
+            let mut values = target.list_values(name).unwrap();
+            values.sort_by(|a, b| id_of(a).cmp(id_of(b)));
+            before.insert(name, values);
+        }
+
+        fail_next.store(true, Ordering::SeqCst);
+        let error = import_all_data(&target, &json).unwrap_err();
+        assert!(error.to_string().contains("disk full"));
+
+        for name in CollectionName::ALL {
+            let mut actual = target.list_values(name).unwrap();
+            actual.sort_by(|a, b| id_of(a).cmp(id_of(b)));
+            assert_eq!(actual, before[&name], "collection {name} should match its pre-import state");
+        }
     }
 
     #[test]

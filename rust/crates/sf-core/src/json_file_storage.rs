@@ -2,6 +2,7 @@ use crate::error::{CoreError, Result};
 use crate::persisted::{is_persisted_store, parse_persisted_store, PersistedStore};
 use crate::storage::{CollectionName, StorageAdapter};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -126,6 +127,27 @@ impl JsonFileStorageAdapter {
         }
         io.write(&snapshot)
     }
+
+    fn update<F>(&self, change: F) -> Result<()>
+    where
+        F: FnOnce(&mut PersistedStore) -> bool,
+    {
+        let mut state = self.state.lock().expect("json store lock");
+        Self::load_into(&mut state, self.io.as_ref())?;
+        let previous = state.data.clone().expect("store loaded");
+        let changed = {
+            let data = state.data.as_mut().expect("store loaded");
+            change(data)
+        };
+        if !changed {
+            return Ok(());
+        }
+        if let Err(error) = Self::persist(&mut state, self.io.as_ref()) {
+            state.data = Some(previous);
+            return Err(error);
+        }
+        Ok(())
+    }
 }
 
 impl StorageAdapter for JsonFileStorageAdapter {
@@ -141,29 +163,23 @@ impl StorageAdapter for JsonFileStorageAdapter {
     }
 
     fn put(&self, collection: CollectionName, id: &str, value: &Value) -> Result<()> {
-        let mut state = self.state.lock().expect("json store lock");
-        Self::load_into(&mut state, self.io.as_ref())?;
-        {
-            let data = state.data.as_mut().expect("store loaded");
+        self.update(|data| {
             data.collections
                 .entry(collection)
                 .or_default()
                 .insert(id.to_string(), value.clone());
-        }
-        Self::persist(&mut state, self.io.as_ref())
+            true
+        })
     }
 
     fn delete(&self, collection: CollectionName, id: &str) -> Result<()> {
-        let mut state = self.state.lock().expect("json store lock");
-        Self::load_into(&mut state, self.io.as_ref())?;
-        {
-            let data = state.data.as_mut().expect("store loaded");
-            let Some(bucket) = data.collections.get_mut(&collection) else {
-                return Ok(());
-            };
-            bucket.remove(id);
-        }
-        Self::persist(&mut state, self.io.as_ref())
+        self.update(|data| match data.collections.get_mut(&collection) {
+            Some(bucket) => {
+                bucket.remove(id);
+                true
+            }
+            None => false,
+        })
     }
 
     fn list(&self, collection: CollectionName) -> Result<Vec<Value>> {
@@ -178,13 +194,34 @@ impl StorageAdapter for JsonFileStorageAdapter {
     }
 
     fn clear(&self, collection: CollectionName) -> Result<()> {
-        let mut state = self.state.lock().expect("json store lock");
-        Self::load_into(&mut state, self.io.as_ref())?;
-        {
-            let data = state.data.as_mut().expect("store loaded");
+        self.update(|data| {
             data.collections.remove(&collection);
+            true
+        })
+    }
+
+    fn replace_all(&self, collections: &BTreeMap<CollectionName, Vec<Value>>) -> Result<()> {
+        let mut buckets = BTreeMap::new();
+        for name in CollectionName::ALL {
+            let mut bucket = serde_json::Map::new();
+            for item in collections.get(&name).into_iter().flatten() {
+                let id = item
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| CoreError::validation("item is missing an id"))?;
+                bucket.insert(id.to_string(), item.clone());
+            }
+            if !bucket.is_empty() {
+                buckets.insert(name, bucket);
+            }
         }
-        Self::persist(&mut state, self.io.as_ref())
+        self.update(|data| {
+            *data = PersistedStore {
+                version: 1,
+                collections: buckets,
+            };
+            true
+        })
     }
 }
 
@@ -376,6 +413,80 @@ mod tests {
             vec![json!({"id": "a", "title": "One"})]
         );
         assert_eq!(io.state.lock().unwrap().attempts, 2);
+    }
+
+    #[test]
+    fn failed_writes_roll_back_cached_state() {
+        let io = Arc::new(FakeIo::new(Some(
+            r#"{"version":1,"collections":{"tasks":{"a":{"id":"a","title":"One"}}}}"#,
+        )));
+        let adapter = JsonFileStorageAdapter::from_arc(io.clone());
+        let original = json!({"id": "a", "title": "One"});
+        assert_eq!(adapter.list(CollectionName::Tasks).unwrap(), vec![original.clone()]);
+
+        io.state.lock().unwrap().fail_next_write = true;
+        let error = adapter
+            .put(CollectionName::Tasks, "b", &json!({"id": "b", "title": "Two"}))
+            .unwrap_err();
+        assert!(error.to_string().contains("disk full"));
+        assert_eq!(adapter.get(CollectionName::Tasks, "b").unwrap(), None);
+        assert_eq!(adapter.list(CollectionName::Tasks).unwrap(), vec![original.clone()]);
+
+        io.state.lock().unwrap().fail_next_write = true;
+        let error = adapter.delete(CollectionName::Tasks, "a").unwrap_err();
+        assert!(error.to_string().contains("disk full"));
+        assert_eq!(adapter.get(CollectionName::Tasks, "a").unwrap(), Some(original.clone()));
+
+        io.state.lock().unwrap().fail_next_write = true;
+        let error = adapter.clear(CollectionName::Tasks).unwrap_err();
+        assert!(error.to_string().contains("disk full"));
+        assert_eq!(adapter.list(CollectionName::Tasks).unwrap(), vec![original]);
+
+        adapter
+            .put(CollectionName::Tasks, "c", &json!({"id": "c", "title": "Three"}))
+            .unwrap();
+        let reloaded = JsonFileStorageAdapter::from_arc(io.clone());
+        let mut items = reloaded.list(CollectionName::Tasks).unwrap();
+        items.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        assert_eq!(
+            items,
+            vec![
+                json!({"id": "a", "title": "One"}),
+                json!({"id": "c", "title": "Three"}),
+            ]
+        );
+    }
+
+    #[test]
+    fn replace_all_writes_once_and_rolls_back_on_failure() {
+        let io = Arc::new(FakeIo::new(Some(
+            r#"{"version":1,"collections":{"tasks":{"a":{"id":"a","title":"One"}}}}"#,
+        )));
+        let adapter = JsonFileStorageAdapter::from_arc(io.clone());
+        let before = io.contents();
+        let mut collections = BTreeMap::new();
+        collections.insert(
+            CollectionName::Tasks,
+            vec![json!({"id": "b", "title": "Two"})],
+        );
+
+        io.state.lock().unwrap().fail_next_write = true;
+        let error = adapter.replace_all(&collections).unwrap_err();
+        assert!(error.to_string().contains("disk full"));
+        assert_eq!(io.contents(), before);
+        assert_eq!(
+            adapter.list(CollectionName::Tasks).unwrap(),
+            vec![json!({"id": "a", "title": "One"})]
+        );
+
+        adapter.replace_all(&collections).unwrap();
+        assert_eq!(io.writes(), 1);
+        let reloaded = JsonFileStorageAdapter::from_arc(io.clone());
+        assert_eq!(
+            reloaded.list(CollectionName::Tasks).unwrap(),
+            vec![json!({"id": "b", "title": "Two"})]
+        );
+        assert!(reloaded.list(CollectionName::Goals).unwrap().is_empty());
     }
 
     #[test]
