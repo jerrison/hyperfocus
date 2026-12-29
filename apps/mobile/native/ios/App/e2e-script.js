@@ -426,9 +426,50 @@
       return input && input.value.includes('Shared from iOS');
     });
     await waitFor('shared image preview', () => q('img[alt="Shared image"]', braindump));
+    await waitFor('no-text image note', () => textOf(braindump).includes('saved with your Journal entry'), 15000);
     const drafts = await waitFor('brain dump drafts', () => q('ul[aria-label="Brain dump drafts"]', braindump));
     await waitFor('three drafts', () => qa('li', drafts).length === 3);
+    await waitFor('highlighted date span', () => q('[data-highlight-kind="date"]', braindump));
+    assert(byLabel('Draft estimate: None', braindump) || qa('button', drafts).some((el) => (el.getAttribute('aria-label') || '').startsWith('Draft estimate:')), 'Draft chips missing');
     await E.hostScreenshot('ios-14-braindump');
+    click(byLabel('Close brain dump', braindump), 'close braindump');
+    await waitHidden('[data-testid="overlay-braindump"]', 'braindump');
+  });
+
+  await step('OCR reads text from a shared screenshot and drafts stay editable', async () => {
+    const image = await new Promise((resolve) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 900;
+      canvas.height = 260;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#000000';
+      ctx.font = 'bold 64px -apple-system, Helvetica, Arial, sans-serif';
+      ctx.fillText('Call the plumber tomorrow', 30, 100);
+      ctx.fillText('for 30m', 30, 200);
+      resolve(canvas.toDataURL('image/png'));
+    });
+    await E.hostShare({ text: '', image });
+    const braindump = await waitOverlay('braindump');
+    await waitFor('OCR text in brain dump', () => {
+      const input = byLabel('Brain dump text', braindump);
+      return input && /call the plumber/i.test(input.value) && /tomorrow/i.test(input.value);
+    }, 30000);
+    const drafts = await waitFor('OCR drafts', () => q('ul[aria-label="Brain dump drafts"]', braindump));
+    await waitFor('one OCR draft', () => qa('li', drafts).length === 1);
+    await waitFor('OCR highlight date', () => q('[data-highlight-kind="date"]', braindump));
+    const estimateChip = await waitFor('OCR estimate chip', () => byLabel('Draft estimate: 30m', braindump) || byLabel('Draft estimate: None', braindump));
+    click(estimateChip, 'estimate chip');
+    const estimateGroup = await waitFor('estimate editor', () => q('[role="group"][aria-label="Edit draft estimate"]', braindump));
+    click(byText('button', '1h', estimateGroup), '1h estimate');
+    await waitFor('estimate chip updated', () => byLabel('Draft estimate: 1h', braindump));
+    const deadlineChip = await waitFor('OCR deadline chip', () => byLabel('Draft deadline: Tomorrow', braindump) || byLabel('Draft deadline: None', braindump));
+    click(deadlineChip, 'deadline chip');
+    const deadlineGroup = await waitFor('deadline editor', () => q('[role="group"][aria-label="Edit draft deadline"]', braindump));
+    click(byText('button', 'Today', deadlineGroup), 'today deadline');
+    await waitFor('deadline chip updated', () => byLabel('Draft deadline: Today', braindump));
+    await E.hostScreenshot('ios-15-braindump-ocr');
     click(byLabel('Close brain dump', braindump), 'close braindump');
     await waitHidden('[data-testid="overlay-braindump"]', 'braindump');
   });

@@ -54,6 +54,11 @@ export interface NativeSpeechResult {
   isFinal?: boolean;
 }
 
+export interface NativeOcrResult {
+  text: string;
+  available: boolean;
+}
+
 export interface NativeListenerHandle {
   remove: () => Promise<void> | void;
 }
@@ -78,6 +83,7 @@ export interface MobileNative {
   getAppInfo(): Promise<{ versionName: string; versionCode: number }>;
   setSystemBars(options: { dark: boolean }): Promise<void>;
   saveExportFile(fileName: string, content: string): Promise<string>;
+  recognizeText(dataUrl: string): Promise<NativeOcrResult>;
   speechAvailable(): Promise<boolean>;
   startSpeech(options?: { language?: string }): Promise<void>;
   stopSpeech(): Promise<void>;
@@ -102,6 +108,7 @@ interface CapacitorPluginLike {
   getAppInfo?: () => Promise<{ versionName?: string; versionCode?: number }>;
   setSystemBars?: (options: { dark: boolean }) => Promise<void>;
   saveExportFile?: (options: { fileName: string; content: string }) => Promise<{ path?: string } | string>;
+  recognizeText?: (options: { dataUrl: string }) => Promise<{ text?: string; available?: boolean }>;
   speechAvailable?: () => Promise<{ available: boolean }>;
   startSpeech?: (options?: { language?: string }) => Promise<void>;
   stopSpeech?: () => Promise<void>;
@@ -210,6 +217,14 @@ function wrapCapacitorPlugin(plugin: CapacitorPluginLike): MobileNative {
       const result = await plugin.saveExportFile?.({ fileName, content });
       if (typeof result === 'string') return result;
       return result?.path ?? fileName;
+    },
+    async recognizeText(dataUrl) {
+      if (!plugin.recognizeText) return { text: '', available: false };
+      const result = await plugin.recognizeText({ dataUrl });
+      return {
+        text: typeof result?.text === 'string' ? result.text : '',
+        available: result?.available !== false,
+      };
     },
     async speechAvailable() {
       return Boolean((await plugin.speechAvailable?.())?.available);
@@ -351,6 +366,9 @@ function createWebNative(): MobileNative {
         URL.revokeObjectURL(url);
       }
       return fileName;
+    },
+    async recognizeText() {
+      return { text: '', available: false };
     },
     async speechAvailable() {
       return speechRecognitionCtor() !== null;

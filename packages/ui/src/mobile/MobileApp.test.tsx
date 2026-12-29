@@ -44,6 +44,9 @@ interface FakeNativeOptions {
   >;
   grantNotifications?: boolean;
   grantScreenTime?: boolean;
+  ocrText?: string;
+  ocrAvailable?: boolean;
+  ocrFail?: boolean;
   pickerResult?: { apps: number; categories: number; webDomains: number; available: boolean; authorized: boolean };
 }
 
@@ -123,6 +126,11 @@ function installFakeNative(options: FakeNativeOptions = {}) {
     saveExportFile: vi.fn(async (arg: { fileName: string; content: string }) => {
       calls.push({ name: 'saveExportFile', arg });
       return { path: `Downloads/Superfocus/${arg.fileName}` };
+    }),
+    recognizeText: vi.fn(async (arg: { dataUrl: string }) => {
+      calls.push({ name: 'recognizeText', arg });
+      if (options.ocrFail) throw new Error('OCR failed');
+      return { text: options.ocrText ?? '', available: options.ocrAvailable ?? true };
     }),
     speechAvailable: vi.fn(async () => ({ available: true })),
     startSpeech: vi.fn(async () => undefined),
@@ -385,6 +393,158 @@ describe('Mobile companion shell', () => {
     });
     const after = await listCollection<Task>(storage, 'tasks');
     expect(after.some((task) => /brand guidelines/i.test(task.title))).toBe(true);
+  });
+
+  it('highlights parsed spans in the brain dump transcript and edits drafts with chips', async () => {
+    installFakeNative();
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
+    const overlay = await screen.findByTestId('overlay-braindump');
+    fireEvent.change(within(overlay).getByLabelText('Brain dump text'), {
+      target: { value: 'Call the plumber tomorrow for 30m' },
+    });
+
+    const drafts = await within(overlay).findByRole('list', { name: 'Brain dump drafts' });
+    const highlights = within(overlay).getByTestId('brain-dump-highlights');
+    await waitFor(() => expect(highlights.querySelector('[data-highlight-kind="title"]')?.textContent).toBe('Call the plumber'));
+    expect(highlights.querySelector('[data-highlight-kind="date"]')?.textContent).toBe('tomorrow');
+    expect(highlights.querySelector('[data-highlight-kind="duration"]')?.textContent).toBe('for 30m');
+
+    const estimateChip = within(drafts).getByRole('button', { name: 'Draft estimate: 30m' });
+    fireEvent.click(estimateChip);
+    const estimateGroup = within(drafts).getByRole('group', { name: 'Edit draft estimate' });
+    expect(within(estimateGroup).getByRole('button', { name: '30m' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(estimateGroup).getByRole('button', { name: '1h' }));
+    expect(within(drafts).getByRole('button', { name: 'Draft estimate: 1h' })).toBeInTheDocument();
+    expect(within(drafts).queryByRole('group', { name: 'Edit draft estimate' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(drafts).getByRole('button', { name: 'Draft deadline: Tomorrow' }));
+    const deadlineGroup = within(drafts).getByRole('group', { name: 'Edit draft deadline' });
+    fireEvent.click(within(deadlineGroup).getByRole('button', { name: 'Next week' }));
+    expect(within(drafts).queryByRole('button', { name: 'Draft deadline: Tomorrow' })).not.toBeInTheDocument();
+    fireEvent.click(within(drafts).getByRole('button', { name: /^Draft deadline:/ }));
+    fireEvent.click(within(within(drafts).getByRole('group', { name: 'Edit draft deadline' })).getByRole('button', { name: 'No deadline' }));
+    expect(within(drafts).getByRole('button', { name: 'Draft deadline: None' })).toBeInTheDocument();
+
+    fireEvent.click(within(drafts).getByRole('button', { name: /^Draft goal:/ }));
+    const goalGroup = within(drafts).getByRole('group', { name: 'Choose draft goal' });
+    fireEvent.click(within(goalGroup).getByRole('button', { name: 'No goal' }));
+    expect(within(drafts).getByRole('button', { name: 'Draft goal: No goal' })).toBeInTheDocument();
+  });
+
+  it('reads text from a brain dump photo with OCR and adds tasks from it', async () => {
+    const native = installFakeNative({ ocrText: 'Call the plumber tomorrow for 30m' });
+    const { storage } = renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
+    const overlay = await screen.findByTestId('overlay-braindump');
+    fireEvent.change(within(overlay).getByLabelText('Brain dump screenshot'), {
+      target: { files: [new File(['screenshot-bytes'], 'screenshot.png', { type: 'image/png' })] },
+    });
+
+    expect(await within(overlay).findByText('Text added from the image. Edit it above before adding tasks.')).toBeInTheDocument();
+    expect(within(overlay).getByLabelText('Brain dump text')).toHaveValue('Call the plumber tomorrow for 30m');
+    expect(within(overlay).getByAltText('screenshot.png')).toBeInTheDocument();
+    expect(native.calls.filter((call) => call.name === 'recognizeText')).toHaveLength(1);
+    expect((native.calls.find((call) => call.name === 'recognizeText')?.arg as { dataUrl: string }).dataUrl).toMatch(
+      /^data:image\/png;base64,/,
+    );
+
+    const drafts = await within(overlay).findByRole('list', { name: 'Brain dump drafts' });
+    expect(within(drafts).getAllByRole('listitem')).toHaveLength(1);
+    const highlights = within(overlay).getByTestId('brain-dump-highlights');
+    await waitFor(() => expect(highlights.querySelector('[data-highlight-kind="title"]')?.textContent).toBe('Call the plumber'));
+    fireEvent.click(within(drafts).getByRole('button', { name: 'Draft estimate: 30m' }));
+    fireEvent.click(within(within(drafts).getByRole('group', { name: 'Edit draft estimate' })).getByRole('button', { name: '1h' }));
+    fireEvent.click(within(drafts).getByRole('button', { name: /^Draft deadline:/ }));
+    fireEvent.click(within(within(drafts).getByRole('group', { name: 'Edit draft deadline' })).getByRole('button', { name: 'Today' }));
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Add 1 task' }));
+
+    await waitFor(() => expect(screen.queryByTestId('overlay-braindump')).not.toBeInTheDocument());
+    const tasks = await listCollection<Task>(storage, 'tasks');
+    const created = tasks.find((task) => task.title === 'Call the plumber');
+    expect(created).toMatchObject({ estimatedMinutes: 60, deadline: toDateKey(new Date()) });
+  });
+
+  it('appends OCR text to existing brain dump text', async () => {
+    installFakeNative({ ocrText: 'Call the bank on Friday' });
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
+    const overlay = await screen.findByTestId('overlay-braindump');
+    fireEvent.change(within(overlay).getByLabelText('Brain dump text'), { target: { value: 'Email Sam' } });
+    fireEvent.change(within(overlay).getByLabelText('Brain dump photo'), {
+      target: { files: [new File(['photo-bytes'], 'note.png', { type: 'image/png' })] },
+    });
+
+    await waitFor(() =>
+      expect(within(overlay).getByLabelText('Brain dump text')).toHaveValue('Email Sam\nCall the bank on Friday'),
+    );
+    const drafts = await within(overlay).findByRole('list', { name: 'Brain dump drafts' });
+    await waitFor(() => expect(within(drafts).getAllByRole('listitem')).toHaveLength(2));
+  });
+
+  it('explains when an image has no text or OCR is unavailable, and keeps the photo', async () => {
+    installFakeNative({ ocrText: '' });
+    const { storage } = renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
+    const overlay = await screen.findByTestId('overlay-braindump');
+    fireEvent.change(within(overlay).getByLabelText('Brain dump photo'), {
+      target: { files: [new File(['photo-bytes'], 'whiteboard.png', { type: 'image/png' })] },
+    });
+
+    expect(
+      await within(overlay).findByText('No text found in that image. It will be saved with your Journal entry.'),
+    ).toBeInTheDocument();
+    expect(within(overlay).getByAltText('whiteboard.png')).toBeInTheDocument();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Save to Journal' }));
+    await waitFor(async () => {
+      const entries = await listCollection<JournalEntry>(storage, 'journalEntries');
+      expect(entries.some((entry) => entry.attachments[0]?.name === 'whiteboard.png')).toBe(true);
+    });
+  });
+
+  it('says when text recognition is unavailable or fails', async () => {
+    installFakeNative({ ocrAvailable: false });
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
+    let overlay = await screen.findByTestId('overlay-braindump');
+    fireEvent.change(within(overlay).getByLabelText('Brain dump photo'), {
+      target: { files: [new File(['photo-bytes'], 'a.png', { type: 'image/png' })] },
+    });
+    expect(
+      await within(overlay).findByText("Text recognition isn't available here. The image will be saved with your Journal entry."),
+    ).toBeInTheDocument();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Close brain dump' }));
+    await waitFor(() => expect(screen.queryByTestId('overlay-braindump')).not.toBeInTheDocument());
+
+    installFakeNative({ ocrFail: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    fireEvent.click(within(await screen.findByTestId('quick-add-sheet')).getByRole('button', { name: 'Brain dump instead' }));
+    overlay = await screen.findByTestId('overlay-braindump');
+    fireEvent.change(within(overlay).getByLabelText('Brain dump photo'), {
+      target: { files: [new File(['photo-bytes'], 'b.png', { type: 'image/png' })] },
+    });
+    expect(
+      await within(overlay).findByText("Couldn't read text from that image. It will be saved with your Journal entry."),
+    ).toBeInTheDocument();
   });
 
   it('saves a photo-only brain dump to Journal and retries without duplicating tasks or entries', async () => {

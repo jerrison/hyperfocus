@@ -30,6 +30,7 @@ public class SuperfocusNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getAppInfo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setSystemBars", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveExportFile", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "recognizeText", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "speechAvailable", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "startSpeech", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopSpeech", returnType: CAPPluginReturnPromise),
@@ -306,6 +307,25 @@ public class SuperfocusNativePlugin: CAPPlugin, CAPBridgedPlugin {
             call.resolve(["path": "On My iPhone › Superfocus Clone › Superfocus › \(fileName)"])
         } catch {
             call.reject("Could not save export", "EXPORT_FAILED")
+        }
+    }
+
+    @objc func recognizeText(_ call: CAPPluginCall) {
+        guard let dataUrl = call.getString("dataUrl") else {
+            call.reject("No image to read.", "INVALID_IMAGE")
+            return
+        }
+        TextRecognitionController.shared.recognize(dataUrl: dataUrl) { result in
+            switch result {
+            case .success(let text):
+                call.resolve(["text": text, "available": true])
+            case .failure(let error):
+                if case TextRecognitionError.invalidImage = error {
+                    call.reject("No image to read.", "INVALID_IMAGE")
+                } else {
+                    call.reject("Could not read text from that image.", "OCR_FAILED", error)
+                }
+            }
         }
     }
 

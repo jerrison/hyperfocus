@@ -161,6 +161,12 @@ async function openMobileApp(options: { onboarding?: boolean; now?: Date; platfo
         calls.push({ name: 'saveExportFile', arg });
         return { path: `Downloads/Superfocus/${arg.fileName}` };
       },
+      recognizeText: async (arg: { dataUrl: string }) => {
+        calls.push({ name: 'recognizeText', arg });
+        const scope = window as unknown as { __ocrText?: string; __ocrAvailable?: boolean; __ocrFail?: boolean };
+        if (scope.__ocrFail) throw new Error('OCR failed');
+        return { text: scope.__ocrText ?? '', available: scope.__ocrAvailable ?? true };
+      },
       speechAvailable: async () => ({ available: true }),
       startSpeech: async () => {
         calls.push({ name: 'startSpeech' });
@@ -408,6 +414,15 @@ test('mobile companion: tasks, coach, journal attachments, brain dump, share int
   await braindump.getByLabel('Brain dump text').fill('two hours on the launch checklist tomorrow morning\ncall the bank on Friday');
   const drafts = braindump.getByRole('list', { name: 'Brain dump drafts' });
   await expect(drafts.getByRole('listitem')).toHaveCount(2);
+  const highlights = braindump.getByTestId('brain-dump-highlights');
+  await expect(highlights.locator('[data-highlight-kind="date"]').first()).toContainText('tomorrow');
+  await expect(highlights.locator('[data-highlight-kind="title"]').first()).toContainText('launch checklist');
+  await expect(braindump.getByRole('button', { name: /^Draft goal:/ }).first()).toBeVisible();
+  await expect(braindump.getByRole('button', { name: 'Draft estimate: None' }).first()).toBeVisible();
+  await braindump.getByRole('button', { name: 'Draft estimate: None' }).first().click();
+  const estimateGroup = braindump.getByRole('group', { name: 'Edit draft estimate' });
+  await estimateGroup.getByRole('button', { name: '30m', exact: true }).click();
+  await expect(braindump.getByRole('button', { name: 'Draft estimate: 30m' }).first()).toBeVisible();
   await braindump.getByRole('button', { name: /^Add 2 tasks$/ }).click();
   await expect(braindump).toBeHidden();
   await openTab(page, 'Tasks');
@@ -424,6 +439,53 @@ test('mobile companion: tasks, coach, journal attachments, brain dump, share int
   await expect(sharedDump.getByLabel('Brain dump text')).toHaveValue(/Shared from another app/);
   await sharedDump.getByRole('button', { name: 'Close brain dump' }).click();
   await expect(sharedDump).toBeHidden();
+
+  await openTab(page, 'Calendar');
+  await page.evaluate(() => {
+    (window as unknown as { __ocrText?: string }).__ocrText = 'Call the plumber tomorrow for 30m';
+  });
+  await page.getByRole('button', { name: 'Quick add' }).click();
+  await page.getByTestId('quick-add-sheet').getByRole('button', { name: 'Brain dump instead' }).click();
+  const ocrDump = page.getByTestId('overlay-braindump');
+  await expect(ocrDump).toBeVisible();
+  await ocrDump.getByLabel('Brain dump screenshot').setInputFiles({
+    name: 'screenshot.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('fake-image-bytes'),
+  });
+  await expect(ocrDump.getByText('Text added from the image. Edit it above before adding tasks.')).toBeVisible();
+  await expect(ocrDump.getByLabel('Brain dump text')).toHaveValue('Call the plumber tomorrow for 30m');
+  await expect(ocrDump.getByAltText('screenshot.png')).toBeVisible();
+  const ocrDrafts = ocrDump.getByRole('list', { name: 'Brain dump drafts' });
+  await expect(ocrDrafts.getByRole('listitem')).toHaveCount(1);
+  const ocrHighlights = ocrDump.getByTestId('brain-dump-highlights');
+  await expect(ocrHighlights.locator('[data-highlight-kind="title"]')).toContainText('Call the plumber');
+  await expect(ocrHighlights.locator('[data-highlight-kind="date"]')).toContainText('tomorrow');
+  await expect(ocrHighlights.locator('[data-highlight-kind="duration"]')).toContainText('for 30m');
+  await ocrDump.getByRole('button', { name: 'Draft deadline: Tomorrow' }).click();
+  await ocrDump.getByRole('group', { name: 'Edit draft deadline' }).getByRole('button', { name: 'Today' }).click();
+  await expect(ocrDump.getByRole('button', { name: 'Draft deadline: Today' })).toBeVisible();
+  await ocrDump.getByRole('button', { name: 'Draft goal: Inbox' }).click();
+  await ocrDump.getByRole('group', { name: 'Choose draft goal' }).getByRole('button', { name: 'No goal' }).click();
+  await expect(ocrDump.getByRole('button', { name: 'Draft goal: No goal' })).toBeVisible();
+  await ocrDump.getByRole('button', { name: 'Close brain dump' }).click();
+  await expect(ocrDump).toBeHidden();
+
+  await page.evaluate(() => {
+    (window as unknown as { __ocrText?: string }).__ocrText = '';
+  });
+  await page.getByRole('button', { name: 'Quick add' }).click();
+  await page.getByTestId('quick-add-sheet').getByRole('button', { name: 'Brain dump instead' }).click();
+  const emptyOcrDump = page.getByTestId('overlay-braindump');
+  await emptyOcrDump.getByLabel('Brain dump photo').setInputFiles({
+    name: 'blank.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('fake-image-bytes'),
+  });
+  await expect(emptyOcrDump.getByText('No text found in that image. It will be saved with your Journal entry.')).toBeVisible();
+  await expect(emptyOcrDump.getByAltText('blank.png')).toBeVisible();
+  await emptyOcrDump.getByRole('button', { name: 'Close brain dump' }).click();
+  await expect(emptyOcrDump).toBeHidden();
 
   await openTab(page, 'Stats');
   await expect(page.getByRole('region', { name: 'Stats' })).toBeVisible();
