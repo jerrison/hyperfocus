@@ -1121,6 +1121,7 @@ test('mobile companion: report notifications, report list and notification deep 
   await expect.poll(async () => (await reportNotifications())[0]?.title ?? null).toBe('Weekly report ready');
   const detailed = (await reportNotifications())[0];
   expect(detailed).toMatchObject({ reportId: hidden?.reportId, title: 'Weekly report ready', url: hidden?.url });
+  expect(detailed?.id).not.toBe(hidden?.id);
   expect(detailed?.body).not.toBe('A new report is ready.');
   expect(detailed?.body).toMatch(/You finished \d+ of \d+ blocks/);
 

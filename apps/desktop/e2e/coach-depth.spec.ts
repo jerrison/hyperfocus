@@ -1,10 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import {
   expectToast,
   launchApp,
-  putEntity,
   viewButton,
   waitForStore,
   waitForWindow,
@@ -182,17 +180,6 @@ test('answers planning prompts and turns the weekly review CTA into a report not
 test('ingests writing and meeting reports, explains unavailable connectors and turns action items into tasks', async () => {
   session = await launchApp();
   const { page } = session;
-  const targetId = randomUUID();
-  await putEntity(page, 'coachTargets', targetId, {
-    id: targetId,
-    label: 'Lead with the ask',
-    detail: '',
-    source: 'writing_report',
-    status: 'active',
-    startedAt: new Date().toISOString(),
-    endedAt: null,
-    grades: [],
-  });
   const region = await openCoach(page);
 
   await region.getByRole('button', { name: 'New report', exact: true }).click();
@@ -228,6 +215,14 @@ test('ingests writing and meeting reports, explains unavailable connectors and t
   await expect(writingReport).toBeVisible();
   await expect(writingReport.getByRole('heading', { name: 'Launch note' })).toBeVisible();
   await expect(writingReport.getByText(/hedges/)).toBeVisible();
+  await writingReport.getByRole('button', { name: 'Make this my coaching loop', exact: true }).click();
+  const loopDialog = page.getByRole('dialog', { name: 'New coaching loop' });
+  await expect(loopDialog).toBeVisible();
+  await expect(loopDialog.getByLabel('Coaching loop source')).toHaveValue('writing_report');
+  await loopDialog.getByLabel('What to work on').fill('Lead with the ask');
+  await loopDialog.getByLabel('What counts as doing it').fill('Put the ask in the first two sentences');
+  await loopDialog.getByRole('button', { name: 'Start coaching loop', exact: true }).click();
+  await expectToast(page, 'Coaching loop started');
   const grades = writingReport.getByTestId('report-target-grades');
   await expect(grades.getByText('Lead with the ask')).toBeVisible();
   await expect(grades.getByText('5', { exact: true })).toBeVisible();
@@ -274,6 +269,14 @@ test('ingests writing and meeting reports, explains unavailable connectors and t
   });
   await meetingReport.getByRole('button', { name: 'Close report', exact: true }).click();
   await expect(meetingReport).toBeHidden();
+
+  const loops = region.getByRole('region', { name: 'Coaching loops', exact: true });
+  await expect(loops.getByText('Lead with the ask')).toBeVisible();
+  await expect(loops.getByText('5.0 average over 1 writing report')).toBeVisible();
+  await expect(loops.getByText('Put the ask in the first two sentences')).toBeVisible();
+  await loops.getByRole('button', { name: 'Archive coaching loop Lead with the ask', exact: true }).click();
+  await expectToast(page, 'Coaching loop archived');
+  await expect(loops.getByText('No coaching loops yet')).toBeVisible();
 });
 
 test('attaches photos and voice notes to coach messages', async () => {
@@ -420,6 +423,47 @@ test('calls the configured live provider with photo parts and falls back locally
         String(message.body).includes("Your provider couldn't be reached, so I answered locally."),
     ),
   );
+});
+
+test('allows HTTPS provider calls and data audio through the renderer CSP', async () => {
+  session = await launchApp();
+  const { page } = session;
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+  expect(csp).toMatch(/connect-src[^;]*https:/);
+  expect(csp).toMatch(/media-src[^;]*data:/);
+
+  let requestBody: unknown = null;
+  let authorization: string | undefined;
+  await page.route('https://api.example.test/v1/chat/completions', async (route) => {
+    authorization = route.request().headers().authorization;
+    requestBody = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ choices: [{ message: { content: 'HTTPS answer from provider' } }] }),
+    });
+  });
+
+  const region = await openCoach(page);
+  await region.getByRole('button', { name: 'Coach settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settings).toBeVisible();
+  await settings.getByRole('button', { name: /OpenAI-compatible/ }).click();
+  await settings.getByLabel('Provider base URL').fill('https://api.example.test/v1');
+  await settings.getByLabel('Provider model').fill('coach-model');
+  await settings.getByLabel('Provider API key').fill('local-demo-token');
+  await settings.getByRole('button', { name: 'Save provider', exact: true }).click();
+  await expectToast(page, 'Provider settings saved');
+  await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await expect(settings).toBeHidden();
+
+  await send(page, 'What should I do first?');
+  const conversation = region.getByRole('list', { name: 'Conversation' });
+  await expect(conversation.getByText('HTTPS answer from provider')).toBeVisible();
+  await expect(conversation.getByText('Your provider')).toBeVisible();
+  expect(authorization).toBe('Bearer local-demo-token');
+  expect(requestBody).toBeTruthy();
+  await page.unroute('https://api.example.test/v1/chat/completions');
 });
 
 test('shows Compass energy insights and settles assessment recommendations', async () => {

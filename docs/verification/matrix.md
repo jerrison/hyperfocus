@@ -1,6 +1,6 @@
 # Feature and interaction verification matrix (GTD-279)
 
-Scope: every feature and interaction in HYPE-2 §8 (P0/P1/P2) and HYPE-3 §2 (mobile companion scope), mapped to automated tests (unit, component, E2E) and a visual check. Verified on 2026-12-27 against `main` at `fe29ed0` plus the GTD-279 PR (mechanics fixes, E2E harness, docs); calendar editing rows updated 2026-12-28 with GTD-335; journal rows updated 2026-12-28 with GTD-330.
+Scope: every feature and interaction in HYPE-2 §8 (P0/P1/P2) and HYPE-3 §2 (mobile companion scope), mapped to automated tests (unit, component, E2E) and a visual check. Verified on 2026-12-27 against `main` at `fe29ed0` plus the GTD-279 PR (mechanics fixes, E2E harness, docs); calendar editing rows updated 2026-12-28 with GTD-335; journal rows updated 2026-12-28 with GTD-330; coach depth rows updated 2026-12-29 with GTD-334.
 
 Legend:
 
@@ -9,7 +9,7 @@ Legend:
 - ⬜ **Not built** — gap ticket or platform ticket; no claim of parity.
 - ➖ **Accepted difference** — intentionally different, documented in `docs/verification/mechanics.md`.
 
-Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui` = `packages/ui/src`, `main` = `apps/desktop/src/main`, `e2e` = `apps/desktop/e2e`. Renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-279/` (clone screens in `clone/`, side-by-side pairs in `side-by-side/`, packaged app in `packaged/`); GTD-331 renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-331/`.
+Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui` = `packages/ui/src`, `main` = `apps/desktop/src/main`, `e2e` = `apps/desktop/e2e`. Renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-279/` (clone screens in `clone/`, side-by-side pairs in `side-by-side/`, packaged app in `packaged/`); GTD-331 renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-331/`; GTD-334 renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-334/`.
 
 ## Desktop — HYPE-2 §8 P0 (core loop)
 
@@ -197,14 +197,14 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 | Tool proposals: keep/skip, change summaries | ✅ | `e2e/coach.spec.ts`; `core/coach.test.ts` | — |
 | Daily and weekly syncs | ✅ | `e2e/coach.spec.ts`; `e2e/web.spec.ts` | — |
 | Coach settings: language, memory, provider mode, conversations | ✅ | `e2e/coach.spec.ts`; `e2e/settings.spec.ts`; `e2e/coach-depth.spec.ts` | — |
-| Live LLM provider call (OpenAI-compatible) with local fallback | ✅ | `e2e/coach-depth.spec.ts` (local fake HTTP endpoint, photo image parts, 500 fallback); `ui/CoachDepth.test.tsx`; `core/coachDepth.test.ts` | Needs an OpenAI-compatible endpoint and key stored locally; unreachable providers fall back to local rules with a visible note |
+| Live LLM provider call (OpenAI-compatible) with local fallback | ✅ | `e2e/coach-depth.spec.ts` (local fake HTTP endpoint, photo image parts, 500 fallback, routed HTTPS endpoint through the renderer CSP); `ui/CoachDepth.test.tsx`; `core/coachDepth.test.ts` | Needs an OpenAI-compatible endpoint and key stored locally; unreachable providers fall back to local rules with a visible note; the mobile companion answers locally and does not call a provider configured on desktop/web |
 | Spotlight handoff | ✅ | `e2e/focus.spec.ts` | — |
 | Loops (Toolkit) | ✅ | `e2e/toolkit.spec.ts`; `core/loops.test.ts` | — |
 | Voice input, images | ✅ | `e2e/coach-depth.spec.ts`; `ui/CoachDepth.test.tsx`; `core/coachDepth.test.ts`; renders GTD-334 | Voice notes work offline; dictation uses the configured transcription provider; up to 4 photos per message, sent as image parts to a live provider |
-| Meeting Coach and Writing Coach reports | ✅ | `e2e/coach-depth.spec.ts`; `ui/CoachDepth.test.tsx`; `core/reports.test.ts`; renders GTD-334 | Paste a transcript/document locally; Fathom/Grain/Granola/Zoom/Gmail/Slack show an unavailable message pointing to Integrations (GTD-329); action items → tasks, coaching-loop grades, notices/deep links |
-| Weekly and season reports | ✅ | `e2e/coach-depth.spec.ts`; `ui/CoachDepth.test.tsx`; `core/reports.test.ts`; `core/kickoff.test.ts` | Weekly sync completion creates a weekly report + notice; season wrap/restart creates a season report + notice |
+| Meeting Coach and Writing Coach reports | ✅ | `e2e/coach-depth.spec.ts`; `ui/CoachDepth.test.tsx`; `core/reports.test.ts`; renders GTD-334 | Paste a transcript/document locally; Fathom/Grain/Granola/Zoom/Gmail/Slack show an unavailable message pointing to Integrations (GTD-329); action items → tasks, coaching loops created from a report or the sidebar (grade/average, archive), notices/deep links |
+| Weekly and season reports | ✅ | `e2e/coach-depth.spec.ts`; `e2e/season.spec.ts`; `ui/CoachDepth.test.tsx`; `ui/SeasonPage.test.tsx`; `core/reports.test.ts`; `core/coachDepth.test.ts`; `core/kickoff.test.ts` | Weekly sync completion creates a weekly report + notice (the CTA stays hidden after a next-day completion); season wrap/restart creates a season report + notice (restart uses the post-handoff goals, and a failed wrap save keeps the dialog open for retry) |
 | Compass assessments, energy insights, recommendations | ✅ | `e2e/coach-depth.spec.ts`; `ui/CoachDepth.test.tsx`; `core/compass.test.ts`; renders GTD-334 | Local rules: 30-day energy insights (gives/drains, patterns, time distribution), assessment, apply/dismiss/reflection; reflection saves a Journal entry |
-| Coaching kickoff conversation | ✅ | `e2e/coach-depth.spec.ts`; `ui/CoachDepth.test.tsx`; `core/kickoff.test.ts`; renders GTD-334 | Top-bar "Kick off your Season" opens the kickoff dialog (season planner stays on the Season page); creates Daily/Weekly Coach sync blocks, memory, kickoff thread and first Compass assessment; hidden when complete |
+| Coaching kickoff conversation | ✅ | `e2e/coach-depth.spec.ts`; `ui/CoachDepth.test.tsx`; `core/kickoff.test.ts`; renders GTD-334 | Top-bar "Kick off your Season" opens the kickoff dialog (season planner stays on the Season page); creates Daily/Weekly Coach sync blocks, updates the built-in Coach sync schedules to 17:30 weekdays / Sunday 20:00, saves memory, the kickoff thread and first Compass assessment; Finish later resumes where it left off; hidden when complete |
 
 ### P1-15 Daily/weekly sync & planning sessions
 
@@ -252,7 +252,7 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 | Google Calendar / Apple / iCal two-way sync | ⬜ | — | GTD-329 |
 | Slack status during focus | ⬜ | — | GTD-329 |
 | Meeting note providers (Fathom, Grain, Granola, Zoom) | ⬜ | — | GTD-329 |
-| Writing Coach sources | ⬜ | — | GTD-329 / GTD-334 |
+| Writing Coach sources | 🟡 | `e2e/coach-depth.spec.ts`; `core/reports.test.ts`; `ui/CoachDepth.test.tsx` | Paste a document locally ✅; Gmail/Slack connectors — GTD-329 |
 | Connectors (Notion, Linear, Asana, Slack, Todoist, Google Drive) | ⬜ | — | GTD-329 |
 | MCP server and API keys | ⬜ | — | GTD-329 |
 
@@ -331,8 +331,8 @@ Legend for the original columns: ✅ present, ➖ not available on that platform
 | Top Thing (one task/block per day; optional preset lock) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐ UI only (no lock enforcement); mobile ⬜ | `e2e/blocking.spec.ts`; `ui/TopThing.test.tsx` |
 | Attention Budget (daily allowances; +5 min) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐ settings UI only (no tracking); mobile ⬜ | `e2e/blocking.spec.ts`; `core/budget.test.ts` |
 | Reality Tracking / Focus Quality Score | ➖ | ➖ | ➖ | ✅ | Desktop 🟡 toggle only; capture ⬜; web ➖; mobile ➖ | GTD-328 |
-| Meetings Coach (Fathom / Granola / Grain transcripts → reports) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ paste a transcript locally (summary, speakers/turns/decisions/action items, action item → task, coaching-loop grades); Fathom/Grain/Granola/Zoom connectors show the unavailable message pointing to Integrations (GTD-329); mobile ✅ read-only report sheet + opt-in report notifications; web ◐ shared shell | `e2e/coach-depth.spec.ts`; `core/reports.test.ts`; `ui/CoachDepth.test.tsx`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx`; GTD-329 / GTD-334 |
-| Writing Coach (Gmail / Slack sources → reports) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ paste a document locally (hedges, asks, coaching-loop grades, recommendations, report notice); Gmail/Slack connectors show the unavailable message pointing to Integrations (GTD-329); mobile ✅ read-only report sheet + opt-in report notifications; web ◐ shared shell | `e2e/coach-depth.spec.ts`; `core/reports.test.ts`; `ui/CoachDepth.test.tsx`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx`; GTD-329 / GTD-334 |
+| Meetings Coach (Fathom / Granola / Grain transcripts → reports) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ paste a transcript locally (summary, speakers/turns/decisions/action items, action item → task, coaching-loop grades); Fathom/Grain/Granola/Zoom connectors show the unavailable message pointing to Integrations (GTD-329); mobile ✅ report sheet (action items → tasks, start a coaching loop from a report) + opt-in report notifications; web ◐ shared shell | `e2e/coach-depth.spec.ts`; `core/reports.test.ts`; `ui/CoachDepth.test.tsx`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx`; GTD-329 / GTD-334 |
+| Writing Coach (Gmail / Slack sources → reports) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ paste a document locally (hedges, asks, coaching-loop grades, recommendations, report notice); Gmail/Slack connectors show the unavailable message pointing to Integrations (GTD-329); mobile ✅ report sheet (action items → tasks, start a coaching loop from a report) + opt-in report notifications; web ◐ shared shell | `e2e/coach-depth.spec.ts`; `core/reports.test.ts`; `ui/CoachDepth.test.tsx`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx`; GTD-329 / GTD-334 |
 | Loops (scheduled / on-demand coach routines) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/toolkit.spec.ts` |
 | Connectors (Gmail, Slack, Notion, Linear, Asana, Google Drive) | ❓ | ❓ | ✅ | ✅ | ⬜ | GTD-329 |
 | MCP connector | ➖ | ➖ | ✅ | ✅ | ⬜ | GTD-329 |
