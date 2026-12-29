@@ -496,6 +496,21 @@ export function calendarHeading(page: Page) {
   return page.getByRole('heading', { level: 2 });
 }
 
+export async function goToMondayInDayView(page: Page, today: string): Promise<string> {
+  const monday = mondayOf(today);
+  const [todayYear, todayMonth, todayDay] = today.split('-').map(Number);
+  const [mondayYear, mondayMonth, mondayDay] = monday.split('-').map(Number);
+  const offset = Math.round(
+    (Date.UTC(todayYear!, todayMonth! - 1, todayDay!) - Date.UTC(mondayYear!, mondayMonth! - 1, mondayDay!)) /
+      86_400_000,
+  );
+  for (let index = 0; index < offset; index += 1) {
+    await page.keyboard.press('ArrowLeft');
+  }
+  await expect(calendarHeading(page)).toContainText('Mon');
+  return monday;
+}
+
 export async function selectBlockInDayView(page: Page, title: string): Promise<void> {
   await blockCard(page, title).click();
   await expect(blockDetail(page)).toBeVisible();

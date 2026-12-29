@@ -41,6 +41,10 @@ function columnFor(dateKey: string): Element {
   return column;
 }
 
+function showDay(dateKey: string): void {
+  act(() => useUiStore.setState({ currentDate: dateKey }));
+}
+
 beforeEach(() => {
   useUiStore.setState({
     theme: 'light',
@@ -253,8 +257,7 @@ describe('Calendar keyboard editing', () => {
   it('selects the focused block instead of toggling the previously selected block on Enter', async () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
-    const seedMonday = startOfWeek(todayKey());
-    act(() => useUiStore.setState({ currentDate: seedMonday }));
+    showDay(startOfWeek(todayKey()));
 
     fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
     const backtest = await screen.findByRole('button', { name: /^Backtest PMT strategy v2,/ });
@@ -500,7 +503,7 @@ describe('Recurrence edit scopes', () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
     const wednesday = addDays(startOfWeek(todayKey()), 2);
-    act(() => useUiStore.setState({ currentDate: wednesday }));
+    showDay(wednesday);
 
     fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
     const detail = await screen.findByRole('region', { name: 'Block detail' });
@@ -569,7 +572,7 @@ describe('Recurrence edit scopes', () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
     const wednesday = addDays(startOfWeek(todayKey()), 2);
-    act(() => useUiStore.setState({ currentDate: wednesday }));
+    showDay(wednesday);
 
     fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
     const detail = await screen.findByRole('region', { name: 'Block detail' });
@@ -910,10 +913,10 @@ describe('Block detail editing', () => {
   it('starts a coach sync from a ritual block', async () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
-    const seedMonday = startOfWeek(todayKey());
-    act(() => useUiStore.setState({ currentDate: seedMonday }));
+    const monday = startOfWeek(todayKey());
+    showDay(monday);
 
-    fireEvent.contextMenu(columnFor(seedMonday), { clientX: 120, clientY: 10 * 72 });
+    fireEvent.contextMenu(columnFor(monday), { clientX: 120, clientY: 10 * 72 });
     fireEvent.click(within(await screen.findByTestId('context-menu')).getByRole('menuitem', { name: 'New daily sync' }));
     const ritualCard = await screen.findByRole('button', { name: /^Daily sync,/ });
     fireEvent.click(ritualCard);
