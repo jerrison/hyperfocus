@@ -313,12 +313,33 @@ export type MusicSettings = z.infer<typeof musicSettingsSchema>;
 
 export const defaultMusicSettings: MusicSettings = musicSettingsSchema.parse({ id: 'music' });
 
+export const privacyBlocklistSchema = z.object({
+  blockedIdentifiers: z.array(z.string()).default([]),
+  urlPatterns: z.array(z.string()).default([]),
+  useDefaults: z.boolean().default(true),
+});
+export type PrivacyBlocklist = z.infer<typeof privacyBlocklistSchema>;
+
+export const defaultPrivacyBlocklist: PrivacyBlocklist = privacyBlocklistSchema.parse({});
+
+export const trackingSettingsSchema = z.object({
+  privacyBlocklist: privacyBlocklistSchema.default(defaultPrivacyBlocklist),
+  didSeedDefaultBlockedApps: z.boolean().default(false),
+  didPromptScreenRecording: z.boolean().default(false),
+  introSeen: z.boolean().default(false),
+  trackingSinceMs: z.number().int().nonnegative().nullable().default(null),
+});
+export type TrackingSettings = z.infer<typeof trackingSettingsSchema>;
+
+export const defaultTrackingSettings: TrackingSettings = trackingSettingsSchema.parse({});
+
 export const desktopSettingsSchema = z.object({
   id: z.literal('desktop'),
   notificationPermissionPrimed: z.boolean().default(false),
   budgetHeadsUp: dismissedKeysSchema.default({ day: '1970-01-01', keys: [] }),
   summaryOwner: z.enum(['main', 'widget']).nullable().default(null),
   summaryMigrationDone: z.boolean().default(false),
+  tracking: trackingSettingsSchema.default(defaultTrackingSettings),
 });
 export type DesktopSettings = z.infer<typeof desktopSettingsSchema>;
 
