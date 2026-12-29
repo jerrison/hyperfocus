@@ -48,7 +48,7 @@ export function useTrackingInputs(): TrackingInputs {
   const tasks = useTasks().data ?? EMPTY_TASKS;
   const focusSessions = useFocusSessions().data ?? EMPTY_SESSIONS;
   const prefs = useTrackingPrefs().data ?? null;
-  const nowMs = useNow(30_000).getTime();
+  const nowMs = Math.max(useNow(30_000).getTime(), Date.now());
   return useMemo(
     () => ({ chunks, idleSpans, cards, blocks, tasks, focusSessions, prefs, nowMs }),
     [chunks, idleSpans, cards, blocks, tasks, focusSessions, prefs, nowMs],

@@ -14,6 +14,7 @@ import { useNow } from '../../lib/useNow';
 import { useTrackingPrefs } from '../../lib/useTrackingPrefs';
 import { useResolvedTheme } from '../../state/uiStore';
 import { Modal } from '../ui/Modal';
+import { hasBreakdownContent } from '../calendar/FocusQualityBreakdown';
 import { FocusSummary } from './FocusSummary';
 
 const EMPTY_CHUNKS: TrackingChunk[] = [];
@@ -35,7 +36,7 @@ export function FocusSummaryDialog() {
   const tasks = useTasks().data ?? EMPTY_TASKS;
   const goals = useGoals().data ?? EMPTY_GOALS;
   const prefs = useTrackingPrefs().data ?? null;
-  const nowMs = useNow(30_000).getTime();
+  const nowMs = Math.max(useNow(30_000).getTime(), Date.now());
   const isDark = useResolvedTheme() === 'dark';
 
   const breakdown = useMemo(() => {
@@ -58,7 +59,7 @@ export function FocusSummaryDialog() {
       trackingSinceMs: prefs?.captureStartedMs ?? null,
       window: { startedAtMs, endedAtMs },
     });
-    return result.breakdown.totalMinutes > 0 || result.breakdown.untrackedMinutes > 0 ? result.breakdown : null;
+    return hasBreakdownContent(result.breakdown) ? result.breakdown : null;
   }, [summary, sessions, chunks, idleSpans, cards, blocks, tasks, prefs, nowMs]);
 
   if (!summary || snapshot.summaryOwner === 'widget') return null;

@@ -11,7 +11,7 @@ import {
   type Goal,
 } from '@superfocus/core';
 import { cn } from '../../lib/cn';
-import { FocusQualityBreakdownRows } from '../calendar/FocusQualityBreakdown';
+import { FocusQualityBreakdownRows, hasBreakdownContent } from '../calendar/FocusQualityBreakdown';
 import { IconButton } from '../ui/IconButton';
 import { FocusRing } from './FocusRing';
 
@@ -137,13 +137,13 @@ export function FocusSummary({
         <span className="h-full bg-success-strong" style={{ width: `${focusedFraction * 100}%` }} />
       </div>
 
-      {breakdown && (breakdown.totalMinutes > 0 || breakdown.untrackedMinutes > 0) ? (
+      {hasBreakdownContent(breakdown) ? (
         <div
           className="flex flex-col gap-1.5 rounded-xl border border-border-subtle bg-surface-2 p-3"
           data-testid="session-focus-breakdown"
         >
           <p className="text-caption font-medium text-muted-foreground">Focus quality breakdown</p>
-          <FocusQualityBreakdownRows breakdown={breakdown} goals={goals} isDark={isDark} />
+          <FocusQualityBreakdownRows breakdown={breakdown!} goals={goals} isDark={isDark} />
         </div>
       ) : null}
 

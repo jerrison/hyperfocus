@@ -35,6 +35,18 @@ export interface FocusQualityBreakdownRowsProps {
   onFillIdle?: (span: { startedAtMs: number; endedAtMs: number }) => void;
 }
 
+export function hasBreakdownContent(breakdown: FocusQualityBreakdown | null | undefined): boolean {
+  if (!breakdown) return false;
+  return (
+    breakdown.totalMinutes > 0 ||
+    breakdown.untrackedMinutes > 0 ||
+    breakdown.taskWork.length > 0 ||
+    breakdown.blockWork.length > 0 ||
+    breakdown.otherWork.length > 0 ||
+    breakdown.pulledAway.length > 0
+  );
+}
+
 export function FocusQualityBreakdownRows({
   breakdown,
   goals,
@@ -42,8 +54,13 @@ export function FocusQualityBreakdownRows({
   onFillIdle,
 }: FocusQualityBreakdownRowsProps) {
   const total = breakdown.totalMinutes;
-  const percent = (row: FocusQualityRow) =>
-    total > 0 ? Math.min(100, Math.round((row.minutes / total) * 100)) : 0;
+  const rows = [...breakdown.taskWork, ...breakdown.blockWork, ...breakdown.otherWork, ...breakdown.pulledAway];
+  const totalMs = rows.reduce((sum, row) => sum + row.durationMs, 0);
+  const percent = (row: FocusQualityRow) => {
+    if (total > 0) return Math.min(100, Math.round((row.minutes / total) * 100));
+    if (totalMs > 0) return Math.min(100, Math.round((row.durationMs / totalMs) * 100));
+    return 0;
+  };
   const goalColor = (goalId: GoalId | null) => {
     const goal = goalId ? goals.find((item) => item.id === goalId) : undefined;
     return resolveGoalColors(goal?.color, isDark).lineColor;

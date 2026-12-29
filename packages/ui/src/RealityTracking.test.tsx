@@ -508,4 +508,79 @@ describe('Focus summary breakdown', () => {
     expect(section).toHaveTextContent('Distraction · Slack: #general');
     expect(section).toHaveTextContent('Not tracked');
   });
+
+  it('renders sub-minute breakdown rows with duration percentages', () => {
+    const breakdown: FocusQualityBreakdown = {
+      startedAtMs: NOW.getTime() - 30_000,
+      endedAtMs: NOW.getTime(),
+      totalMinutes: 0,
+      trackedMinutes: 0,
+      untrackedMinutes: 0,
+      taskWork: [
+        {
+          key: 'task:short',
+          label: 'Quick task',
+          app: null,
+          title: null,
+          minutes: 0,
+          durationMs: 20_000,
+          taskId: null,
+          blockId: null,
+          goalId: null,
+          filled: false,
+        },
+      ],
+      blockWork: [],
+      otherWork: [],
+      pulledAway: [
+        {
+          key: 'Slack|#general',
+          label: '#general',
+          app: 'Slack',
+          title: '#general',
+          minutes: 0,
+          durationMs: 10_000,
+          taskId: null,
+          blockId: null,
+          goalId: null,
+          filled: false,
+        },
+      ],
+      filledMinutes: 0,
+      focusScore: 67,
+      fillableSpans: [],
+    };
+    const { getByTestId } = renderWithProviders(
+      <FocusSummary
+        summary={{
+          sessionId: 'session-short' as never,
+          label: 'Quick task',
+          focusedMs: 30_000,
+          pausedMs: 0,
+          quality: 67,
+          qualityCopy: 'Short session',
+          taskId: null,
+          blockId: null,
+          taskTitle: 'Quick task',
+          finishable: true,
+          taskFinished: null,
+          energyRating: null,
+          reflection: null,
+          assessment: null,
+        }}
+        remainingBlocks={[]}
+        plannedTasks={[]}
+        onCommand={vi.fn()}
+        onClose={vi.fn()}
+        breakdown={breakdown}
+        goals={[]}
+      />,
+    );
+    const section = getByTestId('session-focus-breakdown');
+    expect(section).toHaveTextContent('Focus quality breakdown');
+    expect(section).toHaveTextContent('Quick task');
+    expect(section).toHaveTextContent('67%');
+    expect(section).toHaveTextContent('Distraction · Slack: #general');
+    expect(section).toHaveTextContent('33%');
+  });
 });
