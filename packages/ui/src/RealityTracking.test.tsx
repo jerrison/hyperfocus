@@ -462,6 +462,30 @@ describe('Reality Tracking settings', () => {
     });
   });
 
+  it('keeps a custom entry matching a default hint visible and non-removable while defaults are on', async () => {
+    const storage = new MemoryStorageAdapter();
+    const blocklist: PrivacyBlocklist = {
+      blockedIdentifiers: ['1password'],
+      urlPatterns: [],
+      useDefaults: true,
+    };
+    const tracking = trackingBridge({ blocklist });
+    renderApp({ storage, bridge: createTestBridge({ tracking: tracking.bridge }) });
+    const dialog = await openDesktopTab();
+    await within(dialog).findByText('Privacy blocklist');
+    await waitFor(() => expect(within(dialog).getAllByText('1Password')).toHaveLength(1));
+    expect(
+      within(dialog).queryByRole('button', { name: 'Remove 1Password from privacy blocklist' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Use default privacy list' }));
+    await waitFor(() => expect(tracking.getBlocklist().useDefaults).toBe(false));
+    const remove = await within(dialog).findByRole('button', {
+      name: 'Remove 1Password from privacy blocklist',
+    });
+    fireEvent.click(remove);
+    await waitFor(() => expect(tracking.getBlocklist().blockedIdentifiers).toEqual([]));
+  });
+
   it('waits for tracking prefs before allowing privacy blocklist edits', async () => {
     const storage = new MemoryStorageAdapter();
     let resolvePrefs: (prefs: TrackingPrefs) => void = () => undefined;

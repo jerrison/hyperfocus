@@ -233,6 +233,7 @@ export function DesktopSettingsTab() {
   const blocklistReady = !bridge?.tracking || trackingPrefs !== null;
   const visibleBlockedIdentifiers = resolveBlockedIdentifiers(blocklist).filter((identifier) => {
     if (!blocklist.useDefaults) return true;
+    if (TRACKING_DEFAULT_HINTS.includes(identifier)) return true;
     const custom = blocklist.blockedIdentifiers.some((item) => normalizeIdentifier(item) === identifier);
     return !custom || !TRACKING_DEFAULT_HINTS.some((hint) => identifier.includes(hint));
   });
@@ -488,9 +489,14 @@ export function DesktopSettingsTab() {
             {blocklistReady ? (
               <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Blocked apps">
                 {visibleBlockedIdentifiers.map((identifier) => {
-                  const custom = blocklist.blockedIdentifiers.some(
-                    (item) => normalizeIdentifier(item) === identifier,
-                  );
+                  const custom =
+                    blocklist.blockedIdentifiers.some(
+                      (item) => normalizeIdentifier(item) === identifier,
+                    ) &&
+                    !(
+                      blocklist.useDefaults &&
+                      TRACKING_DEFAULT_HINTS.some((hint) => identifier === hint || identifier.includes(hint))
+                    );
                   const app = runningApps.find(
                     (item) =>
                       normalizeIdentifier(item.bundleId) === identifier ||
