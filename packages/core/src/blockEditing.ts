@@ -1,4 +1,12 @@
-import { addDays, dateKeyOfTimestamp, fromDateKey, minutesBetween, minutesOfDay, timestampFor } from './date';
+import {
+  addDays,
+  dateKeyOfTimestamp,
+  fromDateKey,
+  minutesBetween,
+  minutesOfDay,
+  startOfWeek,
+  timestampFor,
+} from './date';
 import {
   blockSchema,
   type Block,
@@ -17,6 +25,7 @@ import {
   parseRecurrence,
   recurrenceCount,
   splitBlockOccurrence,
+  type RecurrenceRule,
 } from './recurrence';
 import type { LocalStore } from './store';
 import { canCompleteTask, createSubtask, createTask, isTaskCompletedOn, nextOrder, setTaskCompletion } from './tasks';
@@ -254,6 +263,711 @@ function shiftContainedWeekdays(rule: string, deltaDays: number, affectedDates: 
     .filter((part) => !/^BYDAY=/i.test(part));
   parts.push(`BYDAY=${weekdays.map((day) => codes[day]).join(',')}`);
   return parts.join(';');
+}
+
+function calendarDayNumber(key: DateKey): number {
+  const date = fromDateKey(key);
+  return Math.round(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000);
+}
+
+function isRepresentableDateKey(key: DateKey): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(key);
+}
+
+function ruleWeekdayOffsets(rule: RecurrenceRule, seriesStartKey: DateKey): number[] {
+  const weekdays = rule.weekdays
+    ? [...new Set(rule.weekdays)].sort((a, b) => a - b)
+    : [fromDateKey(seriesStartKey).getDay()];
+  return weekdays.map((weekday) => (weekday + 6) % 7).sort((a, b) => a - b);
+}
+
+function occurrenceIndex(rule: RecurrenceRule, seriesStartKey: DateKey, dateKey: DateKey): number | null {
+  const startDay = calendarDayNumber(seriesStartKey);
+  const day = calendarDayNumber(dateKey);
+  if (day < startDay) return null;
+  if (rule.frequency === 'daily') {
+    const diff = day - startDay;
+    if (diff % rule.interval !== 0) return null;
+    return diff / rule.interval + 1;
+  }
+  const weekdays = rule.weekdays ? [...new Set(rule.weekdays)] : [fromDateKey(seriesStartKey).getDay()];
+  const weekday = fromDateKey(dateKey).getDay();
+  if (!weekdays.includes(weekday)) return null;
+  const weekStart = startOfWeek(seriesStartKey);
+  const weekStartDay = calendarDayNumber(weekStart);
+  const weekDiffDays = calendarDayNumber(startOfWeek(dateKey)) - weekStartDay;
+  if (weekDiffDays < 0 || weekDiffDays % (rule.interval * 7) !== 0) return null;
+  const weekIndex = weekDiffDays / (rule.interval * 7);
+  const offsets = ruleWeekdayOffsets(rule, seriesStartKey);
+  const firstWeekOffsets = offsets.filter((offset) => weekStartDay + offset >= startDay);
+  const targetOffset = (weekday + 6) % 7;
+  const before =
+    weekIndex === 0
+      ? firstWeekOffsets.filter((offset) => offset < targetOffset).length
+      : firstWeekOffsets.length +
+        (weekIndex - 1) * offsets.length +
+        offsets.filter((offset) => offset < targetOffset).length;
+  return before + 1;
+}
+
+function occurrenceDateAt(rule: RecurrenceRule, seriesStartKey: DateKey, index: number): DateKey {
+  if (rule.frequency === 'daily') return addDays(seriesStartKey, (index - 1) * rule.interval);
+  const weekStart = startOfWeek(seriesStartKey);
+  const weekStartDay = calendarDayNumber(weekStart);
+  const startDay = calendarDayNumber(seriesStartKey);
+  const offsets = ruleWeekdayOffsets(rule, seriesStartKey);
+  const firstWeekOffsets = offsets.filter((offset) => weekStartDay + offset >= startDay);
+  if (index <= firstWeekOffsets.length) return addDays(weekStart, firstWeekOffsets[index - 1]!);
+  const remaining = index - firstWeekOffsets.length;
+  const weekIndex = 1 + Math.floor((remaining - 1) / offsets.length);
+  const offsetIndex = (remaining - 1) % offsets.length;
+  return addDays(weekStart, weekIndex * rule.interval * 7 + offsets[offsetIndex]!);
+}
+
+function countOccurrencesUpTo(rule: RecurrenceRule, seriesStartKey: DateKey, dateKey: DateKey): number {
+  const startDay = calendarDayNumber(seriesStartKey);
+  const day = calendarDayNumber(dateKey);
+  if (day < startDay) return 0;
+  if (rule.frequency === 'daily') return Math.floor((day - startDay) / rule.interval) + 1;
+  const weekStart = startOfWeek(seriesStartKey);
+  const weekStartDay = calendarDayNumber(weekStart);
+  const offsets = ruleWeekdayOffsets(rule, seriesStartKey);
+  const firstWeekOffsets = offsets.filter((offset) => weekStartDay + offset >= startDay);
+  const weekDiffDays = calendarDayNumber(startOfWeek(dateKey)) - weekStartDay;
+  if (weekDiffDays < 0) return 0;
+  const weekIndex = Math.floor(weekDiffDays / 7);
+  const fullActiveWeeks = weekIndex <= 0 ? 0 : Math.floor((weekIndex - 1) / rule.interval) + 1;
+  let total = fullActiveWeeks === 0 ? 0 : firstWeekOffsets.length + (fullActiveWeeks - 1) * offsets.length;
+  if (weekIndex % rule.interval === 0) {
+    const dayOffset = day - (weekStartDay + weekIndex * rule.interval * 7);
+    total +=
+      weekIndex === 0
+        ? firstWeekOffsets.filter((offset) => offset <= dayOffset).length
+        : offsets.filter((offset) => offset <= dayOffset).length;
+  }
+  return total;
+}
+
+function countWithExceptions(baseCount: number, exceptionIndices: readonly number[]): number {
+  let count = baseCount;
+  for (const index of [...exceptionIndices].sort((a, b) => a - b)) {
+    if (index <= count) count += 1;
+    else break;
+  }
+  return Math.max(1, count);
+}
+
+function buildWeeklyRule(interval: number, weekdays: readonly number[]): string {
+  const codes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  const parts = ['FREQ=WEEKLY'];
+  if (interval > 1) parts.push(`INTERVAL=${interval}`);
+  const sorted = [...new Set(weekdays)].sort((a, b) => a - b);
+  if (sorted.length > 0) parts.push(`BYDAY=${sorted.map((day) => codes[day]).join(',')}`);
+  return parts.join(';');
+}
+
+interface AffectedPattern {
+  weekdays: Set<number>;
+  end: DateKey | null;
+  deviations: Set<DateKey>;
+}
+
+function computeAffectedPattern(
+  protectedBlock: Block,
+  movedProtectedBlock: Block,
+  splitDate: DateKey,
+  deltaDays: number,
+  spanEnd: DateKey | null,
+): AffectedPattern | null {
+  const protectedRule = parseRecurrence(protectedBlock.recurrence);
+  const movedRule = parseRecurrence(movedProtectedBlock.recurrence);
+  if (!protectedRule || !movedRule) return null;
+  if (protectedRule.interval !== 1 || movedRule.interval !== 1) return null;
+  const protectedStart = dateKeyOfTimestamp(protectedBlock.startTime);
+  const movedStart = dateKeyOfTimestamp(movedProtectedBlock.startTime);
+  const protectedWeekdays =
+    protectedRule.frequency === 'daily'
+      ? [0, 1, 2, 3, 4, 5, 6]
+      : (protectedRule.weekdays ?? [fromDateKey(protectedStart).getDay()]);
+  const movedWeekdays =
+    movedRule.frequency === 'daily'
+      ? [0, 1, 2, 3, 4, 5, 6]
+      : (movedRule.weekdays ?? [fromDateKey(movedStart).getDay()]);
+  const weekdays = new Set(
+    protectedWeekdays.filter((weekday) => movedWeekdays.includes((weekday + deltaDays) % 7)),
+  );
+  let end: DateKey | null = null;
+  const movedCount = recurrenceCount(movedProtectedBlock.recurrence);
+  if (movedCount !== null) {
+    end = addDays(occurrenceDateAt(movedRule, movedStart, movedCount), -deltaDays);
+  }
+  const protectedCount = recurrenceCount(protectedBlock.recurrence);
+  if (protectedCount !== null) {
+    const protectedEnd = occurrenceDateAt(protectedRule, protectedStart, protectedCount);
+    if (end === null || calendarDayNumber(protectedEnd) < calendarDayNumber(end)) end = protectedEnd;
+  }
+  if (spanEnd !== null && (end === null || calendarDayNumber(spanEnd) < calendarDayNumber(end))) {
+    end = spanEnd;
+  }
+  if (end !== null && !isRepresentableDateKey(end)) end = null;
+  const deviations = new Set<DateKey>();
+  const endDay = end === null ? null : calendarDayNumber(end);
+  for (const date of protectedBlock.recurrenceExceptions) {
+    if (date < splitDate) continue;
+    if (endDay !== null && calendarDayNumber(date) > endDay) continue;
+    if (!weekdays.has(fromDateKey(date).getDay())) continue;
+    if (!matchesRecurrence(protectedRule, date, protectedStart)) continue;
+    deviations.add(date);
+  }
+  for (const date of movedProtectedBlock.recurrenceExceptions) {
+    const originalDate = addDays(date, -deltaDays);
+    if (originalDate < splitDate) continue;
+    if (endDay !== null && calendarDayNumber(originalDate) > endDay) continue;
+    if (!weekdays.has(fromDateKey(originalDate).getDay())) continue;
+    if (!matchesRecurrence(protectedRule, originalDate, protectedStart)) continue;
+    deviations.add(originalDate);
+  }
+  return { weekdays, end, deviations };
+}
+
+interface MappedOccupancyInput {
+  dateKey: DateKey;
+  rule: RecurrenceRule;
+  seriesStartKey: DateKey;
+  firstIndex: number;
+  lastIndex: number | null;
+  exceptions: Set<DateKey>;
+  affectedWeekdays: Set<number>;
+  affectedEnd: DateKey | null;
+  deviations: Set<DateKey>;
+  deltaDays: number;
+}
+
+function isMappedDateOccupied(input: MappedOccupancyInput): boolean {
+  const {
+    dateKey,
+    rule,
+    seriesStartKey,
+    firstIndex,
+    lastIndex,
+    exceptions,
+    affectedWeekdays,
+    affectedEnd,
+    deviations,
+    deltaDays,
+  } = input;
+  const inRange = (index: number | null): index is number =>
+    index !== null && index >= firstIndex && (lastIndex === null || index <= lastIndex);
+  const isOccurrence = (date: DateKey): boolean => {
+    if (exceptions.has(date)) return false;
+    return inRange(occurrenceIndex(rule, seriesStartKey, date));
+  };
+  const isAffected = (date: DateKey): boolean =>
+    affectedWeekdays.has(fromDateKey(date).getDay()) &&
+    (affectedEnd === null || date <= affectedEnd) &&
+    !deviations.has(date);
+  if (isOccurrence(dateKey) && !isAffected(dateKey)) return true;
+  const source = addDays(dateKey, -deltaDays);
+  return isOccurrence(source) && isAffected(source);
+}
+
+function makeFollowingBlock(
+  template: Block,
+  id: BlockId,
+  startDate: DateKey,
+  startMinutes: number,
+  duration: number,
+  rule: string | null,
+  exceptions: readonly DateKey[],
+): Block {
+  return blockSchema.parse({
+    ...template,
+    id,
+    startTime: timestampFor(startDate, startMinutes),
+    endTime: timestampFor(startDate, startMinutes + duration),
+    isCompleted: false,
+    recurrence: rule,
+    recurrenceExceptions: [...exceptions],
+  });
+}
+
+interface ContainedFollowingInput {
+  block: Block;
+  split: SplitSeriesResult;
+  baseRule: string;
+  protectedBlock: Block;
+  movedProtectedBlock: Block;
+  splitDate: DateKey;
+  deltaDays: number;
+  startMinutes: number;
+  duration: number;
+}
+
+interface ContainedFollowingResult {
+  blocks: Block[];
+  deleteId: BlockId | null;
+}
+
+interface WeeklyFollowingInput {
+  blockId: BlockId;
+  split: SplitSeriesResult;
+  rule: RecurrenceRule;
+  seriesStartKey: DateKey;
+  splitDate: DateKey;
+  deltaDays: number;
+  startMinutes: number;
+  duration: number;
+  existingCount: number | null;
+  exceptionsSet: Set<DateKey>;
+  pattern: AffectedPattern;
+}
+
+function firstWeekdayOccurrence(rule: RecurrenceRule, seriesStartKey: DateKey, weekday: number): DateKey {
+  const weekStart = startOfWeek(seriesStartKey);
+  const startDay = calendarDayNumber(seriesStartKey);
+  const weekStartDay = calendarDayNumber(weekStart);
+  const offset = (weekday + 6) % 7;
+  if (weekStartDay + offset >= startDay) return addDays(weekStart, offset);
+  return addDays(weekStart, rule.interval * 7 + offset);
+}
+
+function weekdaySlotIndex(firstW: DateKey, interval: number, dateKey: DateKey): number | null {
+  const diff = calendarDayNumber(dateKey) - calendarDayNumber(firstW);
+  if (diff < 0) return null;
+  const step = interval * 7;
+  if (diff % step !== 0) return null;
+  return diff / step + 1;
+}
+
+function weekdaySlotDate(firstW: DateKey, interval: number, slotIndex: number): DateKey {
+  return addDays(firstW, (slotIndex - 1) * interval * 7);
+}
+
+function weekdaySlotsUpTo(firstW: DateKey, interval: number, dateKey: DateKey): number {
+  const diff = calendarDayNumber(dateKey) - calendarDayNumber(firstW);
+  if (diff < 0) return 0;
+  return Math.floor(diff / (interval * 7)) + 1;
+}
+
+function buildWeeklyFollowingBlocks(input: WeeklyFollowingInput): ContainedFollowingResult {
+  const {
+    blockId,
+    split,
+    rule,
+    seriesStartKey,
+    splitDate,
+    deltaDays,
+    startMinutes,
+    duration,
+    existingCount,
+    exceptionsSet,
+    pattern,
+  } = input;
+  const containedWeekdays = rule.weekdays
+    ? [...new Set(rule.weekdays)].sort((a, b) => a - b)
+    : [fromDateKey(seriesStartKey).getDay()];
+  const affectedWeekdays = pattern.weekdays;
+  const affectedEnd = pattern.end;
+  const deviations = pattern.deviations;
+  const interval = rule.interval;
+  const step = interval * 7;
+  const weekdayCount = containedWeekdays.length;
+  const splitDay = calendarDayNumber(splitDate);
+  const blocks: Block[] = [];
+
+  for (const weekday of containedWeekdays) {
+    const firstW = firstWeekdayOccurrence(rule, seriesStartKey, weekday);
+    const firstWDay = calendarDayNumber(firstW);
+    const globalFirst = occurrenceIndex(rule, seriesStartKey, firstW);
+    if (globalFirst === null) continue;
+    const countWInSeries =
+      existingCount === null
+        ? null
+        : existingCount < globalFirst
+          ? 0
+          : Math.floor((existingCount - globalFirst) / weekdayCount) + 1;
+    if (countWInSeries !== null && countWInSeries <= 0) continue;
+    const slotsBeforeSplit =
+      firstWDay >= splitDay ? 0 : Math.floor((splitDay - 1 - firstWDay) / step) + 1;
+    const firstRemainingSlot = slotsBeforeSplit + 1;
+    if (countWInSeries !== null && firstRemainingSlot > countWInSeries) continue;
+    const inRemainingRange = (slotIndex: number): boolean =>
+      slotIndex >= firstRemainingSlot && (countWInSeries === null || slotIndex <= countWInSeries);
+    const exceptionsW: Array<{ date: DateKey; slot: number }> = [];
+    for (const date of exceptionsSet) {
+      if (fromDateKey(date).getDay() !== weekday) continue;
+      const slot = weekdaySlotIndex(firstW, interval, date);
+      if (slot === null || !inRemainingRange(slot)) continue;
+      exceptionsW.push({ date, slot });
+    }
+    exceptionsW.sort((a, b) => a.slot - b.slot);
+    const deviationsW: Array<{ date: DateKey; slot: number }> = [];
+    for (const date of deviations) {
+      if (exceptionsSet.has(date)) continue;
+      if (fromDateKey(date).getDay() !== weekday) continue;
+      const slot = weekdaySlotIndex(firstW, interval, date);
+      if (slot === null || !inRemainingRange(slot)) continue;
+      deviationsW.push({ date, slot });
+    }
+    deviationsW.sort((a, b) => a.slot - b.slot);
+    const isAffected = affectedWeekdays.has(weekday);
+    const mappedWeekday = isAffected ? (weekday + deltaDays) % 7 : weekday;
+    const originalRuleString = buildWeeklyRule(interval, [weekday]);
+    const mappedRuleString = buildWeeklyRule(interval, [mappedWeekday]);
+
+    const buildSegment = (
+      segmentFirstSlot: number,
+      segmentLastSlot: number | null,
+      segmentExceptions: Array<{ date: DateKey; slot: number }>,
+      segmentDeviations: Array<{ date: DateKey; slot: number }>,
+      mapped: boolean,
+    ): void => {
+      const excludedSlots = new Set<number>();
+      for (const item of segmentExceptions) excludedSlots.add(item.slot);
+      for (const item of segmentDeviations) excludedSlots.add(item.slot);
+      let firstActualSlot = segmentFirstSlot;
+      while (
+        excludedSlots.has(firstActualSlot) &&
+        (segmentLastSlot === null || firstActualSlot <= segmentLastSlot)
+      ) {
+        firstActualSlot += 1;
+      }
+      if (segmentLastSlot !== null && firstActualSlot > segmentLastSlot) return;
+      const segmentSlots = segmentLastSlot === null ? null : segmentLastSlot - segmentFirstSlot + 1;
+      const actualCount =
+        segmentSlots === null
+          ? null
+          : segmentSlots - segmentExceptions.length - segmentDeviations.length;
+      if (actualCount !== null && actualCount <= 0) return;
+      const firstActualDate = weekdaySlotDate(firstW, interval, firstActualSlot);
+      const startDate = mapped ? addDays(firstActualDate, deltaDays) : firstActualDate;
+      const exceptions = new Set<DateKey>();
+      for (const item of segmentExceptions) {
+        if (item.slot < firstActualSlot) continue;
+        exceptions.add(mapped ? addDays(item.date, deltaDays) : item.date);
+      }
+      for (const item of segmentDeviations) {
+        if (item.slot < firstActualSlot) continue;
+        exceptions.add(addDays(item.date, deltaDays));
+      }
+      const exceptionIndices: number[] = [];
+      for (const date of exceptions) {
+        const index = (calendarDayNumber(date) - calendarDayNumber(startDate)) / step + 1;
+        if (Number.isInteger(index) && index >= 1) exceptionIndices.push(index);
+      }
+      const ruleString = mapped ? mappedRuleString : originalRuleString;
+      const finalRule =
+        actualCount === null
+          ? ruleString
+          : withRecurrenceCount(ruleString, countWithExceptions(actualCount, exceptionIndices));
+      blocks.push(
+        makeFollowingBlock(
+          split.following,
+          newBlockId(),
+          startDate,
+          startMinutes,
+          duration,
+          finalRule,
+          [...exceptions].sort(),
+        ),
+      );
+    };
+
+    if (!isAffected) {
+      buildSegment(firstRemainingSlot, countWInSeries, exceptionsW, [], false);
+      continue;
+    }
+
+    let affectedLastSlot: number | null;
+    if (affectedEnd === null) {
+      affectedLastSlot = countWInSeries;
+    } else {
+      const slotsUpToEnd = weekdaySlotsUpTo(firstW, interval, affectedEnd);
+      const affectedSlots = Math.max(0, slotsUpToEnd - slotsBeforeSplit);
+      affectedLastSlot =
+        countWInSeries === null
+          ? slotsBeforeSplit + affectedSlots
+          : Math.min(countWInSeries, slotsBeforeSplit + affectedSlots);
+    }
+    const hasAffectedSegment = affectedLastSlot === null || affectedLastSlot >= firstRemainingSlot;
+    const affectedExceptions = hasAffectedSegment
+      ? exceptionsW.filter((item) => affectedLastSlot === null || item.slot <= affectedLastSlot)
+      : [];
+    const affectedDeviations = hasAffectedSegment
+      ? deviationsW.filter((item) => affectedLastSlot === null || item.slot <= affectedLastSlot)
+      : [];
+    if (hasAffectedSegment) {
+      buildSegment(firstRemainingSlot, affectedLastSlot, affectedExceptions, affectedDeviations, true);
+    }
+    for (const item of affectedDeviations) {
+      blocks.push(
+        makeFollowingBlock(split.following, newBlockId(), item.date, startMinutes, duration, null, []),
+      );
+    }
+    if (affectedEnd !== null) {
+      const slotsUpToEnd = weekdaySlotsUpTo(firstW, interval, affectedEnd);
+      const unaffectedFirstSlot = Math.max(firstRemainingSlot, slotsUpToEnd + 1);
+      if (countWInSeries === null || unaffectedFirstSlot <= countWInSeries) {
+        const unaffectedExceptions = exceptionsW.filter((item) => item.slot >= unaffectedFirstSlot);
+        buildSegment(unaffectedFirstSlot, countWInSeries, unaffectedExceptions, [], false);
+      }
+    }
+  }
+
+  if (blocks.length === 0) {
+    return { blocks: [], deleteId: split.before ? null : blockId };
+  }
+  return { blocks, deleteId: null };
+}
+
+interface DailyFollowingInput {
+  blockId: BlockId;
+  split: SplitSeriesResult;
+  baseRule: string;
+  rule: RecurrenceRule;
+  seriesStartKey: DateKey;
+  splitDate: DateKey;
+  deltaDays: number;
+  startMinutes: number;
+  duration: number;
+  existingCount: number | null;
+  firstRemainingIndex: number;
+  totalRemaining: number | null;
+  exceptionsSet: Set<DateKey>;
+  pattern: AffectedPattern;
+}
+
+function buildDailyFollowingBlocks(input: DailyFollowingInput): ContainedFollowingResult {
+  const {
+    blockId,
+    split,
+    baseRule,
+    rule,
+    seriesStartKey,
+    splitDate,
+    deltaDays,
+    startMinutes,
+    duration,
+    existingCount,
+    firstRemainingIndex,
+    totalRemaining,
+    exceptionsSet,
+    pattern,
+  } = input;
+  const affectedWeekdays = pattern.weekdays;
+  const affectedEnd = pattern.end;
+  const deviations = pattern.deviations;
+  const isAffectedDate = (date: DateKey): boolean =>
+    affectedWeekdays.has(fromDateKey(date).getDay()) &&
+    (affectedEnd === null || date <= affectedEnd) &&
+    !deviations.has(date);
+  const mappedDate = (date: DateKey): DateKey => (isAffectedDate(date) ? addDays(date, deltaDays) : date);
+  const occupancyInput = (dateKey: DateKey): MappedOccupancyInput => ({
+    dateKey,
+    rule,
+    seriesStartKey,
+    firstIndex: firstRemainingIndex,
+    lastIndex: existingCount,
+    exceptions: exceptionsSet,
+    affectedWeekdays,
+    affectedEnd,
+    deviations,
+    deltaDays,
+  });
+  let firstActualIndex = firstRemainingIndex;
+  while (
+    (existingCount === null || firstActualIndex <= existingCount) &&
+    exceptionsSet.has(occurrenceDateAt(rule, seriesStartKey, firstActualIndex))
+  ) {
+    firstActualIndex += 1;
+  }
+  if (existingCount !== null && firstActualIndex > existingCount) {
+    return { blocks: [], deleteId: split.before ? null : blockId };
+  }
+  let followingStartDate: DateKey | null = null;
+  let scanned = 0;
+  for (
+    let index = firstActualIndex;
+    (existingCount === null || index <= existingCount) && scanned <= deltaDays;
+    index += 1
+  ) {
+    const date = occurrenceDateAt(rule, seriesStartKey, index);
+    if (exceptionsSet.has(date)) continue;
+    scanned += 1;
+    const mapped = mappedDate(date);
+    if (followingStartDate === null || mapped < followingStartDate) followingStartDate = mapped;
+  }
+  if (followingStartDate === null) {
+    return { blocks: [], deleteId: split.before ? null : blockId };
+  }
+  const exceptions = new Set<DateKey>();
+  for (const date of exceptionsSet) {
+    if (date < splitDate) continue;
+    const index = occurrenceIndex(rule, seriesStartKey, date);
+    if (index === null || index < firstRemainingIndex) continue;
+    if (existingCount !== null && index > existingCount) continue;
+    const mapped = mappedDate(date);
+    if (mapped < followingStartDate) continue;
+    if (isMappedDateOccupied(occupancyInput(mapped))) continue;
+    exceptions.add(mapped);
+  }
+  for (const date of deviations) {
+    if (exceptionsSet.has(date)) continue;
+    const index = occurrenceIndex(rule, seriesStartKey, date);
+    if (index === null || index < firstRemainingIndex) continue;
+    if (existingCount !== null && index > existingCount) continue;
+    const mapped = addDays(date, deltaDays);
+    if (mapped < followingStartDate) continue;
+    if (isMappedDateOccupied(occupancyInput(mapped))) continue;
+    exceptions.add(mapped);
+  }
+  if (existingCount === null) {
+    return {
+      blocks: [
+        makeFollowingBlock(
+          split.following,
+          newBlockId(),
+          followingStartDate,
+          startMinutes,
+          duration,
+          normalizeRecurrenceRule(baseRule),
+          [...exceptions].sort(),
+        ),
+      ],
+      deleteId: null,
+    };
+  }
+  const startDay = calendarDayNumber(followingStartDate);
+  const exceptionIndices: number[] = [];
+  for (const date of exceptions) {
+    const index = calendarDayNumber(date) - startDay + 1;
+    if (index >= 1) exceptionIndices.push(index);
+  }
+  const finalCount = countWithExceptions(totalRemaining ?? 1, exceptionIndices);
+  return {
+    blocks: [
+      makeFollowingBlock(
+        split.following,
+        newBlockId(),
+        followingStartDate,
+        startMinutes,
+        duration,
+        withRecurrenceCount(normalizeRecurrenceRule(baseRule), finalCount),
+        [...exceptions].sort(),
+      ),
+    ],
+    deleteId: null,
+  };
+}
+
+function buildContainedFollowingBlocks(input: ContainedFollowingInput): ContainedFollowingResult | null {
+  const {
+    block,
+    split,
+    baseRule,
+    protectedBlock,
+    movedProtectedBlock,
+    splitDate,
+    deltaDays,
+    startMinutes,
+    duration,
+  } = input;
+  const rule = parseRecurrence(baseRule);
+  if (!rule) return null;
+  const seriesStartKey = dateKeyOfTimestamp(block.startTime);
+  const existingCount = recurrenceCount(block.recurrence);
+  const countBefore = countOccurrencesUpTo(rule, seriesStartKey, addDays(splitDate, -1));
+  const firstRemainingIndex = countBefore + 1;
+  const remainingCount = existingCount !== null ? existingCount - countBefore : null;
+  const exceptionsSet = new Set(block.recurrenceExceptions);
+  const remainingExceptionDates: DateKey[] = [];
+  for (const date of exceptionsSet) {
+    if (date < splitDate) continue;
+    const index = occurrenceIndex(rule, seriesStartKey, date);
+    if (index === null || index < firstRemainingIndex) continue;
+    if (existingCount !== null && index > existingCount) continue;
+    remainingExceptionDates.push(date);
+  }
+  const totalRemaining =
+    remainingCount !== null ? remainingCount - remainingExceptionDates.length : null;
+  if (totalRemaining !== null && totalRemaining <= 0) {
+    return { blocks: [], deleteId: split.before ? null : block.id };
+  }
+  let firstActualIndex = firstRemainingIndex;
+  while (
+    (existingCount === null || firstActualIndex <= existingCount) &&
+    exceptionsSet.has(occurrenceDateAt(rule, seriesStartKey, firstActualIndex))
+  ) {
+    firstActualIndex += 1;
+  }
+  if (existingCount !== null && firstActualIndex > existingCount) {
+    return { blocks: [], deleteId: split.before ? null : block.id };
+  }
+  const firstActualDate = occurrenceDateAt(rule, seriesStartKey, firstActualIndex);
+  if (deltaDays === 0) {
+    const keptExceptions = remainingExceptionDates.filter((date) => date >= firstActualDate).sort();
+    const finalRule =
+      remainingCount !== null
+        ? withRecurrenceCount(baseRule, (totalRemaining ?? 1) + keptExceptions.length)
+        : normalizeRecurrenceRule(baseRule);
+    return {
+      blocks: [
+        makeFollowingBlock(
+          split.following,
+          newBlockId(),
+          firstActualDate,
+          startMinutes,
+          duration,
+          finalRule,
+          keptExceptions,
+        ),
+      ],
+      deleteId: null,
+    };
+  }
+  const lastSlotDate = existingCount !== null ? occurrenceDateAt(rule, seriesStartKey, existingCount) : null;
+  const pattern = computeAffectedPattern(
+    protectedBlock,
+    movedProtectedBlock,
+    splitDate,
+    deltaDays,
+    lastSlotDate !== null && isRepresentableDateKey(lastSlotDate) ? lastSlotDate : null,
+  );
+  if (!pattern) return null;
+  if (rule.frequency === 'weekly') {
+    return buildWeeklyFollowingBlocks({
+      blockId: block.id,
+      split,
+      rule,
+      seriesStartKey,
+      splitDate,
+      deltaDays,
+      startMinutes,
+      duration,
+      existingCount,
+      exceptionsSet,
+      pattern,
+    });
+  }
+  if (rule.frequency === 'daily' && rule.interval === 1) {
+    return buildDailyFollowingBlocks({
+      blockId: block.id,
+      split,
+      baseRule,
+      rule,
+      seriesStartKey,
+      splitDate,
+      deltaDays,
+      startMinutes,
+      duration,
+      existingCount,
+      firstRemainingIndex,
+      totalRemaining,
+      exceptionsSet,
+      pattern,
+    });
+  }
+  return null;
 }
 
 export function countOccurrencesBefore(block: Block, occurrenceDate: DateKey): number {
@@ -642,6 +1356,7 @@ export function applyContainedBlockMoves(
     }
   }
   const save: Block[] = [];
+  const remove: BlockId[] = [];
   for (const block of containedBlocks.values()) {
     if (!block.recurrence) {
       const dateKey = affectedDates.find((date) =>
@@ -703,10 +1418,52 @@ export function applyContainedBlockMoves(
     const split = splitSeriesForFollowing(block, splitDate);
     if (!split) continue;
     const baseRule = split.following.recurrence ?? block.recurrence;
+    const startMinutes = minutesOfDay(new Date(split.following.startTime)) + deltaMinutes;
+    const duration = Math.max(15, minutesBetween(split.following.startTime, split.following.endTime));
+    const built = movedProtectedBlock
+      ? buildContainedFollowingBlocks({
+          block,
+          split,
+          baseRule,
+          protectedBlock,
+          movedProtectedBlock,
+          splitDate,
+          deltaDays,
+          startMinutes,
+          duration,
+        })
+      : null;
+    if (built) {
+      if (split.before) save.push(split.before);
+      const ordered = [...built.blocks].sort(
+        (a, b) => a.startTime.localeCompare(b.startTime) || a.id.localeCompare(b.id),
+      );
+      ordered.forEach((followingBlock, index) => {
+        if (split.before) {
+          save.push(
+            blockSchema.parse({
+              ...followingBlock,
+              id: index === 0 ? split.following.id : followingBlock.id,
+            }),
+          );
+        } else {
+          save.push(
+            blockSchema.parse({
+              ...followingBlock,
+              id: index === 0 ? block.id : followingBlock.id,
+              isCompleted: index === 0 ? block.isCompleted : followingBlock.isCompleted,
+            }),
+          );
+        }
+      });
+      if (built.deleteId) remove.push(built.deleteId);
+      continue;
+    }
     const remainingCount = recurrenceCount(baseRule);
     const parsedBase = parseRecurrence(baseRule);
     const gapDays = parsedBase ? (parsedBase.frequency === 'daily' ? parsedBase.interval : parsedBase.interval * 7) : 7;
-    const horizonDays = remainingCount !== null ? Math.max(366, remainingCount * gapDays + gapDays) : 366;
+    const horizonDays =
+      remainingCount !== null ? Math.min(366 * 100, Math.max(366, remainingCount * gapDays + gapDays)) : 366;
     let blockAffectedDates = affectedDates;
     let blockAffectedDateSet = affectedDateSet;
     if (remainingCount !== null && deltaDays !== 0 && movedProtectedBlock) {
@@ -735,8 +1492,6 @@ export function applyContainedBlockMoves(
     }
     const startDate =
       followingStartDate ?? dateKeyOfTimestamp(shiftTimestamp(split.following.startTime, deltaDays, 0));
-    const startMinutes = minutesOfDay(new Date(split.following.startTime)) + deltaMinutes;
-    const duration = Math.max(15, minutesBetween(split.following.startTime, split.following.endTime));
     const newStart = timestampFor(startDate, startMinutes);
     const newEnd = timestampFor(startDate, startMinutes + duration);
     const newStartDate = dateKeyOfTimestamp(newStart);
@@ -800,7 +1555,7 @@ export function applyContainedBlockMoves(
       );
     }
   }
-  return { save, delete: [] };
+  return { save, delete: remove };
 }
 
 export interface CalendarVisibilitySettings {
