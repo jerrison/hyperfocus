@@ -134,9 +134,10 @@ describe('journal entries', () => {
     const daylio = 'full_date,date,weekday,mood,activities,note_title,note\n2026-12-03,03/12/2026,Thursday,good,"","",Had a calm day\n2026-12-04,04/12/2026,Friday,ok,"","",\n';
     const daylioResult = parseJournalImport('daylio-export.csv', daylio);
     expect(daylioResult.format).toBe('daylio');
-    expect(daylioResult.entries).toHaveLength(1);
-    expect(daylioResult.entries[0]?.body).toBe('Had a calm day');
-    expect(daylioResult.skipped).toBe(1);
+    expect(daylioResult.entries).toHaveLength(2);
+    expect(daylioResult.entries[0]?.body).toBe('Had a calm day\nMood: good');
+    expect(daylioResult.entries[1]?.body).toBe('Mood: ok');
+    expect(daylioResult.skipped).toBe(0);
 
     const markdown = '# 2026-12-05\n\nMorning pages.\n\n# 2026-12-06\n\nEvening reflection.';
     const markdownResult = parseJournalImport('obsidian-export.md', markdown);

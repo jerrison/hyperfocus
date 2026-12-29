@@ -14,10 +14,32 @@ export interface BraindumpDraft {
   notes: string;
 }
 
+export type BraindumpHighlightKind = 'title' | 'date' | 'duration' | 'goal';
+
+export interface BraindumpHighlight {
+  draftKey: string;
+  kind: BraindumpHighlightKind;
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface BraindumpResult {
   drafts: BraindumpDraft[];
   skippedLines: number;
   hadContent: boolean;
+  highlights: BraindumpHighlight[];
+}
+
+interface TextSegment {
+  text: string;
+  start: number;
+  end: number;
+}
+
+interface TextRange {
+  start: number;
+  end: number;
 }
 
 const WEEKDAYS: Record<string, number> = {
@@ -107,19 +129,35 @@ function stripListMarker(value: string): string {
 
 const ABBREVIATIONS = /\b(?:Dr|Mr|Mrs|Ms|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|No|Fig|approx|dept|Inc|Ltd|Co|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\./gi;
 
-function splitLines(text: string): string[] {
-  return text.split('\n').flatMap((line) => {
-    const protectedLine = line
+function splitLines(text: string): TextSegment[] {
+  const segments: TextSegment[] = [];
+  let lineStart = 0;
+  for (const rawLine of text.split('\n')) {
+    const protectedLine = rawLine
       .replace(ABBREVIATIONS, (match) => `${match.slice(0, -1)}\u0000`)
       .replace(/^(\s*\d+[.)])\s+/, (match) => `${match.slice(0, -1)}\u0001`);
-    return protectedLine
-      .split(/(?<=[.!?])\s+(?=[A-Z])/)
-      .map((part) => part.replace(/\u0000/g, '.').replace(/\u0001/g, ' ').trim())
-      .filter((part) => part.length > 0);
-  });
+    const pushPart = (from: number, to: number) => {
+      const restored = protectedLine.slice(from, to).replace(/\u0000/g, '.').replace(/\u0001/g, ' ');
+      const trimmed = restored.trim();
+      if (!trimmed) return;
+      const leading = restored.length - restored.trimStart().length;
+      const start = lineStart + from + leading;
+      segments.push({ text: trimmed, start, end: start + trimmed.length });
+    };
+    let cursor = 0;
+    const splitter = /(?<=[.!?])\s+(?=[A-Z])/g;
+    let match: RegExpExecArray | null;
+    while ((match = splitter.exec(protectedLine))) {
+      pushPart(cursor, match.index);
+      cursor = match.index + match[0].length;
+    }
+    pushPart(cursor, protectedLine.length);
+    lineStart += rawLine.length + 1;
+  }
+  return segments;
 }
 
-function parseDeadline(text: string, todayKey: DateKey): { deadline: DateKey | null; rest: string } {
+function parseDeadline(text: string, todayKey: DateKey): { deadline: DateKey | null; rest: string; range: TextRange | null } {
   const patterns: { regex: RegExp; resolve: (match: RegExpExecArray) => DateKey | null }[] = [
     {
       regex: /\b(?:by|due(?:\s+by)?|before)\s+(\d{4}-\d{2}-\d{2})\b/i,
@@ -160,25 +198,25 @@ function parseDeadline(text: string, todayKey: DateKey): { deadline: DateKey | n
     const deadline = pattern.resolve(match);
     if (!deadline) continue;
     const rest = `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`.replace(/\s+/g, ' ').trim();
-    return { deadline, rest };
+    return { deadline, rest, range: { start: match.index, end: match.index + match[0].length } };
   }
   const bare = /\b(today|tonight|tomorrow)\b/i.exec(text);
   if (bare) {
     const token = (bare[1] ?? '').toLowerCase();
     const deadline = token === 'tomorrow' ? addDays(todayKey, 1) : todayKey;
     const rest = `${text.slice(0, bare.index)} ${text.slice(bare.index + bare[0].length)}`.replace(/\s+/g, ' ').trim();
-    return { deadline, rest };
+    return { deadline, rest, range: { start: bare.index, end: bare.index + bare[0].length } };
   }
-  return { deadline: null, rest: text };
+  return { deadline: null, rest: text, range: null };
 }
 
-function parseEstimate(text: string): { estimatedMinutes: number | null; rest: string } {
+function parseEstimate(text: string): { estimatedMinutes: number | null; rest: string; range: TextRange | null } {
   const hourMatch = /\b(?:for\s+)?(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/i.exec(text);
   if (hourMatch) {
     const minutes = Math.round(Number(hourMatch[1]) * 60);
     if (minutes > 0) {
       const rest = `${text.slice(0, hourMatch.index)} ${text.slice(hourMatch.index + hourMatch[0].length)}`.replace(/\s+/g, ' ').trim();
-      return { estimatedMinutes: minutes, rest };
+      return { estimatedMinutes: minutes, rest, range: { start: hourMatch.index, end: hourMatch.index + hourMatch[0].length } };
     }
   }
   const minuteMatch = /\b(?:for\s+)?(\d+)\s*(?:m|min|mins|minute|minutes)\b/i.exec(text);
@@ -186,10 +224,10 @@ function parseEstimate(text: string): { estimatedMinutes: number | null; rest: s
     const minutes = Number(minuteMatch[1]);
     if (minutes > 0) {
       const rest = `${text.slice(0, minuteMatch.index)} ${text.slice(minuteMatch.index + minuteMatch[0].length)}`.replace(/\s+/g, ' ').trim();
-      return { estimatedMinutes: minutes, rest };
+      return { estimatedMinutes: minutes, rest, range: { start: minuteMatch.index, end: minuteMatch.index + minuteMatch[0].length } };
     }
   }
-  return { estimatedMinutes: null, rest: text };
+  return { estimatedMinutes: null, rest: text, range: null };
 }
 
 function normalize(value: string): string {
@@ -247,35 +285,84 @@ function cleanTitle(value: string): string {
   return trimmed[0]?.toUpperCase() + trimmed.slice(1);
 }
 
+function stripListMarkerWithOffset(value: string): { text: string; offset: number } {
+  let start = 0;
+  while (start < value.length && /\s/.test(value[start] ?? '')) start += 1;
+  const rest = value.slice(start);
+  if (/^[-*•]\s*$/.test(rest) || /^\d+[.)]\s*$/.test(rest)) return { text: '', offset: start };
+  let cursor = start;
+  const bullet = /^[-*•]\s+/.exec(value.slice(cursor));
+  if (bullet) cursor += bullet[0].length;
+  else {
+    const numbered = /^\d+[.)]\s+/.exec(value.slice(cursor));
+    if (numbered) cursor += numbered[0].length;
+  }
+  const checkbox = /^\[\s*[xX ]?\s*\]\s*/.exec(value.slice(cursor));
+  if (checkbox) cursor += checkbox[0].length;
+  let end = value.length;
+  while (end > cursor && /\s/.test(value[end - 1] ?? '')) end -= 1;
+  return { text: value.slice(cursor, end), offset: cursor };
+}
+
 export function parseBraindump(
   text: string,
   input: { goals: readonly Goal[]; todayKey: DateKey; autoAssignGoals?: boolean },
 ): BraindumpResult {
   const autoAssign = input.autoAssignGoals ?? true;
   const inbox = input.goals.find((goal) => goal.kind === 'inbox' && !goal.archived) ?? null;
-  const lines = splitLines(text.replace(/\r\n/g, '\n'));
+  const source = text.replace(/\r\n/g, '\n');
+  const lines = splitLines(source);
   const drafts: BraindumpDraft[] = [];
+  const highlights: BraindumpHighlight[] = [];
   const seen = new Set<string>();
   let skippedLines = 0;
   let index = 0;
-  for (const line of lines) {
-    let working = stripListMarker(line);
+  for (const segment of lines) {
+    const stripped = stripListMarkerWithOffset(segment.text);
+    let working = stripped.text;
     if (!working || !/[a-z0-9]/i.test(working)) {
       skippedLines += 1;
       continue;
     }
+    let map: number[] = Array.from({ length: working.length }, (_, position) => segment.start + stripped.offset + position);
+    const draftKey = `draft-${index}`;
+    const draftHighlights: BraindumpHighlight[] = [];
+    const addHighlight = (kind: BraindumpHighlightKind, start: number, end: number) => {
+      if (start < 0 || end <= start || end > map.length) return;
+      const sourceStart = map[start];
+      const sourceEnd = map[end - 1];
+      if (sourceStart === undefined || sourceEnd === undefined) return;
+      draftHighlights.push({
+        draftKey,
+        kind,
+        start: sourceStart,
+        end: sourceEnd + 1,
+        text: source.slice(sourceStart, sourceEnd + 1),
+      });
+    };
+    const removeRange = (start: number, end: number) => {
+      working = `${working.slice(0, start)}${working.slice(end)}`;
+      map = [...map.slice(0, start), ...map.slice(end)];
+    };
     let goal: Goal | null = null;
     const goalToken = /#([\w-]+)/.exec(working);
     if (goalToken) {
       goal = matchGoalToken(goalToken[1] ?? '', input.goals);
       if (goal) {
-        working = `${working.slice(0, goalToken.index)} ${working.slice(goalToken.index + goalToken[0].length)}`.trim();
+        addHighlight('goal', goalToken.index, goalToken.index + goalToken[0].length);
+        removeRange(goalToken.index, goalToken.index + goalToken[0].length);
       }
     }
     const deadlineResult = parseDeadline(working, input.todayKey);
-    working = deadlineResult.rest;
+    if (deadlineResult.deadline && deadlineResult.range) {
+      addHighlight('date', deadlineResult.range.start, deadlineResult.range.end);
+      removeRange(deadlineResult.range.start, deadlineResult.range.end);
+    }
     const estimateResult = parseEstimate(working);
-    working = estimateResult.rest;
+    if (estimateResult.estimatedMinutes && estimateResult.range) {
+      addHighlight('duration', estimateResult.range.start, estimateResult.range.end);
+      removeRange(estimateResult.range.start, estimateResult.range.end);
+    }
     const title = cleanTitle(working);
     if (!title) {
       skippedLines += 1;
@@ -287,10 +374,36 @@ export function parseBraindump(
       continue;
     }
     seen.add(key);
+    let titleStart = 0;
+    while (titleStart < working.length && /[\s,;:\-–—]/.test(working[titleStart] ?? '')) titleStart += 1;
+    let titleEnd = working.length;
+    while (titleEnd > titleStart && /[\s,;:\-–—.!?]/.test(working[titleEnd - 1] ?? '')) titleEnd -= 1;
+    let runStart: number | null = null;
+    let runEnd = -1;
+    const flushRun = () => {
+      if (runStart !== null && runEnd >= runStart) addHighlight('title', runStart, runEnd + 1);
+      runStart = null;
+      runEnd = -1;
+    };
+    for (let position = titleStart; position < titleEnd; position += 1) {
+      const sourceIndex = map[position];
+      if (sourceIndex === undefined) {
+        flushRun();
+        continue;
+      }
+      if (runStart === null) {
+        runStart = position;
+      } else if (runEnd >= 0 && map[runEnd] !== undefined && sourceIndex !== (map[runEnd] ?? -10) + 1) {
+        flushRun();
+        runStart = position;
+      }
+      runEnd = position;
+    }
+    flushRun();
     if (!goal && autoAssign) goal = autoAssignGoal(title, input.goals);
     if (!goal) goal = inbox;
     drafts.push({
-      key: `draft-${index}`,
+      key: draftKey,
       title,
       goalId: goal?.id ?? null,
       goalName: goal?.name ?? null,
@@ -298,9 +411,10 @@ export function parseBraindump(
       deadline: deadlineResult.deadline,
       notes: '',
     });
+    highlights.push(...draftHighlights);
     index += 1;
   }
-  return { drafts, skippedLines, hadContent: lines.length > 0 };
+  return { drafts, skippedLines, hadContent: lines.length > 0, highlights };
 }
 
 export async function applyBraindump(
