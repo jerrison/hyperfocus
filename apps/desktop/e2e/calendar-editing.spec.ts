@@ -418,6 +418,17 @@ test('drives Stack row shortcuts and block keyboard shortcuts', async () => {
     const tasks = Object.values(value.collections.tasks ?? {});
     return Boolean(tasks.find((task) => task.title === 'Stack done task')?.completedAt);
   });
+  await expect(doneChip).toHaveClass(/line-through/);
+  await doneChip.hover();
+  await page.keyboard.press('p');
+  await page.keyboard.press('f');
+  await expect(page.getByRole('region', { name: 'Focus timer' })).toHaveCount(0);
+  await waitForStore(session, (value) => {
+    const tasks = Object.values(value.collections.tasks ?? {});
+    const target = tasks.find((task) => task.title === 'Stack done task');
+    const blocks = Object.values(value.collections.blocks ?? {});
+    return !blocks.some((block) => block.taskId === target?.id);
+  });
 
   await addStackTask(page, 'Stack remove task');
   await calendarHeading(page).click();

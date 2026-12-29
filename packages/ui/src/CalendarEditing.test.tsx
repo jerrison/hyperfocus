@@ -318,6 +318,54 @@ describe('Calendar keyboard editing', () => {
     expect(blocks.filter((block) => block.taskId === task.id)).toHaveLength(1);
   });
 
+  it('styles completed Stack chips and ignores scheduling and focus shortcuts on them', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    const today = todayKey();
+    await seedSampleData(store, today);
+    const base = (await listTasks(storage))[0]!;
+    const task: Task = {
+      ...base,
+      id: crypto.randomUUID() as Task['id'],
+      title: 'Finished stack task',
+      goalId: null,
+      milestoneId: null,
+      plannedFor: today,
+      plannedOrder: 50,
+      completedAt: null,
+      deadline: null,
+      isHabit: false,
+      recurrence: null,
+      completionDates: [],
+    };
+    await store.tasks.save(task);
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    const chip = () => document.querySelector(`[data-stack-task-id="${task.id}"]`) as HTMLElement | null;
+    await waitFor(() => expect(chip()).not.toBeNull());
+    fireEvent.mouseEnter(chip()!);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await waitFor(async () => {
+      const tasks = await listTasks(storage);
+      expect(tasks.find((item) => item.id === task.id)?.completedAt).not.toBeNull();
+    });
+    await waitFor(() => expect(chip()?.className).toContain('line-through'));
+
+    fireEvent.mouseEnter(chip()!);
+    fireEvent.keyDown(window, { key: 'p' });
+    fireEvent.keyDown(window, { key: 'f' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const blocks = await listBlocks(storage);
+    expect(blocks.some((block) => block.taskId === task.id)).toBe(false);
+    expect(screen.queryByRole('region', { name: 'Focus timer' })).not.toBeInTheDocument();
+
+    fireEvent.contextMenu(chip()!, { clientX: 100, clientY: 100 });
+    const menu = await screen.findByTestId('context-menu');
+    expect(within(menu).getByRole('menuitem', { name: /Pin to calendar/ })).toBeDisabled();
+    expect(within(menu).getByRole('menuitem', { name: /Start focus/ })).toBeDisabled();
+  });
+
   it('copies a block and pastes it at the hovered hour', async () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
@@ -652,6 +700,8 @@ describe('Calendar display toggles and protected time scope', () => {
     await screen.findByRole('region', { name: 'Calendar' });
     act(() => useUiStore.setState({ view: 'day', currentDate: otherDay }));
     expect(await screen.findByRole('button', { name: 'Reopen Morning run' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Display settings' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Show all finished tasks' }));
     const allDayRow = await screen.findByTestId('all-day-row');
     const deadlineChip = await within(allDayRow).findByRole('button', { name: /Morning run/ });
     expect(deadlineChip.className).toContain('line-through');
@@ -659,6 +709,35 @@ describe('Calendar display toggles and protected time scope', () => {
     const menu = await screen.findByTestId('context-menu');
     expect(within(menu).getByRole('menuitem', { name: /Reopen task/ })).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: 'Escape' });
+  });
+
+  it('hides a habit completed on a past day when viewing that day later', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    const today = todayKey();
+    await seedSampleData(store, today);
+    const completedDay = addDays(today, -1);
+    const run = (await listTasks(storage)).find((task) => task.title === 'Morning run') as Task;
+    await store.tasks.save({
+      ...run,
+      plannedFor: completedDay,
+      deadline: completedDay,
+      completedAt: null,
+      completionDates: [completedDay],
+    });
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    act(() => useUiStore.setState({ view: 'day', currentDate: completedDay }));
+    const allDayRow = await screen.findByTestId('all-day-row');
+    await waitFor(() => {
+      expect(within(allDayRow).queryByRole('button', { name: /Morning run/ })).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Display settings' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Show all finished tasks' }));
+    const chip = await within(allDayRow).findByRole('button', { name: /Morning run/ });
+    expect(chip.className).toContain('line-through');
   });
 
   it('filters protected time by full week, remaining week, and today', async () => {

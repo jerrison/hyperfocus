@@ -222,13 +222,12 @@ export function CalendarPanel() {
         if (task.deadline !== dateKey) continue;
         if (task.goalId && archivedGoalIds.has(task.goalId)) continue;
         if (selectedGoalId && task.goalId !== selectedGoalId) continue;
-        const finished =
-          task.completedAt !== null && !(task.isHabit && !isTaskCompletedOn(task, todayKey));
-        const completedToday =
-          task.completedAt !== null &&
-          (task.isHabit
-            ? dateKey === todayKey && isTaskCompletedOn(task, todayKey)
-            : dateKeyOfTimestamp(task.completedAt) === todayKey);
+        const completedOnDate = task.isHabit ? isTaskCompletedOn(task, dateKey) : task.completedAt !== null;
+        const habitCompletedToday = task.isHabit && isTaskCompletedOn(task, todayKey);
+        const finished = task.isHabit ? completedOnDate || habitCompletedToday : task.completedAt !== null;
+        const completedToday = task.isHabit
+          ? dateKey === todayKey && completedOnDate
+          : task.completedAt !== null && dateKeyOfTimestamp(task.completedAt) === todayKey;
         if (finished && !settings.showAllFinishedTasks && !(completedToday && settings.showTasksFinishedToday)) continue;
         items.push({
           id: `deadline:${task.id}`,
@@ -706,12 +705,14 @@ export function CalendarPanel() {
           id: 'pin-task',
           label: 'Pin to calendar',
           shortcut: 'P',
+          disabled: completed,
           onSelect: () => void pinTask(task, task.plannedFor ?? currentDate),
         },
         {
           id: 'start-task',
           label: 'Start focus',
           shortcut: 'F',
+          disabled: completed,
           onSelect: () => void command({ type: 'startTask', taskId: task.id }),
         },
         {
@@ -841,12 +842,18 @@ export function CalendarPanel() {
       const hoveredTask = hoveredStackTaskId ? (taskById.get(hoveredStackTaskId) ?? null) : null;
       if (hoveredTask) {
         const key = event.key.toLowerCase();
+        const taskDate = hoveredTask.plannedFor ?? todayKey;
+        const taskCompleted = hoveredTask.isHabit
+          ? isTaskCompletedOn(hoveredTask, taskDate)
+          : hoveredTask.completedAt !== null;
         if (key === 'p') {
+          if (taskCompleted) return;
           event.preventDefault();
           actions.runAction(() => actions.pinTask(hoveredTask, hoveredTask.plannedFor ?? currentDate));
           return;
         }
         if (key === 'f') {
+          if (taskCompleted) return;
           event.preventDefault();
           void command({ type: 'startTask', taskId: hoveredTask.id });
           return;

@@ -560,6 +560,87 @@ describe('recurrence expansion and scopes', () => {
     ]);
   });
 
+  it('keeps a contained weekly series on its own weekday when a protected block shifts time following', () => {
+    const protectedBlock = weekdayProtected();
+    const thursdayStandup = createBlock({
+      title: 'Thursday standup',
+      dateKey: THURSDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;BYDAY=TH',
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, thursdayStandup],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: WEDNESDAY, startMinutes: 10 * 60, endMinutes: 12 * 60 },
+      'following',
+    );
+    const moved = mutation.save.find((item) => item.id === thursdayStandup.id) as Block;
+    expect(moved).toBeDefined();
+    expect(moved.recurrence).toBe('FREQ=WEEKLY;BYDAY=TH');
+    expect(expandBlocks([moved], MONDAY, '2027-01-10').map((item) => [item.dateKey, item.startMinutes])).toEqual([
+      [THURSDAY, 10 * 60 + 30],
+      ['2026-12-31', 10 * 60 + 30],
+      ['2027-01-07', 10 * 60 + 30],
+    ]);
+
+    const mondayStandup = createBlock({
+      title: 'Monday standup',
+      dateKey: MONDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;BYDAY=MO',
+    });
+    const mondayMutation = applyContainedBlockMoves(
+      [protectedBlock, mondayStandup],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: WEDNESDAY, startMinutes: 10 * 60, endMinutes: 12 * 60 },
+      'following',
+    );
+    const mondayMoved = mondayMutation.save.find((item) => item.id !== mondayStandup.id) as Block;
+    expect(mondayMoved).toBeDefined();
+    expect(mondayMoved.recurrence).toBe('FREQ=WEEKLY;BYDAY=MO');
+    expect(
+      expandBlocks(mondayMutation.save, MONDAY, '2027-01-11').map((item) => [item.dateKey, item.startMinutes]),
+    ).toEqual([
+      [MONDAY, 9 * 60 + 30],
+      ['2026-12-28', 10 * 60 + 30],
+      ['2027-01-04', 10 * 60 + 30],
+      ['2027-01-11', 10 * 60 + 30],
+    ]);
+  });
+
+  it('moves contained blocks near the dragged occurrence when an old protected series shifts', () => {
+    const protectedBlock = createBlock({
+      title: 'Deep work',
+      dateKey: '2024-01-01',
+      startMinutes: 9 * 60,
+      endMinutes: 11 * 60,
+      type: 'protected',
+      recurrence: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+    });
+    const contained = createBlock({
+      title: 'Contained',
+      dateKey: WEDNESDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, contained],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: WEDNESDAY, startMinutes: 10 * 60, endMinutes: 12 * 60 },
+      'series',
+    );
+    const moved = mutation.save.find((item) => item.id === contained.id) as Block;
+    expect(moved).toBeDefined();
+    expect(new Date(moved.startTime).getDate()).toBe(23);
+    expect(new Date(moved.startTime).getHours()).toBe(10);
+    expect(new Date(moved.startTime).getMinutes()).toBe(30);
+  });
+
   it('keeps contained blocks on the target date when following moves earlier', () => {
     const protectedBlock = weekdayProtected();
     const contained = createBlock({

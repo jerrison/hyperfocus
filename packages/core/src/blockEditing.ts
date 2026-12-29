@@ -267,16 +267,17 @@ export function splitSeriesForFollowing(block: Block, occurrenceDate: DateKey): 
     remaining !== null
       ? withRecurrenceCount(block.recurrence, Math.max(1, remaining))
       : normalizeRecurrenceRule(block.recurrence);
-  const occurrence = expandBlock(block, occurrenceDate, occurrenceDate).find((item) => item.block.id === block.id);
-  const startMinutes = occurrence ? occurrence.startMinutes : minutesOfDay(new Date(block.startTime));
-  const duration = occurrence
-    ? occurrence.endMinutes - occurrence.startMinutes
+  const nextOccurrence = expandBlock(block, occurrenceDate, addDays(occurrenceDate, 366))[0];
+  const startDate = nextOccurrence?.dateKey ?? occurrenceDate;
+  const startMinutes = nextOccurrence?.startMinutes ?? minutesOfDay(new Date(block.startTime));
+  const duration = nextOccurrence
+    ? nextOccurrence.endMinutes - nextOccurrence.startMinutes
     : Math.max(15, minutesBetween(block.startTime, block.endTime));
   const following = blockSchema.parse({
     ...block,
     id: newBlockId(),
-    startTime: timestampFor(occurrenceDate, startMinutes),
-    endTime: timestampFor(occurrenceDate, startMinutes + duration),
+    startTime: timestampFor(startDate, startMinutes),
+    endTime: timestampFor(startDate, startMinutes + duration),
     isCompleted: false,
     recurrence: rule,
     recurrenceExceptions: block.recurrenceExceptions.filter((date) => date > occurrenceDate),
@@ -575,24 +576,26 @@ export function applyContainedBlockMoves(
   const duration = original.endMinutes - original.startMinutes;
   if (target.endMinutes - target.startMinutes !== duration) return { save: [], delete: [] };
   const deltaMinutes = target.startMinutes - original.startMinutes;
-  const seriesStart = dateKeyOfTimestamp(protectedBlock.startTime);
   const splitDate = scope === 'following' && target.dateKey < occurrenceDate ? target.dateKey : occurrenceDate;
   const deltaDays = scope === 'following' ? dayDiff(splitDate, target.dateKey) : dayDiff(occurrenceDate, target.dateKey);
   if (deltaMinutes === 0 && deltaDays === 0) return { save: [], delete: [] };
-  const affectedStart = scope === 'series' ? seriesStart : splitDate;
+  const affectedStart = scope === 'series' ? addDays(occurrenceDate, -366) : splitDate;
+  const affectedEnd = scope === 'series' ? addDays(occurrenceDate, 366) : addDays(splitDate, 366);
   let affectedDates =
     scope === 'occurrence'
       ? [occurrenceDate]
-      : expandBlock(protectedBlock, affectedStart, addDays(affectedStart, 366))
+      : expandBlock(protectedBlock, affectedStart, affectedEnd)
           .filter((occurrence) => occurrence.block.id === protectedBlock.id)
           .map((occurrence) => occurrence.dateKey);
   if (scope !== 'occurrence') {
     const movedProtected = applyBlockMove(protectedBlock, occurrenceDate, target, scope);
     const movedBlock = movedProtected.save.find((item) => item.id !== protectedBlock.id) ?? movedProtected.save[0];
     if (movedBlock) {
-      const movedStart = scope === 'series' ? addDays(seriesStart, deltaDays) : splitDate;
+      const mappedOccurrence = addDays(occurrenceDate, deltaDays);
+      const movedStart = scope === 'series' ? addDays(mappedOccurrence, -366) : splitDate;
+      const movedEnd = scope === 'series' ? addDays(mappedOccurrence, 366) : addDays(splitDate, 366);
       const movedDates = new Set(
-        expandBlock(movedBlock, movedStart, addDays(movedStart, 366)).map((occurrence) => occurrence.dateKey),
+        expandBlock(movedBlock, movedStart, movedEnd).map((occurrence) => occurrence.dateKey),
       );
       affectedDates = affectedDates.filter((date) => movedDates.has(addDays(date, deltaDays)));
     }

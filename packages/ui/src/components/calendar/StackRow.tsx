@@ -1,6 +1,6 @@
 import { useEffect, type MouseEvent as ReactMouseEvent } from 'react';
 import { ChevronDown, ChevronUp } from '@hugeicons/core-free-icons';
-import type { DateKey, GoalId, Task } from '@superfocus/core';
+import { isTaskCompletedOn, type DateKey, type GoalId, type Task } from '@superfocus/core';
 import { cn } from '../../lib/cn';
 import { formatEstimate } from '../../lib/format';
 import type { GoalColors } from '../../lib/goalColors';
@@ -13,12 +13,14 @@ function StackTaskChip({
   task,
   colors,
   compact,
+  completed,
   onSelectTask,
   onContextMenu,
 }: {
   task: Task;
   colors: GoalColors;
   compact: boolean;
+  completed: boolean;
   onSelectTask: (task: Task) => void;
   onContextMenu?: (event: ReactMouseEvent, task: Task) => void;
 }) {
@@ -48,6 +50,7 @@ function StackTaskChip({
       className={cn(
         'inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-dashed border-border bg-card px-1.5 text-caption font-medium text-foreground transition-colors hover:bg-hover',
         compact ? 'min-h-12 min-w-12 shrink-0' : 'h-6',
+        completed && 'line-through opacity-70',
       )}
     >
       <span
@@ -134,6 +137,7 @@ export function StackRow({
                   task={task}
                   colors={goalColors(task.goalId)}
                   compact={compact}
+                  completed={task.isHabit ? isTaskCompletedOn(task, dateKey) : task.completedAt !== null}
                   onSelectTask={onSelectTask}
                   onContextMenu={onContextMenu}
                 />
