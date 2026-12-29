@@ -1,5 +1,7 @@
 # Build deliverables and platform order
 
+**Platform order superseded for the Rust rewrite by [ADR-0009](0009-rust-egui-stack.md) (macOS → Android/iOS → Windows, Windows last). The build rules below still apply.**
+
 ## Context
 
 The clone targets macOS, Windows, Android, and iOS. CI already builds unsigned desktop apps on macOS and Windows and assembles the Android and iOS projects. The build Mac has the macOS and Android toolchains; full Xcode and signing credentials are follow-ups (GTD-275–278).

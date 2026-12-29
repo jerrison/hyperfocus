@@ -17,6 +17,10 @@ A change gets a branch of its own from fresh `main` and reaches `main` through o
 - Review bot: Greptile, `docs/agents/greptile.md`
 - **Every Greptile issue is addressed before merging:** each one fixed test-first, or replied to in its thread with the reason the change stands; every thread resolved and Greptile's review of the tip ended or its page says to stop; never merge with an open Greptile thread.
 
+### Rust workspace
+
+The Rust rewrite ([ADR-0009](docs/adr/0009-rust-egui-stack.md), umbrella GTD-402) lives in `rust/`: a Cargo workspace with `sf-core` (domain model, local JSON store, seed, export/import), `sf-ui`, `sf-desktop`, and `sf-helper`. The TypeScript app stays at the root and is not changed for rewrite work until parity. Run Rust checks from `rust/` with `cargo build` and `cargo test -p sf-core` (or `cargo test --workspace`); `rustfmt` and `clippy` are not installed on the build Mac, so keep formatting tidy by hand. `sf-core` stays data-compatible with `packages/core`: `store.json` version 1, the 39 collection names, entity field names and ids, and the `superfocus-clone-export` v1 JSON export; `cargo test -p sf-core` loads the TypeScript fixtures in `rust/crates/sf-core/tests/fixtures/`. GitHub Actions is disabled, so run the checks locally and record them in the PR evidence.
+
 ## Agent skills
 
 ### Issue tracker
