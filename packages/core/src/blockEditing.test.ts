@@ -535,6 +535,136 @@ describe('recurrence expansion and scopes', () => {
     ).toEqual({ save: [], delete: [] });
   });
 
+  it('does not duplicate a recurring contained block when following split has no earlier part', () => {
+    const protectedBlock = weekdayProtected();
+    const standup = createBlock({
+      title: 'Standup',
+      dateKey: WEDNESDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, standup],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: WEDNESDAY, startMinutes: 10 * 60, endMinutes: 12 * 60 },
+      'following',
+    );
+    expect(mutation.save).toHaveLength(1);
+    expect(mutation.save[0]!.id).toBe(standup.id);
+    expect(expandBlocks(mutation.save, MONDAY, FRIDAY).map((item) => [item.dateKey, item.startMinutes])).toEqual([
+      [WEDNESDAY, 10 * 60 + 30],
+      [THURSDAY, 10 * 60 + 30],
+      [FRIDAY, 10 * 60 + 30],
+    ]);
+  });
+
+  it('keeps contained blocks on the target date when following moves earlier', () => {
+    const protectedBlock = weekdayProtected();
+    const contained = createBlock({
+      title: 'Contained',
+      dateKey: TUESDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, contained],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: TUESDAY, startMinutes: 10 * 60, endMinutes: 12 * 60 },
+      'following',
+    );
+    expect(mutation.save).toHaveLength(1);
+    const moved = mutation.save[0]!;
+    expect(new Date(moved.startTime).getDate()).toBe(22);
+    expect(new Date(moved.startTime).getHours()).toBe(10);
+    expect(new Date(moved.startTime).getMinutes()).toBe(30);
+  });
+
+  it('keeps contained recurring weekdays aligned when a protected series moves across days', () => {
+    const protectedBlock = weekdayProtected();
+    const standup = createBlock({
+      title: 'Standup',
+      dateKey: MONDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, standup],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: THURSDAY, startMinutes: 10 * 60, endMinutes: 12 * 60 },
+      'series',
+    );
+    const moved = mutation.save.find((item) => item.id === standup.id) as Block;
+    expect(moved.recurrence).toBe('FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR');
+    expect(expandBlocks([moved], MONDAY, '2026-12-27').map((item) => item.dateKey)).toEqual([
+      TUESDAY,
+      WEDNESDAY,
+      THURSDAY,
+      FRIDAY,
+    ]);
+  });
+
+  it('does not move contained blocks onto dates without a moved protected occurrence', () => {
+    const protectedBlock = weekdayProtected();
+    const thursday = createBlock({
+      title: 'Thursday block',
+      dateKey: THURSDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+    });
+    const friday = createBlock({
+      title: 'Friday block',
+      dateKey: FRIDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, thursday, friday],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: '2026-12-26', startMinutes: 10 * 60, endMinutes: 12 * 60 },
+      'following',
+    );
+    expect(mutation.save.find((item) => item.id === thursday.id)).toBeUndefined();
+    const movedFriday = mutation.save.find((item) => item.id === friday.id);
+    expect(movedFriday).toBeDefined();
+    expect(new Date(movedFriday!.startTime).getDate()).toBe(28);
+  });
+
+  it('shifts recurrence exceptions when a series moves across days', () => {
+    const series = {
+      ...createBlock({
+        title: 'Standup',
+        dateKey: MONDAY,
+        startMinutes: 9 * 60,
+        endMinutes: 10 * 60,
+        recurrence: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+      }),
+      recurrenceExceptions: [WEDNESDAY],
+    };
+    const moved = applyBlockMove(
+      series,
+      TUESDAY,
+      { dateKey: WEDNESDAY, startMinutes: 10 * 60, endMinutes: 11 * 60 },
+      'series',
+    ).save[0] as Block;
+    expect(moved.recurrenceExceptions).toEqual([THURSDAY]);
+    const edited = applyBlockEdit(
+      series,
+      TUESDAY,
+      {
+        startTime: timestampFor(WEDNESDAY, 10 * 60),
+        endTime: timestampFor(WEDNESDAY, 11 * 60),
+      },
+      'series',
+    ).save[0] as Block;
+    expect(edited.recurrenceExceptions).toEqual([THURSDAY]);
+  });
+
   it('normalizes shortcut recurrence rules when truncating or splitting', () => {
     const daily = lunch({ recurrence: 'daily' });
     const truncated = truncateSeriesBefore(daily, WEDNESDAY);
@@ -1000,6 +1130,25 @@ describe('undoable block operations in the store', () => {
         task: result.task,
       }),
     ).toBe(true);
+  });
+
+  it('does not mark a habit block on another date when completing the habit from the Stack', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const habit = task({ title: 'Morning run', isHabit: true, plannedFor: TODAY });
+    await store.tasks.save(habit);
+    const mondayBlock = createBlock({
+      title: 'Morning run',
+      dateKey: MONDAY,
+      startMinutes: 7 * 60,
+      endMinutes: 8 * 60,
+      type: 'habit',
+      taskId: habit.id,
+    });
+    await store.blocks.save(mondayBlock);
+    const result = await setTaskCompletionInStore(store, habit, true, [mondayBlock], TODAY, new Date(2026, 11, 23, 9, 0));
+    expect(result.task.completionDates).toEqual([TODAY]);
+    const saved = await store.blocks.get(mondayBlock.id);
+    expect(saved?.isCompleted).toBe(false);
   });
 
   it('does not split a recurring task block when completing the task from the Stack', async () => {

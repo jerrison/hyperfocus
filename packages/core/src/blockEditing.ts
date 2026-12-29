@@ -227,22 +227,6 @@ function ensureRecurrenceIncludesDate(rule: string, dateKey: DateKey): string {
   return parts.join(';');
 }
 
-function shiftRecurrenceWeekdays(rule: string, deltaDays: number): string {
-  const normalized = normalizeRecurrenceRule(rule);
-  if (deltaDays % 7 === 0) return normalized;
-  const parsed = parseRecurrence(normalized);
-  if (!parsed || parsed.frequency !== 'weekly' || !parsed.weekdays) return normalized;
-  const codes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-  const weekdays = [...new Set(parsed.weekdays.map((day) => (((day + deltaDays) % 7) + 7) % 7))].sort((a, b) => a - b);
-  const parts = normalized
-    .split(';')
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .filter((part) => !/^BYDAY=/i.test(part));
-  parts.push(`BYDAY=${weekdays.map((day) => codes[day]).join(',')}`);
-  return parts.join(';');
-}
-
 export function countOccurrencesBefore(block: Block, occurrenceDate: DateKey): number {
   if (!block.recurrence) return 0;
   const rule = parseRecurrence(block.recurrence);
@@ -370,10 +354,16 @@ export function applyBlockEdit(
       const deltaEndDays = dayDiff(occurrenceDate, endDate);
       const deltaStartMinutes = minutesOfDay(new Date(newStart)) - occurrence.startMinutes;
       const deltaEndMinutes = minutesOfDay(new Date(newEnd)) - occurrence.endMinutes;
+      const nextStart = shiftTimestamp(block.startTime, deltaStartDays, deltaStartMinutes);
+      const nextEnd = shiftTimestamp(block.endTime, deltaEndDays, deltaEndMinutes);
+      const nextStartDate = dateKeyOfTimestamp(nextStart);
       nextChanges = {
         ...changes,
-        startTime: shiftTimestamp(block.startTime, deltaStartDays, deltaStartMinutes),
-        endTime: shiftTimestamp(block.endTime, deltaEndDays, deltaEndMinutes),
+        startTime: nextStart,
+        endTime: nextEnd,
+        recurrenceExceptions: block.recurrenceExceptions
+          .map((date) => addDays(date, deltaStartDays))
+          .filter((date) => date >= nextStartDate),
       };
     }
     return { save: [blockSchema.parse({ ...block, ...nextChanges })], delete: [] };
@@ -435,12 +425,18 @@ export function applyBlockMove(
     const deltaDays = dayDiff(occurrenceDate, target.dateKey);
     const deltaStartMinutes = start - occurrence.startMinutes;
     const deltaEndMinutes = end - occurrence.endMinutes;
+    const nextStart = shiftTimestamp(block.startTime, deltaDays, deltaStartMinutes);
+    const nextEnd = shiftTimestamp(block.endTime, deltaDays, deltaEndMinutes);
+    const nextStartDate = dateKeyOfTimestamp(nextStart);
     return {
       save: [
         blockSchema.parse({
           ...block,
-          startTime: shiftTimestamp(block.startTime, deltaDays, deltaStartMinutes),
-          endTime: shiftTimestamp(block.endTime, deltaDays, deltaEndMinutes),
+          startTime: nextStart,
+          endTime: nextEnd,
+          recurrenceExceptions: block.recurrenceExceptions
+            .map((date) => addDays(date, deltaDays))
+            .filter((date) => date >= nextStartDate),
         }),
       ],
       delete: [],
@@ -579,17 +575,28 @@ export function applyContainedBlockMoves(
   const duration = original.endMinutes - original.startMinutes;
   if (target.endMinutes - target.startMinutes !== duration) return { save: [], delete: [] };
   const deltaMinutes = target.startMinutes - original.startMinutes;
-  const deltaDays = dayDiff(occurrenceDate, target.dateKey);
-  if (deltaMinutes === 0 && deltaDays === 0) return { save: [], delete: [] };
   const seriesStart = dateKeyOfTimestamp(protectedBlock.startTime);
   const splitDate = scope === 'following' && target.dateKey < occurrenceDate ? target.dateKey : occurrenceDate;
+  const deltaDays = scope === 'following' ? dayDiff(splitDate, target.dateKey) : dayDiff(occurrenceDate, target.dateKey);
+  if (deltaMinutes === 0 && deltaDays === 0) return { save: [], delete: [] };
   const affectedStart = scope === 'series' ? seriesStart : splitDate;
-  const affectedDates =
+  let affectedDates =
     scope === 'occurrence'
       ? [occurrenceDate]
       : expandBlock(protectedBlock, affectedStart, addDays(affectedStart, 366))
           .filter((occurrence) => occurrence.block.id === protectedBlock.id)
           .map((occurrence) => occurrence.dateKey);
+  if (scope !== 'occurrence') {
+    const movedProtected = applyBlockMove(protectedBlock, occurrenceDate, target, scope);
+    const movedBlock = movedProtected.save.find((item) => item.id !== protectedBlock.id) ?? movedProtected.save[0];
+    if (movedBlock) {
+      const movedStart = scope === 'series' ? addDays(seriesStart, deltaDays) : splitDate;
+      const movedDates = new Set(
+        expandBlock(movedBlock, movedStart, addDays(movedStart, 366)).map((occurrence) => occurrence.dateKey),
+      );
+      affectedDates = affectedDates.filter((date) => movedDates.has(addDays(date, deltaDays)));
+    }
+  }
   const containedBlocks = new Map<BlockId, Block>();
   for (const dateKey of affectedDates) {
     for (const occurrence of expandBlocks([...blocks], dateKey, dateKey)) {
@@ -644,11 +651,18 @@ export function applyContainedBlockMoves(
     if (scope === 'series') {
       const newStart = shiftTimestamp(block.startTime, deltaDays, deltaMinutes);
       const newEnd = shiftTimestamp(block.endTime, deltaDays, deltaMinutes);
-      const rule = ensureRecurrenceIncludesDate(
-        shiftRecurrenceWeekdays(block.recurrence, deltaDays),
-        dateKeyOfTimestamp(newStart),
+      const newStartDate = dateKeyOfTimestamp(newStart);
+      const exceptions = block.recurrenceExceptions
+        .map((date) => addDays(date, deltaDays))
+        .filter((date) => date >= newStartDate);
+      save.push(
+        blockSchema.parse({
+          ...block,
+          startTime: newStart,
+          endTime: newEnd,
+          recurrenceExceptions: exceptions,
+        }),
       );
-      save.push(blockSchema.parse({ ...block, startTime: newStart, endTime: newEnd, recurrence: rule }));
       continue;
     }
     const split = splitSeriesForFollowing(block, splitDate);
@@ -656,23 +670,32 @@ export function applyContainedBlockMoves(
     const newStart = shiftTimestamp(split.following.startTime, deltaDays, deltaMinutes);
     const newEnd = shiftTimestamp(split.following.endTime, deltaDays, deltaMinutes);
     const newStartDate = dateKeyOfTimestamp(newStart);
-    const rule = ensureRecurrenceIncludesDate(
-      shiftRecurrenceWeekdays(split.following.recurrence ?? block.recurrence, deltaDays),
-      newStartDate,
-    );
+    const rule = ensureRecurrenceIncludesDate(split.following.recurrence ?? block.recurrence, newStartDate);
     const exceptions = split.following.recurrenceExceptions
       .map((date) => addDays(date, deltaDays))
       .filter((date) => date >= newStartDate);
-    if (split.before) save.push(split.before);
-    save.push(
-      blockSchema.parse({
-        ...split.following,
-        startTime: newStart,
-        endTime: newEnd,
-        recurrence: rule,
-        recurrenceExceptions: exceptions,
-      }),
-    );
+    if (split.before) {
+      save.push(split.before);
+      save.push(
+        blockSchema.parse({
+          ...split.following,
+          startTime: newStart,
+          endTime: newEnd,
+          recurrence: rule,
+          recurrenceExceptions: exceptions,
+        }),
+      );
+    } else {
+      save.push(
+        blockSchema.parse({
+          ...block,
+          startTime: newStart,
+          endTime: newEnd,
+          recurrence: rule,
+          recurrenceExceptions: exceptions,
+        }),
+      );
+    }
   }
   return { save, delete: [] };
 }
@@ -1130,7 +1153,12 @@ export async function setTaskCompletionInStore(
   now: Date = new Date(),
 ): Promise<{ task: Task; entry: UndoEntry }> {
   const updatedTask = setTaskCompletion(task, completed, dateKey, now.toISOString());
-  const linked = blocks.filter((block) => block.taskId === task.id && !block.recurrence);
+  const linked = blocks.filter(
+    (block) =>
+      block.taskId === task.id &&
+      !block.recurrence &&
+      (!task.isHabit || dateKeyOfTimestamp(block.startTime) === dateKey),
+  );
   const mutation = mergeBlockMutations(
     ...linked.map((block) =>
       applyBlockEdit(block, dateKeyOfTimestamp(block.startTime), { isCompleted: completed }, 'occurrence'),
