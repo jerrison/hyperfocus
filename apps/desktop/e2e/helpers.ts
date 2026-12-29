@@ -122,6 +122,7 @@ export async function launchApp(
     userDataDir?: string;
     skipOnboarding?: boolean;
     env?: Record<string, string>;
+    extraArgs?: string[];
     /** Runs after Electron launches and before the harness reads the first window, so tests can instrument the main process. */
     onLaunched?: (app: ElectronApplication) => Promise<void>;
   } = {},
@@ -133,7 +134,7 @@ export async function launchApp(
   const hostsFilePath = join(userDataDir, 'hosts');
   await writeFile(hostsFilePath, '127.0.0.1 localhost\n', 'utf8');
   const app = await electron.launch({
-    args: ['.'],
+    args: [...(options.extraArgs ?? []), '.'],
     cwd: desktopDir,
     executablePath: electronPath,
     env: {
