@@ -691,12 +691,16 @@ export function applyContainedBlockMoves(
     }
     const split = splitSeriesForFollowing(block, splitDate);
     if (!split) continue;
+    const mappedDates = new Set<DateKey>();
     let followingStartDate: DateKey | null = null;
+    let followingEndDate: DateKey | null = null;
     for (const occurrence of expandBlock(block, splitDate, addDays(splitDate, 366))) {
       const mappedDate = affectedDateSet.has(occurrence.dateKey)
         ? addDays(occurrence.dateKey, deltaDays)
         : occurrence.dateKey;
+      mappedDates.add(mappedDate);
       if (followingStartDate === null || mappedDate < followingStartDate) followingStartDate = mappedDate;
+      if (followingEndDate === null || mappedDate > followingEndDate) followingEndDate = mappedDate;
     }
     const startDate =
       followingStartDate ?? dateKeyOfTimestamp(shiftTimestamp(split.following.startTime, deltaDays, 0));
@@ -709,9 +713,26 @@ export function applyContainedBlockMoves(
       shiftContainedWeekdays(split.following.recurrence ?? block.recurrence, deltaDays, affectedDates),
       newStartDate,
     );
-    const exceptions = split.following.recurrenceExceptions
-      .map((date) => addDays(date, deltaDays))
-      .filter((date) => date >= newStartDate);
+    const exceptions = new Set<DateKey>();
+    if (followingStartDate !== null && followingEndDate !== null) {
+      const generated = blockSchema.parse({
+        ...split.following,
+        startTime: newStart,
+        endTime: newEnd,
+        recurrence: rule,
+        recurrenceExceptions: [],
+      });
+      for (const occurrence of expandBlock(generated, followingStartDate, followingEndDate)) {
+        if (!mappedDates.has(occurrence.dateKey)) exceptions.add(occurrence.dateKey);
+      }
+    }
+    const affectedWeekdays = new Set(affectedDates.map((date) => fromDateKey(date).getDay()));
+    for (const date of block.recurrenceExceptions) {
+      if (date <= splitDate) continue;
+      const mappedDate = affectedWeekdays.has(fromDateKey(date).getDay()) ? addDays(date, deltaDays) : date;
+      if (followingEndDate === null || mappedDate > followingEndDate) exceptions.add(mappedDate);
+    }
+    const exceptionDates = [...exceptions].sort();
     if (split.before) {
       save.push(split.before);
       save.push(
@@ -720,7 +741,7 @@ export function applyContainedBlockMoves(
           startTime: newStart,
           endTime: newEnd,
           recurrence: rule,
-          recurrenceExceptions: exceptions,
+          recurrenceExceptions: exceptionDates,
         }),
       );
     } else {
@@ -730,7 +751,7 @@ export function applyContainedBlockMoves(
           startTime: newStart,
           endTime: newEnd,
           recurrence: rule,
-          recurrenceExceptions: exceptions,
+          recurrenceExceptions: exceptionDates,
         }),
       );
     }

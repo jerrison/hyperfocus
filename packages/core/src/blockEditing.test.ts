@@ -673,6 +673,64 @@ describe('recurrence expansion and scopes', () => {
     ]);
   });
 
+  it('keeps deleted Saturdays deleted when a contained series shifts following', () => {
+    const protectedBlock = weekdayProtected();
+    const study = createBlock({
+      title: 'Study',
+      dateKey: MONDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;BYDAY=MO,SA',
+    });
+    const withException: Block = { ...study, recurrenceExceptions: ['2027-01-02'] };
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, withException],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: THURSDAY, startMinutes: 9 * 60, endMinutes: 11 * 60 },
+      'following',
+    );
+    const occurrences = expandBlocks(mutation.save, MONDAY, '2027-01-10').filter(
+      (item) => item.block.title === 'Study',
+    );
+    expect(occurrences.map((item) => item.dateKey)).toEqual([
+      MONDAY,
+      '2026-12-26',
+      '2026-12-29',
+      '2027-01-05',
+      '2027-01-09',
+    ]);
+  });
+
+  it('does not add a premature shifted weekday before the first moved occurrence', () => {
+    const protectedBlock = weekdayProtected();
+    const series = createBlock({
+      title: 'Tuesday Thursday',
+      dateKey: TUESDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;BYDAY=TU,TH',
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, series],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: '2026-12-26', startMinutes: 9 * 60, endMinutes: 11 * 60 },
+      'following',
+    );
+    const occurrences = expandBlocks(mutation.save, MONDAY, '2027-01-10').filter(
+      (item) => item.block.title === 'Tuesday Thursday',
+    );
+    expect(occurrences.map((item) => item.dateKey)).toEqual([
+      TUESDAY,
+      THURSDAY,
+      '2026-12-31',
+      '2027-01-01',
+      '2027-01-07',
+      '2027-01-08',
+    ]);
+  });
+
   it('moves contained blocks near the dragged occurrence when an old protected series shifts', () => {
     const protectedBlock = createBlock({
       title: 'Deep work',
