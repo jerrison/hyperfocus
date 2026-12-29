@@ -1,5 +1,6 @@
 import { screen, type BrowserWindow } from 'electron';
 import {
+  REMINDER_MIN_HEIGHT,
   REMINDER_REVEAL_FALLBACK_MS,
   REMINDER_WIDTH,
   clampReminderSize,
@@ -7,7 +8,7 @@ import {
   type ReminderWindowData,
 } from '@superfocus/core';
 import { IPC } from '../shared/ipc';
-import { createOverlayWindow } from './windows';
+import { createOverlayWindow, setContentSizeIfChanged, setPositionIfChanged } from './windows';
 
 type Bounds = { x: number; y: number; width: number; height: number };
 
@@ -24,9 +25,13 @@ export class ReminderWindowController {
 
   ensure(): BrowserWindow {
     if (this.#window && !this.#window.isDestroyed()) return this.#window;
+    const size = { width: REMINDER_WIDTH, height: REMINDER_MIN_HEIGHT };
+    const position = this.#targetPosition(size);
     const window = createOverlayWindow('reminder/index.html', {
-      width: REMINDER_WIDTH,
-      height: 96,
+      width: size.width,
+      height: size.height,
+      x: position.x,
+      y: position.y,
       movable: false,
     });
     window.on('closed', () => {
@@ -68,7 +73,7 @@ export class ReminderWindowController {
     const window = this.getWindow();
     if (!window) return;
     const clamped = clampReminderSize(size);
-    window.setContentSize(clamped.width, clamped.height);
+    setContentSizeIfChanged(window, clamped.width, clamped.height);
     if (window.isVisible()) this.#position(window);
     this.#revealIfPending();
   }
@@ -109,12 +114,16 @@ export class ReminderWindowController {
   }
 
   #position(window: BrowserWindow): void {
-    const point = screen.getCursorScreenPoint();
-    const workArea = screen.getDisplayNearestPoint(point).workArea;
     const size = window.getSize();
     const width = size[0] ?? REMINDER_WIDTH;
-    const height = size[1] ?? 96;
-    const position = reminderWindowPosition(workArea, { width, height }, this.#getTimerBounds());
-    window.setPosition(position.x, position.y, false);
+    const height = size[1] ?? REMINDER_MIN_HEIGHT;
+    const position = this.#targetPosition({ width, height });
+    setPositionIfChanged(window, position.x, position.y);
+  }
+
+  #targetPosition(size: { width: number; height: number }): { x: number; y: number } {
+    const point = screen.getCursorScreenPoint();
+    const workArea = screen.getDisplayNearestPoint(point).workArea;
+    return reminderWindowPosition(workArea, size, this.#getTimerBounds());
   }
 }

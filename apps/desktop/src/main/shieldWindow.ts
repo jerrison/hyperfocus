@@ -8,7 +8,7 @@ import {
   type ShieldWindowData,
 } from '@superfocus/core';
 import { IPC } from '../shared/ipc';
-import { createOverlayWindow } from './windows';
+import { createOverlayWindow, setContentSizeIfChanged, setPositionIfChanged } from './windows';
 
 export interface ShieldWindowOptions {
   width: number;
@@ -98,9 +98,9 @@ export class ShieldWindowController {
     const window = this.getWindow();
     if (!window) return;
     const clamped = clampShieldHeight(height);
-    window.setContentSize(SHIELD_WIDTH, clamped);
+    setContentSizeIfChanged(window, SHIELD_WIDTH, clamped);
     const position = shieldPosition(this.#workArea(), { width: SHIELD_WIDTH, height: clamped });
-    window.setPosition(position.x, position.y, false);
+    setPositionIfChanged(window, position.x, position.y);
     this.#revealIfPending();
   }
 
@@ -158,7 +158,7 @@ export class ShieldWindowController {
     const width = size[0] ?? SHIELD_WIDTH;
     const height = size[1] ?? SHIELD_INITIAL_HEIGHT;
     const position = shieldPosition(this.#workArea(), { width, height });
-    window.setPosition(position.x, position.y, false);
+    setPositionIfChanged(window, position.x, position.y);
     window.show();
     window.focus();
   }

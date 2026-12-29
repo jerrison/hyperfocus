@@ -36,6 +36,41 @@ export interface OverlayWindowOptions {
   focusable?: boolean;
 }
 
+export interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function setBoundsIfChanged(window: BrowserWindow, bounds: WindowBounds, animate = false): boolean {
+  const current = window.getBounds();
+  if (
+    current.x === bounds.x &&
+    current.y === bounds.y &&
+    current.width === bounds.width &&
+    current.height === bounds.height
+  ) {
+    return false;
+  }
+  window.setBounds(bounds, animate);
+  return true;
+}
+
+export function setContentSizeIfChanged(window: BrowserWindow, width: number, height: number): boolean {
+  const [currentWidth, currentHeight] = window.getSize();
+  if (currentWidth === width && currentHeight === height) return false;
+  window.setContentSize(width, height);
+  return true;
+}
+
+export function setPositionIfChanged(window: BrowserWindow, x: number, y: number): boolean {
+  const [currentX, currentY] = window.getPosition();
+  if (currentX === x && currentY === y) return false;
+  window.setPosition(x, y, false);
+  return true;
+}
+
 export function createOverlayWindow(entry: string, options: OverlayWindowOptions): BrowserWindow {
   const win = new BrowserWindow({
     width: options.width,

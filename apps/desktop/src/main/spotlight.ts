@@ -13,7 +13,7 @@ import {
   type SpotlightOpenedRequest,
 } from '@superfocus/core';
 import { IPC } from '../shared/ipc';
-import { createOverlayWindow } from './windows';
+import { createOverlayWindow, setBoundsIfChanged } from './windows';
 
 export class SpotlightController {
   #window: BrowserWindow | null = null;
@@ -27,9 +27,15 @@ export class SpotlightController {
 
   ensure(): BrowserWindow {
     if (this.#window && !this.#window.isDestroyed()) return this.#window;
+    const position = spotlightPosition(
+      screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+      SPOTLIGHT_WIDTH,
+    );
     const window = createOverlayWindow('spotlight/index.html', {
       width: SPOTLIGHT_WIDTH,
       height: SPOTLIGHT_INITIAL_HEIGHT,
+      x: position.x,
+      y: position.y,
     });
     window.on('blur', () => {
       if (this.#pinned) return;
@@ -54,7 +60,7 @@ export class SpotlightController {
     if (!visible) {
       const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
       const position = spotlightPosition(display.workArea, SPOTLIGHT_WIDTH);
-      window.setBounds({
+      setBoundsIfChanged(window, {
         x: position.x,
         y: position.y,
         width: SPOTLIGHT_WIDTH,
@@ -108,7 +114,7 @@ export class SpotlightController {
     const h = clampSpotlightHeight(height, maxHeight);
     const bounds = window.getBounds();
     const w = clampSpotlightWidth(width, this.#openMode);
-    window.setBounds({
+    setBoundsIfChanged(window, {
       x: Math.round(bounds.x + (bounds.width - w) / 2),
       y: bounds.y,
       width: w,

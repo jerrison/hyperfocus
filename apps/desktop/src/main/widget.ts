@@ -12,7 +12,7 @@ import {
   isPointInHoverZone,
 } from '@superfocus/core';
 import { IPC } from '../shared/ipc';
-import { createOverlayWindow } from './windows';
+import { createOverlayWindow, setBoundsIfChanged } from './windows';
 
 interface FloatingWindowState {
   x?: number;
@@ -70,7 +70,6 @@ export class WidgetController {
       this.stopHoverPoll();
     });
     this.#window = window;
-    this.ensureOnScreen();
     return window;
   }
 
@@ -119,7 +118,7 @@ export class WidgetController {
       width: this.#size.width,
       height: Math.min(maxHeight, clamped + Math.min(Math.round(slack), fit.roomBelow)),
     };
-    this.#place(fit.x, fit.y);
+    if (window.isVisible()) this.#place(fit.x, fit.y);
   }
 
   move(x: number, y: number): void {
@@ -134,9 +133,7 @@ export class WidgetController {
     if (!window) return;
     const clamped = Math.min(Math.max(Math.round(width), this.#minWidth), WIDGET_MAX_WIDTH);
     this.#size = { ...this.#size, width: clamped };
-    const bounds = window.getBounds();
-    this.#place(bounds.x, bounds.y);
-    this.ensureOnScreen();
+    if (window.isVisible()) this.ensureOnScreen();
     if (this.#saveWidthTimer) clearTimeout(this.#saveWidthTimer);
     this.#saveWidthTimer = setTimeout(() => this.#saveState(), 500);
   }
@@ -145,12 +142,13 @@ export class WidgetController {
     const window = this.getWindow();
     if (!window) return;
     this.#minWidth = Math.min(Math.max(Math.round(width), WIDGET_MIN_WIDTH), WIDGET_MAX_WIDTH);
-    window.setMinimumSize(this.#minWidth, COMPACT_HEIGHT);
+    const [minWidth, minHeight] = window.getMinimumSize();
+    if (minWidth !== this.#minWidth || minHeight !== COMPACT_HEIGHT) {
+      window.setMinimumSize(this.#minWidth, COMPACT_HEIGHT);
+    }
     if (this.#size.width < this.#minWidth) {
       this.#size = { ...this.#size, width: this.#minWidth };
-      const bounds = window.getBounds();
-      this.#place(bounds.x, bounds.y);
-      this.ensureOnScreen();
+      if (window.isVisible()) this.ensureOnScreen();
     }
   }
 
@@ -210,7 +208,9 @@ export class WidgetController {
   }
 
   #place(x: number, y: number): void {
-    this.getWindow()?.setBounds({ x: Math.round(x), y: Math.round(y), ...this.#size }, false);
+    const window = this.getWindow();
+    if (!window) return;
+    setBoundsIfChanged(window, { x: Math.round(x), y: Math.round(y), ...this.#size }, false);
   }
 
   ensureOnScreen(): void {
@@ -222,7 +222,7 @@ export class WidgetController {
       y: Math.round(bounds.y + bounds.height / 2),
     });
     const fit = fitOnScreen({ ...bounds, ...this.#size }, display.workArea);
-    if (fit.x !== bounds.x || fit.y !== bounds.y) this.#place(fit.x, fit.y);
+    this.#place(fit.x, fit.y);
   }
 
   #syncBounds(): void {
@@ -235,7 +235,7 @@ export class WidgetController {
       this.#size = { width, height };
     }
     if (width !== bounds.width || height !== bounds.height) {
-      window.setBounds({ ...bounds, width, height }, false);
+      setBoundsIfChanged(window, { ...bounds, width, height }, false);
     }
     this.#saveState();
   }

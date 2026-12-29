@@ -11,6 +11,8 @@ class FakeWindow {
   loading = true;
   size: [number, number] = [420, 340];
   position: [number, number] = [0, 0];
+  contentSizeCalls: Array<[number, number]> = [];
+  positionCalls: Array<[number, number]> = [];
   sent: Array<{ channel: string; payload: unknown }> = [];
   #listeners = new Map<string, Array<(...args: unknown[]) => void>>();
   #loadListeners: Array<() => void> = [];
@@ -51,6 +53,7 @@ class FakeWindow {
   }
 
   setContentSize(width: number, height: number): void {
+    this.contentSizeCalls.push([width, height]);
     this.size = [width, height];
   }
 
@@ -59,7 +62,12 @@ class FakeWindow {
   }
 
   setPosition(x: number, y: number): void {
+    this.positionCalls.push([x, y]);
     this.position = [x, y];
+  }
+
+  getPosition(): [number, number] {
+    return this.position;
   }
 
   destroy(): void {
@@ -207,5 +215,26 @@ describe('ShieldWindowController', () => {
     expect(window.destroyed).toBe(true);
     expect(controller.getWindow()).toBeNull();
     expect(controller.isVisible()).toBe(false);
+  });
+
+  it('skips resize and position changes that leave the shield where it is', () => {
+    const { controller, windows } = createHarness();
+    controller.show(DATA);
+    const window = windows[0]!;
+    window.finishLoad();
+    controller.ready();
+    expect(window.contentSizeCalls).toEqual([]);
+    expect(window.positionCalls).toEqual([]);
+
+    controller.resize(340);
+    expect(window.contentSizeCalls).toEqual([]);
+    expect(window.positionCalls).toEqual([]);
+    expect(window.visible).toBe(true);
+
+    controller.resize(520);
+    controller.resize(520);
+    expect(window.contentSizeCalls).toEqual([[420, 520]]);
+    expect(window.positionCalls).toEqual([[510, 127]]);
+    expect(window.visible).toBe(true);
   });
 });
