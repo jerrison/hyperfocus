@@ -154,15 +154,9 @@ export async function launchApp(
       await expect(welcome).toBeHidden();
     }
   }
-  // Let the OS settle any initial window tiling before pinning a deterministic size.
-  await page.waitForTimeout(1500);
-  await app.evaluate(({ BrowserWindow }, size) => {
-    const win =
-      BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Superfocus') ??
-      BrowserWindow.getAllWindows()[0];
-    win?.setBounds({ x: 20, y: 20, width: size.width, height: size.height });
-  }, VIEWPORT);
-  // Small CI displays clamp the native window, so pin the renderer viewport too.
+  // Pin the renderer viewport with CDP instead of resizing the native window:
+  // tiling window managers own the native frame and re-tile any JS setBounds,
+  // and Electron 45.8.2 on macOS 27 crashes in AppKit when the two race.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: VIEWPORT.width,
