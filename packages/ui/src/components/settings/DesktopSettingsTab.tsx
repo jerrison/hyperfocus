@@ -7,6 +7,7 @@ import {
   acceleratorFromKeyEvent,
   defaultPrivacyBlocklist,
   defaultShortcuts,
+  TRACKING_DEFAULT_HINTS,
   effectiveShortcuts,
   findShortcutConflict,
   formatAccelerator,
@@ -230,6 +231,11 @@ export function DesktopSettingsTab() {
 
   const blocklist: PrivacyBlocklist = trackingPrefs?.blocklist ?? defaultPrivacyBlocklist;
   const blocklistReady = !bridge?.tracking || trackingPrefs !== null;
+  const visibleBlockedIdentifiers = resolveBlockedIdentifiers(blocklist).filter((identifier) => {
+    if (!blocklist.useDefaults) return true;
+    const custom = blocklist.blockedIdentifiers.some((item) => normalizeIdentifier(item) === identifier);
+    return !custom || !TRACKING_DEFAULT_HINTS.some((hint) => identifier.includes(hint));
+  });
   const screenStatus = trackingPrefs
     ? trackingPrefs.screenGranted
       ? 'Granted'
@@ -481,7 +487,7 @@ export function DesktopSettingsTab() {
             </div>
             {blocklistReady ? (
               <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Blocked apps">
-                {resolveBlockedIdentifiers(blocklist).map((identifier) => {
+                {visibleBlockedIdentifiers.map((identifier) => {
                   const custom = blocklist.blockedIdentifiers.some(
                     (item) => normalizeIdentifier(item) === identifier,
                   );

@@ -282,7 +282,10 @@ test('records idle spans, fills idle time, persists blocklist edits, stops captu
 
   const settingsAgain = await openSettings(page);
   await expect(settingsAgain.getByText('Privacy blocklist')).toBeVisible();
-  await expect(settingsAgain.getByRole('button', { name: 'Remove 1Password from privacy blocklist' })).toBeVisible();
+  await expect(settingsAgain.getByText('1Password', { exact: true }).first()).toBeVisible();
+  await expect(
+    settingsAgain.getByRole('button', { name: 'Remove 1Password from privacy blocklist' }),
+  ).toHaveCount(0);
   const select = settingsAgain.getByLabel('Add blocked app');
   await expect(select.getByRole('option', { name: 'Safari' })).toBeAttached();
   await select.selectOption('com.apple.Safari');
@@ -494,7 +497,14 @@ test('requests permissions when denied and does not capture without them', async
   await setView(page, 'Day');
   const settings = await openSettings(page);
   await expect(settings.getByText(/Screen Recording: Denied · Accessibility: Not granted/)).toBeVisible();
-  await expect(settings.getByRole('button', { name: 'Remove 1Password from privacy blocklist' })).toBeVisible();
+  await expect(settings.getByRole('switch', { name: 'Use default privacy list' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(settings.getByText('1Password', { exact: true }).first()).toBeVisible();
+  await expect(
+    settings.getByRole('button', { name: 'Remove 1Password from privacy blocklist' }),
+  ).toHaveCount(0);
 
   await settings.getByRole('button', { name: 'Request Screen Recording', exact: true }).click();
   await expectToast(page, 'Screen Recording still needed');

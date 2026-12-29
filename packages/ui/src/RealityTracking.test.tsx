@@ -433,6 +433,35 @@ describe('Reality Tracking settings', () => {
     await waitFor(() => expect(tracking.bridge.toggleAutoTracking).toHaveBeenCalledTimes(1));
   });
 
+  it('shows default-covered apps as non-removable until the default list is turned off', async () => {
+    const storage = new MemoryStorageAdapter();
+    const blocklist: PrivacyBlocklist = {
+      blockedIdentifiers: ['com.1password.1password'],
+      urlPatterns: [],
+      useDefaults: true,
+    };
+    const tracking = trackingBridge({ blocklist });
+    renderApp({ storage, bridge: createTestBridge({ tracking: tracking.bridge }) });
+    const dialog = await openDesktopTab();
+    await within(dialog).findByText('Privacy blocklist');
+    await waitFor(() => expect(within(dialog).getAllByText('1Password')).toHaveLength(1));
+    expect(
+      within(dialog).queryByRole('button', { name: 'Remove 1Password from privacy blocklist' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Use default privacy list' }));
+    await waitFor(() => expect(tracking.getBlocklist().useDefaults).toBe(false));
+    const remove = await within(dialog).findByRole('button', {
+      name: 'Remove 1Password from privacy blocklist',
+    });
+    fireEvent.click(remove);
+    await waitFor(() => expect(tracking.getBlocklist().blockedIdentifiers).toEqual([]));
+    expect(tracking.bridge.setPrivacyBlocklist).toHaveBeenLastCalledWith({
+      blockedIdentifiers: [],
+      urlPatterns: [],
+      useDefaults: false,
+    });
+  });
+
   it('waits for tracking prefs before allowing privacy blocklist edits', async () => {
     const storage = new MemoryStorageAdapter();
     let resolvePrefs: (prefs: TrackingPrefs) => void = () => undefined;
