@@ -279,7 +279,7 @@ test('starts planning the next season from the wrap flow with current goals pres
   });
 });
 
-test('kicks off season planning from the top bar when there is no active season', async () => {
+test('kicks off coaching from the top bar and season planning from the Season page when there is no active season', async () => {
   session = await launchApp();
   const { page } = session;
   const region = await openSeason(page);
@@ -287,6 +287,12 @@ test('kicks off season planning from the top bar when there is no active season'
   await expect(region.getByRole('heading', { name: "Let's kick off your Season" })).toBeVisible();
 
   await page.getByRole('banner').getByRole('button', { name: 'Kick off your Season', exact: true }).click();
+  const kickoff = page.getByRole('dialog', { name: 'Season kickoff' });
+  await expect(kickoff).toBeVisible();
+  await kickoff.getByRole('button', { name: 'Close kickoff', exact: true }).click();
+  await expect(kickoff).toHaveCount(0);
+
+  await region.getByRole('button', { name: 'Kick off your Season', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Plan your season' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('Step 1 of 7');
