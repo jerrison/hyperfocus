@@ -753,7 +753,12 @@ export function applyContainedBlockMoves(
     }
     const finalRule =
       remainingCount !== null
-        ? withRecurrenceCount(rule, Math.max(1, mappedDates.size + generatedExceptionCount))
+        ? withRecurrenceCount(
+            rule,
+            parseRecurrence(rule)?.weekdays
+              ? Math.max(1, mappedDates.size + generatedExceptionCount)
+              : remainingCount,
+          )
         : rule;
     const exceptionDates = [...exceptions].sort();
     if (split.before) {

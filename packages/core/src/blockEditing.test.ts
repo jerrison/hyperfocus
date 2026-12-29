@@ -820,6 +820,39 @@ describe('recurrence expansion and scopes', () => {
     ]);
   });
 
+  it('keeps the remaining count of a counted daily contained series when following shifts', () => {
+    const protectedBlock = weekdayProtected();
+    const daily = createBlock({
+      title: 'Daily block',
+      dateKey: MONDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=DAILY;COUNT=10',
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, daily],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: THURSDAY, startMinutes: 9 * 60, endMinutes: 11 * 60 },
+      'following',
+    );
+    const occurrences = expandBlocks(mutation.save, MONDAY, '2027-01-10').filter(
+      (item) => item.block.title === 'Daily block',
+    );
+    expect(occurrences.map((item) => item.dateKey)).toEqual([
+      MONDAY,
+      TUESDAY,
+      THURSDAY,
+      FRIDAY,
+      '2026-12-26',
+      '2026-12-27',
+      '2026-12-28',
+      '2026-12-29',
+      '2026-12-30',
+      '2026-12-31',
+    ]);
+  });
+
   it('moves contained blocks near the dragged occurrence when an old protected series shifts', () => {
     const protectedBlock = createBlock({
       title: 'Deep work',
