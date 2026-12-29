@@ -570,6 +570,27 @@ export type CoachSettings = z.infer<typeof coachSettingsSchema>;
 
 export const defaultCoachSettings: CoachSettings = coachSettingsSchema.parse({});
 
+export const transcriptionProviderModeSchema = z.enum(['local', 'openai-compatible']);
+export type TranscriptionProviderMode = z.infer<typeof transcriptionProviderModeSchema>;
+
+export const transcriptionProviderSettingsSchema = z.object({
+  mode: transcriptionProviderModeSchema.default('local'),
+  baseUrl: z.string().default(''),
+  model: z.string().default(''),
+  apiKey: z.string().default(''),
+});
+export type TranscriptionProviderSettings = z.infer<typeof transcriptionProviderSettingsSchema>;
+
+export const defaultTranscriptionProviderSettings: TranscriptionProviderSettings =
+  transcriptionProviderSettingsSchema.parse({});
+
+export const journalSettingsSchema = z.object({
+  transcription: transcriptionProviderSettingsSchema.default(defaultTranscriptionProviderSettings),
+});
+export type JournalSettings = z.infer<typeof journalSettingsSchema>;
+
+export const defaultJournalSettings: JournalSettings = journalSettingsSchema.parse({});
+
 export const profileSettingsSchema = z.object({
   displayName: z.string().default('Friend'),
   email: z.string().default(''),
@@ -628,6 +649,7 @@ export const appSettingsSchema = z.object({
   time: timeSettingsSchema.default(defaultTimeSettings),
   sidebarTasksShortcut: z.boolean().default(true),
   coach: coachSettingsSchema.default(defaultCoachSettings),
+  journal: journalSettingsSchema.default(defaultJournalSettings),
   desktop: desktopAppSettingsSchema.default(defaultDesktopAppSettings),
   privacy: privacySettingsSchema.default(defaultPrivacySettings),
   onboarding: onboardingStateSchema.default(defaultOnboardingState),

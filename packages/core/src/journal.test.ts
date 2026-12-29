@@ -88,6 +88,37 @@ describe('journal entries', () => {
     expect(renderJournalHtml('Line one\nLine two')).toBe('<p>Line one<br />Line two</p>');
   });
 
+  it('renders markdown escapes, task lists, links and code without corrupting them', () => {
+    const html = renderJournalHtml(
+      '2 \\* 3 and \\[note\\] and a <tag>\n\n- [ ] open item\n- [x] done item\n\n[docs](https://example.com/a__b__c) and `a*b*c`',
+      'markdown',
+    );
+    expect(html).toContain('<p>2 * 3 and [note] and a &lt;tag&gt;</p>');
+    expect(renderJournalHtml('a &lt;b&gt; &amp; c', 'markdown')).toBe('<p>a &lt;b&gt; &amp; c</p>');
+    expect(html).toContain('<ul class="journal-task-list"><li class="journal-task-item"><input type="checkbox" disabled /> <span>open item</span></li>');
+    expect(html).toContain('<input type="checkbox" disabled checked /> <span>done item</span>');
+    expect(html).toContain('<a href="https://example.com/a__b__c" target="_blank" rel="noopener noreferrer">docs</a>');
+    expect(html).toContain('<code>a*b*c</code>');
+    expect(html).not.toContain('<u>b</u>');
+  });
+
+  it('resolves nested inline code and escapes inside link labels and decodes href entities', () => {
+    const html = renderJournalHtml(
+      '[`code` and a \\* b](https://example.com/?a=1&amp;b=2) and \\`not code\\`',
+      'markdown',
+    );
+    expect(html).toContain('<a href="https://example.com/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">');
+    expect(html).toContain('<code>code</code> and a * b</a>');
+    expect(html).toContain('and `not code`');
+    expect(html).not.toContain('<code>not code</code>');
+  });
+
+  it('renders hard breaks and consecutive paragraph lines', () => {
+    expect(renderJournalHtml('line one\\\nline two\n\nnext paragraph', 'markdown')).toBe(
+      '<p>line one<br />line two</p><p>next paragraph</p>',
+    );
+  });
+
   it('exports and re-imports its own JSON without duplicates', async () => {
     const local = store();
     const first = createJournalEntry({ body: 'First entry', date: '2026-12-20', now: NOW });
@@ -134,9 +165,10 @@ describe('journal entries', () => {
     const daylio = 'full_date,date,weekday,mood,activities,note_title,note\n2026-12-03,03/12/2026,Thursday,good,"","",Had a calm day\n2026-12-04,04/12/2026,Friday,ok,"","",\n';
     const daylioResult = parseJournalImport('daylio-export.csv', daylio);
     expect(daylioResult.format).toBe('daylio');
-    expect(daylioResult.entries).toHaveLength(1);
-    expect(daylioResult.entries[0]?.body).toBe('Had a calm day');
-    expect(daylioResult.skipped).toBe(1);
+    expect(daylioResult.entries).toHaveLength(2);
+    expect(daylioResult.entries[0]?.body).toBe('Had a calm day\nMood: good');
+    expect(daylioResult.entries[1]?.body).toBe('Mood: ok');
+    expect(daylioResult.skipped).toBe(0);
 
     const markdown = '# 2026-12-05\n\nMorning pages.\n\n# 2026-12-06\n\nEvening reflection.';
     const markdownResult = parseJournalImport('obsidian-export.md', markdown);

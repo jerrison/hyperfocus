@@ -21,6 +21,7 @@ export type CalendarView = 'day' | 'threeDays' | 'week' | 'month';
 export type SeasonFlow = 'plan' | 'wrap' | 'restart';
 export type SettingsTab =
   | 'general'
+  | 'journal'
   | 'coach'
   | 'blocking'
   | 'budget'

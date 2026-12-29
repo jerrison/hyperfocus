@@ -205,6 +205,48 @@ async function main() {
   await composer.waitFor({ state: 'hidden' });
   await page.getByText('Android E2E journal note').waitFor();
 
+  await page.getByRole('button', { name: 'Brain dump' }).click();
+  const ocrDump = page.getByTestId('overlay-braindump');
+  await ocrDump.waitFor();
+  const ocrPng = await page.evaluate(() => {
+    const canvas = globalThis.document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 260;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#000000';
+    ctx.font = 'bold 64px Helvetica, Arial, sans-serif';
+    ctx.fillText('Call the plumber tomorrow', 30, 100);
+    ctx.fillText('for 30m', 30, 200);
+    return canvas.toDataURL('image/png');
+  });
+  await ocrDump.getByLabel('Brain dump screenshot').setInputFiles({
+    name: 'ocr-note.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(ocrPng.split(',')[1] ?? '', 'base64'),
+  });
+  await waitFor(
+    'OCR text added to brain dump',
+    async () => {
+      const value = await ocrDump.getByLabel('Brain dump text').inputValue();
+      return /call the plumber/i.test(value) && /tomorrow/i.test(value);
+    },
+    45_000,
+    1000
+  );
+  const ocrDrafts = ocrDump.getByRole('list', { name: 'Brain dump drafts' });
+  await waitFor('OCR draft parsed', async () => (await ocrDrafts.getByRole('listitem').count()) === 1, 15_000);
+  await waitFor('OCR highlights shown', async () => (await ocrDump.locator('[data-highlight-kind="date"]').count()) > 0, 10_000);
+  const estimateChip = ocrDump.getByRole('button', { name: /^Draft estimate:/ }).first();
+  await estimateChip.click();
+  await ocrDump.getByRole('group', { name: 'Edit draft estimate' }).getByRole('button', { name: '1h', exact: true }).click();
+  await ocrDump.getByRole('button', { name: 'Draft estimate: 1h' }).waitFor();
+  await page.waitForTimeout(300);
+  screenshot('android-04b-braindump-ocr.png');
+  await ocrDump.getByRole('button', { name: 'Close brain dump' }).click();
+  await ocrDump.waitFor({ state: 'hidden' });
+
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Stats', exact: true }).click();
   await page.getByRole('region', { name: 'Stats' }).waitFor();
   await page.waitForTimeout(400);

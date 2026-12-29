@@ -82,3 +82,212 @@
     min-width: 48px;
   }
 }
+
+@layer components {
+  .journal-editor .tiptap {
+    min-height: var(--journal-editor-min-height, 6rem);
+    outline: none;
+    padding: 0.5rem 0.75rem;
+    overflow-wrap: anywhere;
+  }
+
+  .journal-editor .tiptap p {
+    margin: 0 0 0.375rem;
+  }
+
+  .journal-editor .tiptap p:last-child {
+    margin-bottom: 0;
+  }
+
+  .journal-editor .tiptap p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    color: var(--muted-foreground);
+    pointer-events: none;
+  }
+
+  .journal-editor .tiptap h1 {
+    margin: 0.25rem 0 0.375rem;
+    font-size: 1.375rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .journal-editor .tiptap h2 {
+    margin: 0.25rem 0 0.375rem;
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .journal-editor .tiptap h3 {
+    margin: 0.25rem 0 0.375rem;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .journal-editor .tiptap ul,
+  .journal-editor .tiptap ol {
+    margin: 0.25rem 0 0.375rem;
+    padding-left: 1.25rem;
+  }
+
+  .journal-editor .tiptap ul {
+    list-style: disc;
+  }
+
+  .journal-editor .tiptap ol {
+    list-style: decimal;
+  }
+
+  .journal-editor .tiptap ul[data-type='taskList'] {
+    list-style: none;
+    padding-left: 0.25rem;
+  }
+
+  .journal-editor .tiptap ul[data-type='taskList'] li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+
+  .journal-editor .tiptap ul[data-type='taskList'] li > label {
+    margin-top: 0.2rem;
+  }
+
+  .journal-editor .tiptap ul[data-type='taskList'] li > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .journal-editor .tiptap ul[data-type='taskList'] p {
+    margin: 0;
+  }
+
+  .journal-editor .tiptap a {
+    color: var(--primary);
+    text-decoration: underline;
+  }
+
+  .journal-editor .tiptap strong {
+    font-weight: 600;
+  }
+
+  .journal-editor .tiptap em {
+    font-style: italic;
+  }
+
+  .journal-editor .tiptap code {
+    border-radius: 0.25rem;
+    background: var(--muted);
+    padding: 0.0625rem 0.25rem;
+    font-family: var(--sf-font-mono, ui-monospace, monospace);
+    font-size: 0.8125rem;
+  }
+
+  .journal-body p {
+    margin: 0 0 0.5rem;
+  }
+
+  .journal-body p:last-child {
+    margin-bottom: 0;
+  }
+
+  .journal-body h1,
+  .journal-body h2,
+  .journal-body h3,
+  .journal-body h4,
+  .journal-body h5,
+  .journal-body h6 {
+    margin: 0.5rem 0 0.375rem;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .journal-body h1 {
+    font-size: 1.25rem;
+  }
+
+  .journal-body h2 {
+    font-size: 1.125rem;
+  }
+
+  .journal-body h3 {
+    font-size: 1rem;
+  }
+
+  .journal-body ul,
+  .journal-body ol {
+    margin: 0.25rem 0 0.5rem;
+    padding-left: 1.25rem;
+  }
+
+  .journal-body ul {
+    list-style: disc;
+  }
+
+  .journal-body ol {
+    list-style: decimal;
+  }
+
+  .journal-body ul.journal-task-list {
+    list-style: none;
+    padding-left: 0;
+  }
+
+  .journal-body .journal-task-item {
+    display: flex;
+    align-items: baseline;
+    gap: 0.375rem;
+  }
+
+  .journal-body .journal-task-item input {
+    accent-color: var(--primary);
+  }
+
+  .journal-body blockquote {
+    margin: 0.375rem 0;
+    border-left: 2px solid var(--border-strong);
+    padding-left: 0.75rem;
+    color: var(--muted-foreground);
+  }
+
+  .journal-body a {
+    color: var(--primary);
+    text-decoration: underline;
+  }
+
+  .journal-body code {
+    border-radius: 0.25rem;
+    background: var(--muted);
+    padding: 0.0625rem 0.25rem;
+  }
+
+  .journal-body .journal-photo {
+    margin: 0.5rem 0 0;
+  }
+
+  .journal-body .journal-photo img {
+    display: block;
+    max-width: 100%;
+    max-height: 24rem;
+    border-radius: 0.75rem;
+    object-fit: contain;
+  }
+
+  .journal-body .journal-voice {
+    margin: 0.5rem 0 0;
+  }
+
+  .journal-body .journal-voice audio {
+    width: 100%;
+  }
+
+  .journal-body .journal-voice figcaption {
+    margin-top: 0.25rem;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+  }
+}

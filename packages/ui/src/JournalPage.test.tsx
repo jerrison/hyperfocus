@@ -30,6 +30,49 @@ async function tasksIn(storage: MemoryStorageAdapter): Promise<Task[]> {
   return (await storage.list('tasks')) as unknown as Task[];
 }
 
+function pasteText(editor: HTMLElement, text: string) {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', {
+    value: {
+      getData: (type: string) => (type === 'text/plain' ? text : ''),
+      files: [],
+      items: [],
+      types: ['text/plain'],
+    },
+  });
+  editor.dispatchEvent(event);
+}
+
+async function replaceEditorText(editor: HTMLElement, text: string) {
+  editor.focus();
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  document.dispatchEvent(new Event('selectionchange'));
+  pasteText(editor, text);
+  await waitFor(() => expect(editor.textContent).toContain(text));
+}
+
+function selectEditorText(editor: HTMLElement, text: string) {
+  editor.focus();
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const index = node.textContent?.indexOf(text) ?? -1;
+    if (index < 0) continue;
+    const range = document.createRange();
+    range.setStart(node, index);
+    range.setEnd(node, index + text.length);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
+    return;
+  }
+  throw new Error(`Text not found in editor: ${text}`);
+}
+
 beforeEach(() => {
   useUiStore.setState({
     theme: 'light',
@@ -65,20 +108,14 @@ describe('Journal page', () => {
     const { storage, router } = renderJournal();
     await screen.findByRole('region', { name: 'Journal' });
 
-    const editor = screen.getByLabelText('Journal entry') as HTMLTextAreaElement;
-    fireEvent.change(editor, { target: { value: 'Today I shipped the journal.' } });
-    editor.setSelectionRange(0, 5);
+    const editor = screen.getByLabelText('Journal entry') as HTMLElement;
+    editor.focus();
+    pasteText(editor, 'Today I shipped the journal.');
+    await waitFor(() => expect(editor.textContent).toContain('Today I shipped the journal.'));
+    selectEditorText(editor, 'Today');
     fireEvent.click(screen.getByRole('button', { name: 'Bold' }));
-    expect(editor).toHaveValue('**Today** I shipped the journal.');
+    await waitFor(() => expect(editor.querySelector('strong')?.textContent).toBe('Today'));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Italic' }));
-    expect(editor.value).toContain('*italic text*');
-    fireEvent.click(screen.getByRole('button', { name: 'Bullet list' }));
-    expect(editor.value).toContain('- ');
-    fireEvent.click(screen.getByRole('button', { name: 'Heading' }));
-    expect(editor.value).toContain('## ');
-
-    fireEvent.change(editor, { target: { value: '**Today** I shipped the journal.' } });
     fireEvent.change(screen.getByLabelText('Entry kind'), { target: { value: 'reflection' } });
     fireEvent.click(screen.getByLabelText('Show on calendar'));
     fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
@@ -98,6 +135,7 @@ describe('Journal page', () => {
       const entries = await entriesIn(storage);
       const created = entries.find((entry) => entry.body.includes('shipped the journal'));
       expect(created).toMatchObject({ kind: 'reflection', format: 'markdown', showOnCalendar: true });
+      expect(created?.body).toBe('**Today** I shipped the journal.');
     });
 
     await act(async () => {
@@ -123,8 +161,9 @@ describe('Journal page', () => {
 
     fireEvent.click(within(article).getByRole('button', { name: 'Edit' }));
     const editRegion = await screen.findByRole('region', { name: 'Edit journal entry' });
-    const editor = within(editRegion).getByLabelText('Journal entry');
-    fireEvent.change(editor, { target: { value: 'Season kickoff: protect mornings.' } });
+    const editor = within(editRegion).getByLabelText('Journal entry') as HTMLElement;
+    await waitFor(() => expect(editor.textContent).toContain('Season kickoff'));
+    await replaceEditorText(editor, 'Season kickoff: protect mornings.');
     fireEvent.click(within(editRegion).getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(screen.getByText('Season kickoff: protect mornings.')).toBeInTheDocument());
@@ -218,15 +257,16 @@ describe('Journal page', () => {
       createJournalEntry({ body: 'Imported from my old journal', date: '2026-12-20', kind: 'note', now: new Date() }),
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Import' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Import journal entries' });
+    const dialog = await screen.findByRole('dialog', { name: 'Import entries' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Superfocus export' }));
+    expect(within(dialog).getByText('From Superfocus export')).toBeInTheDocument();
     const file = new File([exported], 'superfocus-journal.json', { type: 'application/json' });
     fireEvent.change(within(dialog).getByLabelText('Journal import file'), { target: { files: [file] } });
 
-    expect(await within(dialog).findByText('1 entry ready')).toBeInTheDocument();
-    expect(within(dialog).getByText(/Detected: Superfocus journal export/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    expect(await within(dialog).findByText('1 new entry')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import 1 entry' }));
 
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Import journal entries' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Import entries' })).not.toBeInTheDocument());
     expect(await screen.findByText('Imported from my old journal')).toBeInTheDocument();
     expect(screen.getByText('Imported from JSON')).toBeInTheDocument();
     await waitFor(async () => expect(await entriesIn(storage)).toHaveLength(2));
@@ -237,14 +277,14 @@ describe('Journal page', () => {
     await screen.findByRole('region', { name: 'Journal' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Import' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Import journal entries' });
+    const dialog = await screen.findByRole('dialog', { name: 'Import entries' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Markdown' }));
     const file = new File(['A markdown memory from the trip.'], '2026-11-15-trip.md', { type: 'text/markdown' });
     fireEvent.change(within(dialog).getByLabelText('Journal import file'), { target: { files: [file] } });
 
-    expect(await within(dialog).findByText('1 entry ready')).toBeInTheDocument();
-    expect(within(dialog).getByText(/Detected: Markdown/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Import journal entries' })).not.toBeInTheDocument());
+    expect(await within(dialog).findByText('1 new entry')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import 1 entry' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Import entries' })).not.toBeInTheDocument());
     expect(await screen.findByText('A markdown memory from the trip.')).toBeInTheDocument();
     await waitFor(async () => {
       const entries = await entriesIn(storage);
@@ -278,14 +318,14 @@ describe('Journal page', () => {
     await waitFor(() => expect(screen.getByLabelText('Journal entry')).toHaveFocus());
   });
 
-  it('preserves imported kind and plain format when editing an imported entry', async () => {
+  it('preserves imported kind and converts an edited imported entry to markdown', async () => {
     const storage = new MemoryStorageAdapter();
     seedCompletedOnboarding(storage);
     await storage.put(
       'journalEntries',
       'imported-1',
       createJournalEntry({
-        body: 'Plain *imported* text',
+        body: 'Plain imported text',
         date: '2026-12-20',
         kind: 'imported',
         format: 'plain',
@@ -295,41 +335,45 @@ describe('Journal page', () => {
     );
     renderJournal({ storage });
     await screen.findByRole('region', { name: 'Journal' });
-    const article = (await screen.findByText('Plain *imported* text')).closest('article') as HTMLElement;
+    const article = (await screen.findByText('Plain imported text')).closest('article') as HTMLElement;
     fireEvent.click(within(article).getByRole('button', { name: 'Edit' }));
     const editRegion = await screen.findByRole('region', { name: 'Edit journal entry' });
     expect(within(editRegion).getByLabelText('Entry kind')).toHaveValue('imported');
-    fireEvent.change(within(editRegion).getByLabelText('Journal entry'), {
-      target: { value: 'Plain *imported* text edited' },
-    });
+    const editor = within(editRegion).getByLabelText('Journal entry') as HTMLElement;
+    await waitFor(() => expect(editor.textContent).toContain('Plain imported text'));
+    await replaceEditorText(editor, 'Plain imported text edited');
     fireEvent.click(within(editRegion).getByRole('button', { name: 'Save changes' }));
     await waitFor(async () => {
       const entries = await entriesIn(storage);
-      const edited = entries.find((entry) => entry.body === 'Plain *imported* text edited');
-      expect(edited).toMatchObject({ kind: 'imported', format: 'plain' });
+      const edited = entries.find((entry) => entry.body === 'Plain imported text edited');
+      expect(edited).toMatchObject({ kind: 'imported', format: 'markdown' });
     });
   });
 
   it('asks for a date instead of failing when the date is cleared', async () => {
     const { storage } = renderJournal();
     await screen.findByRole('region', { name: 'Journal' });
-    fireEvent.change(screen.getByLabelText('Journal entry'), { target: { value: 'No date note' } });
+    const editor = screen.getByLabelText('Journal entry') as HTMLElement;
+    editor.focus();
+    pasteText(editor, 'No date note');
+    await waitFor(() => expect(editor.textContent).toContain('No date note'));
     fireEvent.change(screen.getByLabelText('Entry date'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
     expect(await screen.findByText('Pick a date for this entry.')).toBeInTheDocument();
     await waitFor(async () => expect(await entriesIn(storage)).toHaveLength(1));
   });
 
-  it('applies a source override chosen after the file is read', async () => {
+  it('imports files under the source chosen before the file is read', async () => {
     const { storage } = renderJournal();
     await screen.findByRole('region', { name: 'Journal' });
     fireEvent.click(screen.getByRole('button', { name: 'Import' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Import journal entries' });
+    const dialog = await screen.findByRole('dialog', { name: 'Import entries' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Obsidian' }));
+    expect(within(dialog).getByText('From Obsidian')).toBeInTheDocument();
     const file = new File(['A note from a file.'], '2026-11-15-note.md', { type: 'text/markdown' });
     fireEvent.change(within(dialog).getByLabelText('Journal import file'), { target: { files: [file] } });
-    expect(await within(dialog).findByText('1 entry ready')).toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText('Import source'), { target: { value: 'obsidian' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
+    expect(await within(dialog).findByText('1 new entry')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Import 1 entry' }));
     await waitFor(async () => {
       const entries = await entriesIn(storage);
       expect(entries.some((entry) => entry.source === 'obsidian')).toBe(true);

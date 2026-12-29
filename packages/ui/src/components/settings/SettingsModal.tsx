@@ -51,6 +51,7 @@ import { BudgetSettingsTab } from './BudgetSettingsTab';
 import { CoachSettingsTab } from './CoachSettingsTab';
 import { DesktopSettingsTab } from './DesktopSettingsTab';
 import { ImportTasksTab } from './ImportTasksTab';
+import { JournalSettingsTab } from './JournalSettingsTab';
 import { TopThingSettingsTab } from './TopThingSettingsTab';
 
 const TIMEZONES = [
@@ -919,6 +920,7 @@ function LegalTab() {
 
 const TAB_ITEMS: readonly { id: SettingsTab; label: string; icon: typeof Settings; desktopOnly?: boolean }[] = [
   { id: 'general', label: 'General', icon: Settings },
+  { id: 'journal', label: 'Journal', icon: BookOpen },
   { id: 'coach', label: 'Coach', icon: Sparkles },
   { id: 'blocking', label: 'Distraction Blocking', icon: Shield },
   { id: 'budget', label: 'Attention Budget', icon: Gauge },
@@ -1029,6 +1031,7 @@ export function SettingsModal() {
           </button>
           <div className="pr-8">
             {activeTab === 'general' ? <GeneralTab /> : null}
+            {activeTab === 'journal' ? <JournalSettingsTab /> : null}
             {activeTab === 'coach' ? <CoachSettingsTab /> : null}
             {activeTab === 'blocking' ? <BlockingSettingsTab /> : null}
             {activeTab === 'budget' ? <BudgetSettingsTab /> : null}

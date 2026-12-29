@@ -64,6 +64,77 @@ describe('braindump', () => {
     expect(empty.drafts).toEqual([]);
   });
 
+  it('returns highlight spans for parsed titles, dates, durations and goals', () => {
+    const input = [
+      '- Backtest PMT strategy v4 for 90 min by friday',
+      'Email Sam about the invoice tomorrow #health',
+      'Call Dr. Smith tomorrow. Plan offsite by 2026-12-30 for 2h #backtest',
+    ].join('\n');
+    const result = parseBraindump(input, { goals: goals(), todayKey: '2026-12-26' });
+    expect(result.drafts).toHaveLength(4);
+    const byDraft = (key: string) => result.highlights.filter((highlight) => highlight.draftKey === key);
+    const first = byDraft('draft-0');
+    expect(first.map((item) => [item.kind, item.text])).toEqual(
+      expect.arrayContaining([
+        ['title', 'Backtest PMT strategy v4'],
+        ['duration', 'for 90 min'],
+        ['date', 'by friday'],
+      ]),
+    );
+    const second = byDraft('draft-1');
+    expect(second.map((item) => [item.kind, item.text])).toEqual(
+      expect.arrayContaining([
+        ['title', 'Email Sam about the invoice'],
+        ['date', 'tomorrow'],
+        ['goal', '#health'],
+      ]),
+    );
+    const third = byDraft('draft-2');
+    expect(third.map((item) => [item.kind, item.text])).toEqual(
+      expect.arrayContaining([
+        ['title', 'Call Dr. Smith'],
+        ['date', 'tomorrow'],
+      ]),
+    );
+    const fourth = byDraft('draft-3');
+    expect(fourth.map((item) => [item.kind, item.text])).toEqual(
+      expect.arrayContaining([
+        ['title', 'Plan offsite'],
+        ['duration', 'for 2h'],
+        ['date', 'by 2026-12-30'],
+        ['goal', '#backtest'],
+      ]),
+    );
+    for (const highlight of result.highlights) {
+      expect(input.slice(highlight.start, highlight.end)).toBe(highlight.text);
+      expect(highlight.start).toBeLessThan(highlight.end);
+    }
+  });
+
+  it('splits date highlights around a removed goal token so they do not cover it', () => {
+    const input = 'Call Sam by #health friday';
+    const result = parseBraindump(input, { goals: goals(), todayKey: '2026-12-26' });
+    expect(result.drafts[0]?.title).toBe('Call Sam');
+    const goal = result.highlights.find((highlight) => highlight.kind === 'goal');
+    const dates = result.highlights.filter((highlight) => highlight.kind === 'date');
+    expect(goal?.text).toBe('#health');
+    expect(dates.length).toBeGreaterThan(0);
+    for (const highlight of result.highlights) {
+      expect(input.slice(highlight.start, highlight.end)).toBe(highlight.text);
+    }
+    for (const date of dates) {
+      expect(date.start < (goal?.end ?? 0) && date.end > (goal?.start ?? 0)).toBe(false);
+      expect(date.text).not.toContain('#health');
+    }
+  });
+
+  it('leaves unknown hashtags in the title without a goal highlight', () => {
+    const result = parseBraindump('Ship the beta #mystery tomorrow', { goals: goals(), todayKey: '2026-12-26' });
+    expect(result.drafts[0]?.title).toBe('Ship the beta #mystery');
+    expect(result.highlights.some((highlight) => highlight.kind === 'goal')).toBe(false);
+    expect(result.highlights.find((highlight) => highlight.kind === 'date')?.text).toBe('tomorrow');
+  });
+
   it('applies drafts as tasks in the store', async () => {
     const store = createLocalStore(new MemoryStorageAdapter());
     const goalList = goals();

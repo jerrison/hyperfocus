@@ -1,17 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Camera, Image as ImageIcon, Mic, Square, Trash2, X } from 'lucide-react';
+import { CalendarDays, Camera, Clock, Image as ImageIcon, Mic, Square, Target, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  addDays,
   applyBraindump,
   createJournalEntry,
   parseBraindump,
   toDateKey,
   updateJournalEntry,
   type BraindumpDraft,
+  type BraindumpHighlight,
+  type BraindumpHighlightKind,
   type DateKey,
   type Goal,
-  type GoalId,
   type JournalAttachment,
   type JournalEntry,
 } from '@superfocus/core';
@@ -23,9 +25,51 @@ import { goalIcon, Icon } from '../lib/icons';
 import { useResolvedTheme } from '../state/uiStore';
 import { dataUrlToPhotoAttachment, fileToPhotoAttachment } from './attachments';
 import { formatDateChip, formatMinutesShort, useNow } from './ui';
-import { useSpeechInput } from './useMobileNative';
+import { useNative, useSpeechInput } from './useMobileNative';
 
 const EMPTY_GOALS: Goal[] = [];
+
+const ESTIMATE_OPTIONS = [15, 30, 45, 60, 90, 120] as const;
+
+type DraftField = 'goal' | 'estimate' | 'deadline';
+
+const HIGHLIGHT_CLASSES: Record<BraindumpHighlightKind, string> = {
+  title: 'rounded-sm bg-muted/70',
+  date: 'rounded-sm bg-primary/20',
+  duration: 'rounded-sm bg-warning/25',
+  goal: 'rounded-sm bg-success/20',
+};
+
+function chipClass(active: boolean): string {
+  return cn(
+    'inline-flex items-center rounded-full border px-3 text-caption font-medium transition-colors',
+    active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground',
+  );
+}
+
+function TranscriptHighlights({ text, highlights }: { text: string; highlights: readonly BraindumpHighlight[] }) {
+  const ordered = [...highlights].sort((left, right) => left.start - right.start || left.end - right.end);
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const item of ordered) {
+    const start = Math.max(cursor, Math.min(item.start, text.length));
+    const end = Math.max(start, Math.min(item.end, text.length));
+    if (end <= start) continue;
+    if (start > cursor) parts.push(text.slice(cursor, start));
+    parts.push(
+      <mark
+        key={`${item.draftKey}:${item.kind}:${item.start}`}
+        data-highlight-kind={item.kind}
+        className={cn('text-foreground', HIGHLIGHT_CLASSES[item.kind])}
+      >
+        {text.slice(start, end)}
+      </mark>,
+    );
+    cursor = end;
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return <>{parts}</>;
+}
 
 export interface BraindumpScreenProps {
   initialText?: string | null;
@@ -36,6 +80,7 @@ export interface BraindumpScreenProps {
 export function BraindumpScreen({ initialText, initialImage, onClose }: BraindumpScreenProps) {
   const store = useLocalStore();
   const queryClient = useQueryClient();
+  const native = useNative();
   const now = useNow(60_000);
   const todayKey = toDateKey(now);
   const goals = useGoals().data ?? EMPTY_GOALS;
@@ -45,17 +90,74 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
   const [text, setText] = useState(initialText ?? '');
   const [partial, setPartial] = useState('');
   const [drafts, setDrafts] = useState<BraindumpDraft[]>([]);
+  const [highlights, setHighlights] = useState<BraindumpHighlight[]>([]);
   const [skippedLines, setSkippedLines] = useState(0);
-  const [attachments, setAttachments] = useState<JournalAttachment[]>([]);
+  const [attachments, setAttachmentsState] = useState<JournalAttachment[]>([]);
   const [saving, setSaving] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrNote, setOcrNote] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ key: string; field: DraftField } | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const screenshotInputRef = useRef<HTMLInputElement>(null);
   const savedEntryRef = useRef<JournalEntry | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const ocrQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const ocrSeenRef = useRef(new Set<string>());
+  const ocrPendingRef = useRef(0);
+  const attachmentsRef = useRef<JournalAttachment[]>([]);
+  const setAttachments = (updater: JournalAttachment[] | ((current: JournalAttachment[]) => JournalAttachment[])) => {
+    const next = typeof updater === 'function' ? updater(attachmentsRef.current) : updater;
+    attachmentsRef.current = next;
+    setAttachmentsState(next);
+  };
+  const draftOverridesRef = useRef(new Map<string, Partial<BraindumpDraft>>());
+  const removedDraftKeysRef = useRef(new Set<string>());
+  const lastCombinedTextRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (initialText) setText(initialText);
   }, [initialText]);
+
+  const runOcr = useCallback(
+    (dataUrl: string) => {
+      if (ocrSeenRef.current.has(dataUrl)) return;
+      ocrSeenRef.current.add(dataUrl);
+      ocrPendingRef.current += 1;
+      setOcrBusy(true);
+      ocrQueueRef.current = ocrQueueRef.current.then(async () => {
+        setOcrNote('Reading text from the image…');
+        try {
+          const result = await native.recognizeText(dataUrl);
+          if (!attachmentsRef.current.some((item) => item.dataUrl === dataUrl)) {
+            ocrSeenRef.current.delete(dataUrl);
+            setOcrNote(null);
+            return;
+          }
+          if (!result.available) {
+            ocrSeenRef.current.delete(dataUrl);
+            setOcrNote("Text recognition isn't available here. The image will be saved with your Journal entry.");
+            return;
+          }
+          const recognized = result.text.replace(/\r\n/g, '\n').trim();
+          if (!recognized) {
+            setOcrNote('No text found in that image. It will be saved with your Journal entry.');
+            return;
+          }
+          setText((current) => (current.trim() ? `${current.trim()}\n${recognized}` : recognized));
+          setOcrNote('Text added from the image. Edit it above before adding tasks.');
+        } catch {
+          ocrSeenRef.current.delete(dataUrl);
+          setOcrNote("Couldn't read text from that image. It will be saved with your Journal entry.");
+        } finally {
+          ocrPendingRef.current -= 1;
+          setOcrBusy(ocrPendingRef.current > 0);
+        }
+      });
+    },
+    [native],
+  );
 
   useEffect(() => {
     if (!initialImage) return;
@@ -67,7 +169,8 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
     setAttachments((current) =>
       current.some((item) => item.dataUrl === attachment.dataUrl) ? current : [...current, attachment],
     );
-  }, [initialImage]);
+    runOcr(attachment.dataUrl);
+  }, [initialImage, runOcr]);
 
   const speech = useSpeechInput({
     onPartial: (value) => setPartial(value),
@@ -87,27 +190,53 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (!combinedText.trim()) {
+        lastCombinedTextRef.current = combinedText;
+        draftOverridesRef.current.clear();
+        removedDraftKeysRef.current.clear();
         setDrafts([]);
+        setHighlights([]);
         setSkippedLines(0);
         return;
+      }
+      if (lastCombinedTextRef.current !== combinedText) {
+        lastCombinedTextRef.current = combinedText;
+        draftOverridesRef.current.clear();
+        removedDraftKeysRef.current.clear();
       }
       const parsed = parseBraindump(combinedText, {
         goals,
         todayKey,
         autoAssignGoals: appSettings?.time.autoAssignGoals ?? true,
       });
-      setDrafts(parsed.drafts);
+      const nextDrafts = parsed.drafts
+        .filter((draft) => !removedDraftKeysRef.current.has(draft.key))
+        .map((draft) => {
+          const override = draftOverridesRef.current.get(draft.key);
+          return override ? { ...draft, ...override } : draft;
+        });
+      setDrafts(nextDrafts);
+      setHighlights(parsed.highlights);
       setSkippedLines(parsed.skippedLines);
     }, 120);
     return () => window.clearTimeout(timer);
   }, [combinedText, goals, todayKey, appSettings?.time.autoAssignGoals]);
 
+  useEffect(() => {
+    if (overlayRef.current && textareaRef.current) {
+      overlayRef.current.scrollTop = textareaRef.current.scrollTop;
+    }
+  }, [combinedText]);
+
   const updateDraft = (key: string, patch: Partial<BraindumpDraft>) => {
+    draftOverridesRef.current.set(key, { ...(draftOverridesRef.current.get(key) ?? {}), ...patch });
     setDrafts((current) => current.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
   };
 
   const removeDraft = (key: string) => {
+    removedDraftKeysRef.current.add(key);
+    draftOverridesRef.current.delete(key);
     setDrafts((current) => current.filter((draft) => draft.key !== key));
+    setEditing((current) => (current?.key === key ? null : current));
   };
 
   const addPhoto = async (file: File | undefined) => {
@@ -115,6 +244,7 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
     try {
       const attachment = await fileToPhotoAttachment(file);
       setAttachments((current) => [...current, attachment]);
+      runOcr(attachment.dataUrl);
     } catch {
       toast("Couldn't read that image.");
     }
@@ -122,7 +252,7 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
 
   const addTasks = async () => {
     const ready = drafts.filter((draft) => draft.title.trim().length > 0);
-    if ((ready.length === 0 && attachments.length === 0) || saving) return;
+    if ((ready.length === 0 && attachments.length === 0) || saving || ocrBusy) return;
     setSaving(true);
     try {
       if (attachments.length > 0 || savedEntryRef.current) {
@@ -155,6 +285,11 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
   const goalOptions = useMemo(() => goals.filter((goal) => !goal.archived), [goals]);
   const goalById = new Map(goals.map((goal) => [goal.id, goal]));
   const readyCount = drafts.filter((draft) => draft.title.trim().length > 0).length;
+  const draftKeys = useMemo(() => new Set(drafts.map((draft) => draft.key)), [drafts]);
+  const visibleHighlights = useMemo(
+    () => highlights.filter((item) => draftKeys.has(item.draftKey)),
+    [draftKeys, highlights],
+  );
 
   return (
     <section aria-label="Brain dump" className="flex h-full min-h-0 flex-1 flex-col bg-card">
@@ -185,17 +320,38 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-        <textarea
-          aria-label="Brain dump text"
-          value={combinedText}
-          rows={4}
-          onChange={(event) => {
-            setPartial('');
-            setText(event.target.value);
-          }}
-          placeholder="Say what's on your plate… e.g. two hours on the brand guidelines tomorrow morning, then call Mom on Sunday"
-          className="w-full resize-none rounded-xl border border-border bg-card px-3 py-2.5 text-body text-foreground outline-none placeholder:text-muted-foreground"
-        />
+        <div className="relative">
+          <div
+            ref={overlayRef}
+            aria-hidden="true"
+            data-testid="brain-dump-highlights"
+            className={cn(
+              'pointer-events-none absolute inset-0 overflow-hidden rounded-xl border border-transparent px-3 py-2.5 text-body break-words whitespace-pre-wrap text-foreground',
+              !combinedText && 'invisible',
+            )}
+          >
+            {combinedText ? <TranscriptHighlights text={combinedText} highlights={visibleHighlights} /> : null}
+            {'\n'}
+          </div>
+          <textarea
+            ref={textareaRef}
+            aria-label="Brain dump text"
+            value={combinedText}
+            rows={4}
+            onChange={(event) => {
+              setPartial('');
+              setText(event.target.value);
+            }}
+            onScroll={(event) => {
+              if (overlayRef.current) overlayRef.current.scrollTop = event.currentTarget.scrollTop;
+            }}
+            placeholder="Say what's on your plate… e.g. two hours on the brand guidelines tomorrow morning, then call Mom on Sunday"
+            className={cn(
+              'relative w-full resize-none rounded-xl border border-border bg-transparent px-3 py-2.5 text-body text-foreground outline-none placeholder:text-muted-foreground',
+              combinedText && 'text-transparent [caret-color:var(--foreground)] selection:bg-primary/25',
+            )}
+          />
+        </div>
         {speech.listening ? (
           <p className="mt-1.5 flex items-center gap-1.5 text-caption text-muted-foreground">
             <span className="size-2 animate-pulse rounded-full bg-destructive" />
@@ -203,6 +359,11 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
           </p>
         ) : null}
         {speechError ? <p className="mt-1.5 text-caption text-muted-foreground">{speechError}</p> : null}
+        {ocrBusy || ocrNote ? (
+          <p role="status" aria-live="polite" className="mt-1.5 text-caption text-muted-foreground">
+            {ocrBusy ? 'Reading text from the image…' : ocrNote}
+          </p>
+        ) : null}
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <input
@@ -278,6 +439,12 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
             {drafts.map((draft) => {
               const goal = draft.goalId ? goalById.get(draft.goalId) : undefined;
               const colors = resolveGoalColors(goal?.color, isDark);
+              const editingField = editing?.key === draft.key ? editing.field : null;
+              const goalLabel = goal?.name ?? 'No goal';
+              const estimateLabel = draft.estimatedMinutes ? formatMinutesShort(draft.estimatedMinutes) : '';
+              const deadlineLabel = draft.deadline ? formatDateChip(draft.deadline, todayKey) : '';
+              const toggleField = (field: DraftField) =>
+                setEditing((current) => (current?.key === draft.key && current.field === field ? null : { key: draft.key, field }));
               return (
                 <li key={draft.key} className="rounded-xl border border-border bg-card p-2.5 shadow-sm">
                   <div className="flex items-center gap-2">
@@ -303,55 +470,200 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
                     </button>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-10">
-                    {draft.deadline ? (
-                      <span className="rounded-md bg-secondary px-2 py-1 text-caption text-muted-foreground">
-                        {formatDateChip(draft.deadline, todayKey)}
-                      </span>
-                    ) : null}
-                    {draft.estimatedMinutes ? (
-                      <span className="rounded-md bg-secondary px-2 py-1 text-caption text-muted-foreground">
-                        {formatMinutesShort(draft.estimatedMinutes)}
-                      </span>
-                    ) : null}
-                    <select
-                      aria-label="Draft goal"
-                      value={draft.goalId ?? ''}
-                      onChange={(event) => {
-                        const goalId = (event.target.value || null) as GoalId | null;
-                        const nextGoal = goalOptions.find((item) => item.id === goalId);
-                        updateDraft(draft.key, { goalId, goalName: nextGoal?.name ?? null });
-                      }}
-                      className="h-7 rounded-md border border-border bg-card px-1.5 text-caption text-foreground"
+                    <button
+                      type="button"
+                      aria-label={`Draft goal: ${goalLabel}`}
+                      aria-expanded={editingField === 'goal'}
+                      onClick={() => toggleField('goal')}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 text-caption font-medium text-foreground"
                     >
-                      <option value="">No goal</option>
-                      {goalOptions.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      min={5}
-                      step={5}
-                      aria-label="Draft estimate"
-                      value={draft.estimatedMinutes ?? ''}
-                      onChange={(event) =>
-                        updateDraft(draft.key, { estimatedMinutes: event.target.value ? Number(event.target.value) : null })
-                      }
-                      placeholder="min"
-                      className="h-7 w-16 rounded-md border border-border bg-card px-1.5 text-caption text-foreground"
-                    />
-                    <input
-                      type="date"
-                      aria-label="Draft deadline"
-                      value={draft.deadline ?? ''}
-                      onChange={(event) =>
-                        updateDraft(draft.key, { deadline: (event.target.value || null) as DateKey | null })
-                      }
-                      className="h-7 rounded-md border border-border bg-card px-1.5 text-caption text-foreground"
-                    />
+                      <Target className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                      {goalLabel}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Draft estimate: ${estimateLabel || 'None'}`}
+                      aria-expanded={editingField === 'estimate'}
+                      onClick={() => toggleField('estimate')}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 text-caption font-medium text-foreground"
+                    >
+                      <Clock className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                      {estimateLabel || 'No estimate'}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Draft deadline: ${deadlineLabel || 'None'}`}
+                      aria-expanded={editingField === 'deadline'}
+                      onClick={() => toggleField('deadline')}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-2.5 text-caption font-medium text-foreground"
+                    >
+                      <CalendarDays className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                      {deadlineLabel || 'No deadline'}
+                    </button>
                   </div>
+                  {editingField === 'goal' ? (
+                    <div
+                      role="group"
+                      aria-label="Choose draft goal"
+                      className="mt-2 flex flex-wrap gap-2 rounded-lg border border-border bg-surface-1 p-2"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={!draft.goalId}
+                        onClick={() => {
+                          updateDraft(draft.key, { goalId: null, goalName: null });
+                          setEditing(null);
+                        }}
+                        className={chipClass(!draft.goalId)}
+                      >
+                        No goal
+                      </button>
+                      {goalOptions.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={draft.goalId === item.id}
+                          onClick={() => {
+                            updateDraft(draft.key, { goalId: item.id, goalName: item.name });
+                            setEditing(null);
+                          }}
+                          className={chipClass(draft.goalId === item.id)}
+                        >
+                          {item.name}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {editingField === 'estimate' ? (
+                    <div
+                      role="group"
+                      aria-label="Edit draft estimate"
+                      className="mt-2 flex flex-col gap-2 rounded-lg border border-border bg-surface-1 p-2"
+                    >
+                      <div className="flex flex-wrap gap-2">
+                        {ESTIMATE_OPTIONS.map((minutes) => (
+                          <button
+                            key={minutes}
+                            type="button"
+                            aria-pressed={draft.estimatedMinutes === minutes}
+                            onClick={() => {
+                              updateDraft(draft.key, { estimatedMinutes: minutes });
+                              setEditing(null);
+                            }}
+                            className={chipClass(draft.estimatedMinutes === minutes)}
+                          >
+                            {formatMinutesShort(minutes)}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          aria-pressed={!draft.estimatedMinutes}
+                          onClick={() => {
+                            updateDraft(draft.key, { estimatedMinutes: null });
+                            setEditing(null);
+                          }}
+                          className={chipClass(!draft.estimatedMinutes)}
+                        >
+                          No estimate
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min={5}
+                          step={5}
+                          aria-label="Draft estimate"
+                          value={draft.estimatedMinutes ?? ''}
+                          onChange={(event) =>
+                            updateDraft(draft.key, {
+                              estimatedMinutes: event.target.value ? Number(event.target.value) : null,
+                            })
+                          }
+                          placeholder="Minutes"
+                          className="h-11 w-24 rounded-lg border border-border bg-card px-2 text-body text-foreground"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setEditing(null)}
+                          className="h-11 rounded-full bg-secondary px-3 text-caption font-medium text-foreground"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                  {editingField === 'deadline' ? (
+                    <div
+                      role="group"
+                      aria-label="Edit draft deadline"
+                      className="mt-2 flex flex-col gap-2 rounded-lg border border-border bg-surface-1 p-2"
+                    >
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          aria-pressed={draft.deadline === todayKey}
+                          onClick={() => {
+                            updateDraft(draft.key, { deadline: todayKey });
+                            setEditing(null);
+                          }}
+                          className={chipClass(draft.deadline === todayKey)}
+                        >
+                          Today
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={draft.deadline === addDays(todayKey, 1)}
+                          onClick={() => {
+                            updateDraft(draft.key, { deadline: addDays(todayKey, 1) });
+                            setEditing(null);
+                          }}
+                          className={chipClass(draft.deadline === addDays(todayKey, 1))}
+                        >
+                          Tomorrow
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={draft.deadline === addDays(todayKey, 7)}
+                          onClick={() => {
+                            updateDraft(draft.key, { deadline: addDays(todayKey, 7) });
+                            setEditing(null);
+                          }}
+                          className={chipClass(draft.deadline === addDays(todayKey, 7))}
+                        >
+                          Next week
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={!draft.deadline}
+                          onClick={() => {
+                            updateDraft(draft.key, { deadline: null });
+                            setEditing(null);
+                          }}
+                          className={chipClass(!draft.deadline)}
+                        >
+                          No deadline
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="date"
+                          aria-label="Draft deadline"
+                          value={draft.deadline ?? ''}
+                          onChange={(event) =>
+                            updateDraft(draft.key, { deadline: (event.target.value || null) as DateKey | null })
+                          }
+                          className="h-11 rounded-lg border border-border bg-card px-2 text-body text-foreground"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setEditing(null)}
+                          className="h-11 rounded-full bg-secondary px-3 text-caption font-medium text-foreground"
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}
@@ -376,7 +688,7 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
         </button>
         <button
           type="button"
-          disabled={saving || (readyCount === 0 && attachments.length === 0)}
+          disabled={saving || ocrBusy || (readyCount === 0 && attachments.length === 0)}
           onClick={() => void addTasks()}
           className="h-11 flex-1 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-40"
         >

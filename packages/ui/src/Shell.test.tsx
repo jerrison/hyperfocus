@@ -385,7 +385,7 @@ describe('Journal entry on calendar via storage', () => {
     renderApp({ path: '/journal' });
     await screen.findByRole('region', { name: 'Journal' });
     fireEvent.click(screen.getByRole('button', { name: 'Import' }));
-    await screen.findByRole('dialog', { name: 'Import journal entries' });
+    await screen.findByRole('dialog', { name: 'Import entries' });
     fireEvent.keyDown(window, { key: '?' });
     expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
   });

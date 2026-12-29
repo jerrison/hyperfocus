@@ -379,8 +379,10 @@ function JournalComposerSheet({
 
   const toggleRecording = async () => {
     if (recorder.recording) {
-      const attachment = await recorder.stop();
+      const recording = await recorder.stop();
+      const attachment = recording?.attachment ?? null;
       if (attachment) setAttachments((current) => [...current, attachment]);
+      else if (recording) toast('That voice note is too large to save.');
     } else {
       await recorder.start();
     }

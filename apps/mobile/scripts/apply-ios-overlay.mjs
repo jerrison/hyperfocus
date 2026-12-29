@@ -29,7 +29,7 @@ if (!(await exists(pbxprojPath))) {
 }
 
 const copies = [
-  ['App', 'App', ['App.swift', 'AppDelegate.swift', 'CapacitorView.swift', 'AppShortcuts.swift', 'Entitlements.swift', 'E2ERunner.swift', 'LiveActivityController.swift', 'NotificationController.swift', 'SceneDelegate.swift', 'ScreenTimeController.swift', 'SpeechController.swift', 'SuperfocusNativePlugin.swift', 'Info.plist', 'App.entitlements', 'e2e-helper.js', 'e2e-script.js']],
+  ['App', 'App', ['App.swift', 'AppDelegate.swift', 'CapacitorView.swift', 'AppShortcuts.swift', 'Entitlements.swift', 'E2ERunner.swift', 'LiveActivityController.swift', 'NotificationController.swift', 'SceneDelegate.swift', 'ScreenTimeController.swift', 'SpeechController.swift', 'SuperfocusNativePlugin.swift', 'TextRecognitionController.swift', 'Info.plist', 'App.entitlements', 'e2e-helper.js', 'e2e-script.js']],
   ['Shared', 'Shared', ['SuperfocusIntents.swift']],
   ['SuperfocusWidgets', 'SuperfocusWidgets', ['SuperfocusWidgetsBundle.swift', 'SuperfocusWidgets.swift', 'FocusLiveActivity.swift', 'Info.plist', 'SuperfocusWidgets.entitlements']],
   ['SuperfocusShare', 'SuperfocusShare', ['ShareViewController.swift', 'Info.plist', 'SuperfocusShare.entitlements']],
@@ -146,6 +146,7 @@ const appSwiftFiles = [
   'ScreenTimeController.swift',
   'SpeechController.swift',
   'SuperfocusNativePlugin.swift',
+  'TextRecognitionController.swift',
 ];
 for (const file of appSwiftFiles) {
   addFile(`App/${file}`, { path: file, type: 'sourcecode.swift', group: 'App' });

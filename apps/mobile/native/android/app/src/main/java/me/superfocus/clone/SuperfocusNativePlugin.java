@@ -9,6 +9,8 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Environment;
@@ -24,6 +26,7 @@ import android.view.Window;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.util.Base64;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
@@ -36,6 +39,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -345,6 +352,43 @@ public class SuperfocusNativePlugin extends Plugin {
             vibrator.vibrate(VibrationEffect.createOneShot(Math.max(1, ms), VibrationEffect.DEFAULT_AMPLITUDE));
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void recognizeText(PluginCall call) {
+        String dataUrl = call.getString("dataUrl");
+        String payload = OcrPayload.base64Payload(dataUrl);
+        if (payload == null) {
+            call.reject("No image to read.", "INVALID_IMAGE");
+            return;
+        }
+        Bitmap bitmap;
+        try {
+            byte[] bytes = Base64.decode(payload, Base64.DEFAULT);
+            bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        } catch (Exception exception) {
+            call.reject("No image to read.", "INVALID_IMAGE", exception);
+            return;
+        }
+        if (bitmap == null) {
+            call.reject("No image to read.", "INVALID_IMAGE");
+            return;
+        }
+        TextRecognizer recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        InputImage image = InputImage.fromBitmap(bitmap, 0);
+        recognizer
+            .process(image)
+            .addOnSuccessListener(result -> {
+                JSObject response = new JSObject();
+                response.put("text", result.getText());
+                response.put("available", true);
+                call.resolve(response);
+            })
+            .addOnFailureListener(exception -> call.reject("Could not read text from that image.", "OCR_FAILED", exception))
+            .addOnCompleteListener(task -> {
+                recognizer.close();
+                bitmap.recycle();
+            });
     }
 
     @PluginMethod
