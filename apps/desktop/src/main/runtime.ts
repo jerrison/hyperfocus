@@ -212,6 +212,9 @@ export class DesktopRuntime {
         this.#broadcastStoreChanged(['toolkitSettings']);
       },
       promptAccessibility: () => {
+        const forced = process.env['SUPERFOCUS_TRACKING_FORCE_PERMISSIONS'];
+        if (forced === 'granted') return true;
+        if (forced === 'denied') return false;
         try {
           return systemPreferences.isTrustedAccessibilityClient(true);
         } catch {
