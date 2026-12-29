@@ -297,4 +297,27 @@ do {
     runner.equal(WidgetPlanner.habitURL("h 1")?.absoluteString, "superfocus://task/h%201", "habit link encodes id")
 }
 
+
+// MARK: - ReportNotificationPlanner
+
+do {
+    let first = MobileReportNotification(id: "n1", reportId: "r1", title: "Weekly report ready", body: "Strong week.", url: "superfocus://report/r1")
+    let second = MobileReportNotification(id: "n2", reportId: "r2", title: "Superfocus", body: "A new report is ready.", url: "superfocus://report/r2")
+    runner.equal(ReportNotificationPlanner.identifier(for: "n1"), "sf-report-n1", "report notification identifier")
+    let initial = ReportNotificationPlanner.plan(notifications: [first, second], delivered: [])
+    runner.equal(initial.toPost, [first, second], "initial report notifications post in order")
+    runner.equal(initial.toRemove, [], "initial report notifications remove nothing")
+    runner.equal(initial.delivered, ["n1", "n2"], "initial report notifications delivered set")
+    let read = ReportNotificationPlanner.plan(notifications: [second], delivered: ["n1", "n2"])
+    runner.equal(read.toPost, [], "already delivered report notifications are not posted twice")
+    runner.equal(read.toRemove, ["sf-report-n1"], "read report notifications are removed")
+    runner.equal(read.delivered, ["n2"], "read report notifications drop from delivered set")
+    let cleared = ReportNotificationPlanner.plan(notifications: [], delivered: ["n2"])
+    runner.equal(cleared.toRemove, ["sf-report-n2"], "clearing report notifications removes delivered")
+    runner.equal(cleared.delivered, [], "clearing report notifications empties delivered set")
+    let json = "[{\"id\":\"n3\",\"reportId\":\"r3\",\"title\":\"Season report ready\",\"body\":\"Done.\",\"url\":\"superfocus://report/r3\"}]".data(using: .utf8)!
+    let decoded = try JSONDecoder().decode([MobileReportNotification].self, from: json)
+    runner.equal(decoded.first?.reportId, "r3", "report notification decodes from JS payload")
+}
+
 runner.finish()

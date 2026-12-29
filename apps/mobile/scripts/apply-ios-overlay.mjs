@@ -48,7 +48,7 @@ const kitDestination = join(appDir, 'SuperfocusKit');
 await mkdir(join(kitDestination, 'Sources', 'SuperfocusKit'), { recursive: true });
 await mkdir(join(kitDestination, 'Sources', 'SuperfocusKitChecks'), { recursive: true });
 await cp(join(kitSource, 'Package.swift'), join(kitDestination, 'Package.swift'), { force: true });
-for (const file of ['BlockingPolicy.swift', 'DeepLink.swift', 'FocusActivityAttributes.swift', 'Models.swift', 'ReminderPlanner.swift', 'SuperfocusStore.swift', 'Theme.swift', 'WidgetPlanner.swift']) {
+for (const file of ['BlockingPolicy.swift', 'DeepLink.swift', 'FocusActivityAttributes.swift', 'Models.swift', 'ReminderPlanner.swift', 'ReportNotificationPlanner.swift', 'SuperfocusStore.swift', 'Theme.swift', 'WidgetPlanner.swift']) {
   await cp(join(kitSource, 'Sources', 'SuperfocusKit', file), join(kitDestination, 'Sources', 'SuperfocusKit', file), { force: true });
 }
 for (const file of ['Checks.swift', 'main.swift']) {

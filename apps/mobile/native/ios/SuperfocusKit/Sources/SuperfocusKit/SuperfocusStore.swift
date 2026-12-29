@@ -11,6 +11,7 @@ public struct SuperfocusStore {
     public static let hideDetailsKey = "hideDetails"
     public static let quietHoursKey = "quietHours"
     public static let liveActivityStateKey = "liveActivityState"
+    public static let reportNotificationIdsKey = "reportNotificationIds"
     public static let sharedImagesDirectory = "shared-images"
 
     public let defaults: UserDefaults
@@ -96,6 +97,14 @@ public struct SuperfocusStore {
 
     public func quietHours() -> MobileQuietHours? {
         load(MobileQuietHours.self, forKey: Self.quietHoursKey)
+    }
+
+    public func saveReportNotificationIds(_ ids: Set<String>) {
+        defaults.set(ids.sorted(), forKey: Self.reportNotificationIdsKey)
+    }
+
+    public func reportNotificationIds() -> Set<String> {
+        Set(defaults.stringArray(forKey: Self.reportNotificationIdsKey) ?? [])
     }
 
     public func saveLiveActivityState(_ state: LiveActivityState) {

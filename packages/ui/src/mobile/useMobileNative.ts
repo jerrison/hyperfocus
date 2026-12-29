@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildReminderSchedule,
   buildWidgetSnapshot,
+  mobileReportNotifications,
   resolveMobileIntent,
   toDateKey,
   type Block,
@@ -10,6 +11,7 @@ import {
   type MobileIntent,
   type MobileIntentResult,
   type MobileSettings,
+  type Notice,
   type Task,
 } from '@superfocus/core';
 import type { DesktopSnapshot } from '@superfocus/core';
@@ -84,6 +86,7 @@ export interface MobileSyncInput {
   goals: readonly Goal[];
   focusSessions: readonly FocusSession[];
   mobileSettings: MobileSettings;
+  notices: readonly Notice[];
   clock24: boolean;
   ready: boolean;
   onIntent: (result: MobileIntentResult) => void;
@@ -91,7 +94,11 @@ export interface MobileSyncInput {
 
 export function useMobileSync(input: MobileSyncInput): void {
   const native = useNative();
-  const { snapshot, blocks, tasks, goals, focusSessions, mobileSettings, clock24, ready, onIntent } = input;
+  const { snapshot, blocks, tasks, goals, focusSessions, mobileSettings, notices, clock24, ready, onIntent } = input;
+  const noticesRef = useRef(notices);
+  noticesRef.current = notices;
+  const mobileSettingsRef = useRef(mobileSettings);
+  mobileSettingsRef.current = mobileSettings;
   const onIntentRef = useRef(onIntent);
   onIntentRef.current = onIntent;
   const snapshotRef = useRef(snapshot);
@@ -261,6 +268,39 @@ export function useMobileSync(input: MobileSyncInput): void {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reminderKey, reminderTick, native, clock24, ready]);
 
+  const reportNotificationsKey = JSON.stringify({
+    enabled: mobileSettings.notifications.enabled,
+    reportNotifications: mobileSettings.notifications.reportNotifications,
+    hideDetails: mobileSettings.notifications.hideDetails,
+    notices: notices.map((notice) => [notice.id, notice.type, notice.title, notice.body, notice.readAt, notice.reportId ?? null]),
+  });
+
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        let allowed = true;
+        try {
+          allowed = (await native.getStatus()).notifications;
+        } catch {
+          // Keep the previous behavior when the native status is unavailable.
+        }
+        if (cancelled) return;
+        const settings = mobileSettingsRef.current;
+        const items = mobileReportNotifications(noticesRef.current, {
+          reportNotifications: settings.notifications.enabled && allowed && settings.notifications.reportNotifications,
+          hideDetails: settings.notifications.hideDetails,
+        });
+        await native.scheduleReportNotifications(items).catch(() => undefined);
+      })();
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [reportNotificationsKey, native, ready]);
+
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
@@ -276,6 +316,7 @@ export function useMobileSync(input: MobileSyncInput): void {
           resolved.toggleHabitId ||
           resolved.startFocusBlockId ||
           resolved.openTaskId ||
+          resolved.openReportId ||
           resolved.focusAction ||
           resolved.quickAdd
         ) {

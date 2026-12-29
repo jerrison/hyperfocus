@@ -24,6 +24,7 @@ public class SuperfocusNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "updateWidgets", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateLiveActivity", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "scheduleReminders", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "scheduleReportNotifications", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getLaunchIntent", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "vibrate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "exitApp", returnType: CAPPluginReturnPromise),
@@ -244,6 +245,21 @@ public class SuperfocusNativePlugin: CAPPlugin, CAPBridgedPlugin {
             call.resolve()
         } catch {
             call.reject("Invalid reminders", "INVALID_REMINDERS")
+        }
+    }
+
+    @objc func scheduleReportNotifications(_ call: CAPPluginCall) {
+        guard let rawNotifications = call.options["notifications"] else {
+            call.reject("Missing notifications", "INVALID_NOTIFICATIONS")
+            return
+        }
+        do {
+            let data = try JSONSerialization.data(withJSONObject: rawNotifications)
+            let notifications = try JSONDecoder().decode([MobileReportNotification].self, from: data)
+            NotificationController.scheduleReportNotifications(notifications)
+            call.resolve()
+        } catch {
+            call.reject("Invalid notifications", "INVALID_NOTIFICATIONS")
         }
     }
 

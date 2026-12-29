@@ -9,6 +9,7 @@ enum NotificationController {
     static let dismissAction = "SF_DISMISS"
     static let reminderPrefix = "sf-reminder-"
     static let snoozePrefix = "sf-snooze-"
+    static let reportThread = "superfocus-reports"
 
     private static let lock = NSLock()
     private static var generation = 0
@@ -71,6 +72,35 @@ enum NotificationController {
                 center.add(makeRequest(for: item, hideDetails: hideDetails), withCompletionHandler: nil)
             }
         }
+    }
+
+    static func scheduleReportNotifications(_ notifications: [MobileReportNotification]) {
+        let center = UNUserNotificationCenter.current()
+        let store = SuperfocusStore.shared
+        let plan = ReportNotificationPlanner.plan(
+            notifications: notifications,
+            delivered: store.reportNotificationIds()
+        )
+        if !plan.toRemove.isEmpty {
+            center.removeDeliveredNotifications(withIdentifiers: plan.toRemove)
+            center.removePendingNotificationRequests(withIdentifiers: plan.toRemove)
+        }
+        for item in plan.toPost {
+            let content = UNMutableNotificationContent()
+            content.title = item.title
+            content.body = item.body
+            content.sound = .default
+            content.threadIdentifier = reportThread
+            content.userInfo = [
+                "reportNotificationId": item.id,
+                "reportId": item.reportId,
+                "url": item.url,
+            ]
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+            let identifier = ReportNotificationPlanner.identifier(for: item.id)
+            center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: trigger), withCompletionHandler: nil)
+        }
+        store.saveReportNotificationIds(plan.delivered)
     }
 
     private static func makeRequest(for item: PlannedReminder, hideDetails: Bool) -> UNNotificationRequest {

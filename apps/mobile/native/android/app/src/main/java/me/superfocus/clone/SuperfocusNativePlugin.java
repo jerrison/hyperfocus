@@ -236,6 +236,35 @@ public class SuperfocusNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void scheduleReportNotifications(PluginCall call) {
+        JSArray notifications = call.getArray("notifications");
+        if (notifications == null) {
+            call.reject("Missing notifications", "INVALID_NOTIFICATIONS");
+            return;
+        }
+        try {
+            List<Notifications.ReportNotification> items = new ArrayList<>();
+            for (int index = 0; index < notifications.length(); index += 1) {
+                JSONObject item = notifications.optJSONObject(index);
+                if (item == null) continue;
+                items.add(
+                    new Notifications.ReportNotification(
+                        item.optString("id", ""),
+                        item.optString("reportId", ""),
+                        item.optString("title", ""),
+                        item.optString("body", ""),
+                        item.optString("url", "")
+                    )
+                );
+            }
+            Notifications.scheduleReportNotifications(getContext(), items);
+            call.resolve();
+        } catch (Exception exception) {
+            call.reject("Invalid notifications", "INVALID_NOTIFICATIONS");
+        }
+    }
+
+    @PluginMethod
     public void getLaunchIntent(PluginCall call) {
         JSONObject pending = BlockingStore.consumePendingIntent(getContext());
         if (pending == null) {

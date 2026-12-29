@@ -26,6 +26,7 @@ public final class BlockingStore {
     private static final String KEY_SNOOZED_IDS = "snoozed_ids";
     private static final String KEY_ACTIVE_BLOCK_IDS = "active_block_ids";
     private static final String KEY_ACTIVE_BLOCK_IDS_KNOWN = "active_block_ids_known";
+    private static final String KEY_REPORT_NOTIFICATION_IDS = "report_notification_ids";
     private static final String KEY_PENDING_INTENT = "pending_intent";
     private static final String KEY_PENDING_FOCUS_ACTION = "pending_focus_action";
 
@@ -181,6 +182,15 @@ public final class BlockingStore {
 
     public static boolean hasActiveBlockIds(Context context) {
         return prefs(context).getBoolean(KEY_ACTIVE_BLOCK_IDS_KNOWN, false);
+    }
+
+    public static void setReportNotificationIds(Context context, Set<String> ids) {
+        prefs(context).edit().putStringSet(KEY_REPORT_NOTIFICATION_IDS, new HashSet<>(ids)).apply();
+    }
+
+    public static Set<String> getReportNotificationIds(Context context) {
+        Set<String> ids = prefs(context).getStringSet(KEY_REPORT_NOTIFICATION_IDS, null);
+        return ids == null ? new HashSet<>() : new HashSet<>(ids);
     }
 
     public static void setPendingIntent(Context context, JSONObject intent) {
