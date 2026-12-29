@@ -307,7 +307,7 @@ test('matches the overlay window geometry', async () => {
 
 test('native helper dry-run matches the mechanics', async () => {
   const version = await runHelper(['--version']);
-  expect(version.stdout.trim()).toBe('sffocuswatch 1.0.0');
+  expect(version.stdout.trim()).toBe('sffocuswatch 1.1.0');
 
   const installed = JSON.parse((await runHelper(['installed-apps'])).stdout) as Array<{
     name?: string;
