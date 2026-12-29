@@ -749,7 +749,7 @@ export function applyContainedBlockMoves(
     for (const date of block.recurrenceExceptions) {
       if (date <= splitDate) continue;
       const mappedDate = affectedWeekdays.has(fromDateKey(date).getDay()) ? addDays(date, deltaDays) : date;
-      if (mappedDate >= newStartDate) exceptions.add(mappedDate);
+      if (mappedDate >= newStartDate && !mappedDates.has(mappedDate)) exceptions.add(mappedDate);
     }
     const finalRule =
       remainingCount !== null
