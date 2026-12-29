@@ -59,7 +59,8 @@ async function launchWithMedia(): Promise<AppSession> {
   return launchApp({
     extraArgs: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
     onLaunched: async (app) => {
-      await app.evaluate(({ session: electronSession }) => {
+      await app.evaluate(async ({ app: electronApp, session: electronSession }) => {
+        await electronApp.whenReady();
         const target = electronSession.defaultSession;
         const allowed = (permission: string) =>
           permission === 'media' || permission === 'audioCapture' || permission === 'microphone';

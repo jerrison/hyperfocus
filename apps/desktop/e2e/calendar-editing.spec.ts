@@ -12,6 +12,7 @@ import {
   desktopCommand,
   dragBlock,
   expectToast,
+  goToMondayInDayView,
   launchApp,
   mondayOf,
   navRail,
@@ -180,9 +181,8 @@ test('creates blocks, tasks with deadlines, and ritual syncs from the context me
     return tasks.some((task) => task.title === 'New task' && task.deadline === today);
   });
 
-  await setView(page, 'Day');
-  await page.waitForTimeout(120);
-  await openSlotMenu(page, today, 17);
+  const monday = await goToMondayInDayView(page, today);
+  await openSlotMenu(page, monday, 17);
   await page.getByTestId('context-menu').getByRole('menuitem', { name: 'New daily sync' }).click();
   await waitForStore(session, (value) => {
     const blocks = Object.values(value.collections.blocks ?? {});
@@ -195,7 +195,7 @@ test('creates blocks, tasks with deadlines, and ritual syncs from the context me
     );
   });
 
-  await openSlotMenu(page, today, 18);
+  await openSlotMenu(page, monday, 18);
   await page.getByTestId('context-menu').getByRole('menuitem', { name: 'New weekly sync' }).click();
   await waitForStore(session, (value) => {
     const blocks = Object.values(value.collections.blocks ?? {});

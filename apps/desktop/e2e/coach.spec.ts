@@ -22,6 +22,7 @@ async function openCoach(page: Page) {
 async function send(page: Page, text: string) {
   const input = page.getByLabel('Talk to your coach');
   await input.fill(text);
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
   await input.press('Enter');
 }
 

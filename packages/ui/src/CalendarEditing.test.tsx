@@ -41,6 +41,10 @@ function columnFor(dateKey: string): Element {
   return column;
 }
 
+function showDay(dateKey: string, view?: 'day' | 'week'): void {
+  act(() => useUiStore.setState(view ? { view, currentDate: dateKey } : { currentDate: dateKey }));
+}
+
 beforeEach(() => {
   useUiStore.setState({
     theme: 'light',
@@ -237,7 +241,7 @@ describe('Calendar keyboard editing', () => {
 
     renderApp({ storage });
     await screen.findByRole('region', { name: 'Calendar' });
-    act(() => useUiStore.setState({ view: 'week', currentDate: today }));
+    showDay(today, 'week');
     const chip = () => document.querySelector(`[data-stack-task-id="${run.id}"]`) as HTMLElement | null;
     await waitFor(() => expect(chip()).not.toBeNull());
     fireEvent.mouseEnter(chip()!);
@@ -253,6 +257,7 @@ describe('Calendar keyboard editing', () => {
   it('selects the focused block instead of toggling the previously selected block on Enter', async () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
+    showDay(startOfWeek(todayKey()));
 
     fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
     const backtest = await screen.findByRole('button', { name: /^Backtest PMT strategy v2,/ });
@@ -498,7 +503,7 @@ describe('Recurrence edit scopes', () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
     const wednesday = addDays(startOfWeek(todayKey()), 2);
-    act(() => useUiStore.setState({ currentDate: wednesday }));
+    showDay(wednesday);
 
     fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
     const detail = await screen.findByRole('region', { name: 'Block detail' });
@@ -567,7 +572,7 @@ describe('Recurrence edit scopes', () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
     const wednesday = addDays(startOfWeek(todayKey()), 2);
-    act(() => useUiStore.setState({ currentDate: wednesday }));
+    showDay(wednesday);
 
     fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
     const detail = await screen.findByRole('region', { name: 'Block detail' });
@@ -610,7 +615,7 @@ describe('Calendar display toggles and protected time scope', () => {
 
     renderApp({ storage });
     await screen.findByRole('region', { name: 'Calendar' });
-    act(() => useUiStore.setState({ view: 'week', currentDate: today }));
+    showDay(today, 'week');
 
     const blockCards = () => Array.from(document.querySelectorAll('[data-block-id]'));
     const hasTitle = (title: string) => blockCards().some((card) => card.textContent?.includes(title));
@@ -698,7 +703,7 @@ describe('Calendar display toggles and protected time scope', () => {
 
     renderApp({ storage });
     await screen.findByRole('region', { name: 'Calendar' });
-    act(() => useUiStore.setState({ view: 'day', currentDate: otherDay }));
+    showDay(otherDay, 'day');
     expect(await screen.findByRole('button', { name: 'Reopen Morning run' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Display settings' }));
     fireEvent.click(await screen.findByRole('switch', { name: 'Show all finished tasks' }));
@@ -728,7 +733,7 @@ describe('Calendar display toggles and protected time scope', () => {
 
     renderApp({ storage });
     await screen.findByRole('region', { name: 'Calendar' });
-    act(() => useUiStore.setState({ view: 'day', currentDate: completedDay }));
+    showDay(completedDay, 'day');
     const allDayRow = await screen.findByTestId('all-day-row');
     await waitFor(() => {
       expect(within(allDayRow).queryByRole('button', { name: /Morning run/ })).not.toBeInTheDocument();
@@ -744,7 +749,7 @@ describe('Calendar display toggles and protected time scope', () => {
     renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
     const today = todayKey();
-    act(() => useUiStore.setState({ view: 'week', currentDate: today }));
+    showDay(today, 'week');
 
     const protectedCards = () => document.querySelectorAll('[data-block-id][data-block-type="protected"]');
     await waitFor(() => expect(protectedCards()).toHaveLength(5));
@@ -908,9 +913,10 @@ describe('Block detail editing', () => {
   it('starts a coach sync from a ritual block', async () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
-    const today = todayKey();
+    const monday = startOfWeek(todayKey());
+    showDay(monday);
 
-    fireEvent.contextMenu(columnFor(today), { clientX: 120, clientY: 10 * 72 });
+    fireEvent.contextMenu(columnFor(monday), { clientX: 120, clientY: 10 * 72 });
     fireEvent.click(within(await screen.findByTestId('context-menu')).getByRole('menuitem', { name: 'New daily sync' }));
     const ritualCard = await screen.findByRole('button', { name: /^Daily sync,/ });
     fireEvent.click(ritualCard);

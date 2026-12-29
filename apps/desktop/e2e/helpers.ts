@@ -364,12 +364,13 @@ export function addDaysKey(key: string, days: number): string {
   return dateKeyOf(date);
 }
 
-export function mondayOf(key: string): string {
+function daysSinceMonday(key: string): number {
   const [year, month, day] = key.split('-').map(Number);
-  const date = new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1, 12);
-  const offset = (date.getDay() + 6) % 7;
-  date.setDate(date.getDate() - offset);
-  return dateKeyOf(date);
+  return (new Date(year ?? 1970, (month ?? 1) - 1, day ?? 1, 12).getDay() + 6) % 7;
+}
+
+export function mondayOf(key: string): string {
+  return addDaysKey(key, -daysSinceMonday(key));
 }
 
 export async function todayKey(page: Page): Promise<string> {
@@ -494,6 +495,16 @@ export function navRail(page: Page) {
 
 export function calendarHeading(page: Page) {
   return page.getByRole('heading', { level: 2 });
+}
+
+export async function goToMondayInDayView(page: Page, today: string): Promise<string> {
+  await setView(page, 'Day');
+  await expect(page.getByRole('region', { name: 'Calendar', exact: true })).toBeVisible();
+  for (let index = 0; index < daysSinceMonday(today); index += 1) {
+    await page.keyboard.press('ArrowLeft');
+  }
+  await expect(calendarHeading(page)).toContainText('Mon');
+  return mondayOf(today);
 }
 
 export async function selectBlockInDayView(page: Page, title: string): Promise<void> {
