@@ -198,7 +198,7 @@ On first launch `bootstrapStore(store, today)` seeds the Winter 2026 sample seas
 
 Not in this slice: mobile screens, payments/real accounts, server sync, and packaging (GTD-275–279).
 
-## Verification on this Mac (2026-12-27)
+## Verification on this Mac (2026-12-29)
 
 Environment: macOS arm64, Node v26.15.1, pnpm 12.31.0, Electron 45.8.2.
 
@@ -230,17 +230,17 @@ $ pnpm test
 ✓ |ui| src/ShieldWindow.test.tsx (hold to unlock opt-in, reason, timed, focus pause, budget, offline, fresh-show reset, theme)
 ✓ |ui| src/BlockingSettings.test.tsx (presets, hold duration, budget limits, Top Thing settings, tabs)
 ✓ |ui| src/TopThing.test.tsx (set/done/keep open/remove, blocking card, budget card)
-Test Files  53 passed (53)
-Tests       705 passed (705)
+Test Files  76 passed (76)
+Tests       1119 passed (1119)
 
-$ pnpm test:e2e
+$ TZ=UTC pnpm test:e2e
 $ pnpm build && pnpm --filter @superfocus/desktop test:e2e
 dist/web/index.html + assets
 out/main/index.js
 out/preload/index.js
 out/renderer/index.html + mini/ + reminder/ + shield/ + spotlight/
-Running 78 tests using 1 worker
-  78 passed (4.6m)
+Running 115 tests using 1 worker
+  115 passed (3.9m)
 ```
 
 The E2E harness keeps a screenshot and trace on failure (`playwright.config.ts` `use.screenshot: 'only-on-failure'`, `use.trace: 'retain-on-failure'`), and CI installs Chromium for the web-build spec and uploads `apps/desktop/test-results` as `desktop-e2e-failure-screenshots` when the job fails.
