@@ -6,7 +6,10 @@ import {
   blockingUnlockIdSchema,
   coachMemoryIdSchema,
   coachMessageIdSchema,
+  coachTargetIdSchema,
   coachThreadIdSchema,
+  compassAssessmentIdSchema,
+  compassRecommendationIdSchema,
   focusSessionIdSchema,
   goalIdSchema,
   journalEntryIdSchema,
@@ -14,6 +17,7 @@ import {
   loopRunIdSchema,
   milestoneIdSchema,
   noticeIdSchema,
+  reportIdSchema,
   seasonIdSchema,
   seasonPlanIdSchema,
   subtaskIdSchema,
@@ -320,7 +324,15 @@ export type DesktopSettings = z.infer<typeof desktopSettingsSchema>;
 
 export const defaultDesktopSettings: DesktopSettings = desktopSettingsSchema.parse({ id: 'desktop' });
 
-export const noticeTypeSchema = z.enum(['meeting_report', 'writing_report', 'coach_reminder', 'budget', 'system']);
+export const noticeTypeSchema = z.enum([
+  'meeting_report',
+  'writing_report',
+  'weekly_report',
+  'season_report',
+  'coach_reminder',
+  'budget',
+  'system',
+]);
 export type NoticeType = z.infer<typeof noticeTypeSchema>;
 
 export const noticeSchema = z.object({
@@ -329,6 +341,7 @@ export const noticeSchema = z.object({
   title: z.string().min(1),
   body: z.string(),
   route: z.string().nullable().default(null),
+  reportId: z.string().nullable().optional(),
   createdAt: timestampSchema,
   readAt: timestampSchema.nullable().default(null),
 });
@@ -387,7 +400,7 @@ export const journalEntrySchema = z.object({
 });
 export type JournalEntry = z.infer<typeof journalEntrySchema>;
 
-export const coachThreadKindSchema = z.enum(['chat', 'dailySync', 'weeklySync', 'loop']);
+export const coachThreadKindSchema = z.enum(['chat', 'dailySync', 'weeklySync', 'loop', 'kickoff']);
 export type CoachThreadKind = z.infer<typeof coachThreadKindSchema>;
 
 export const coachThreadSchema = z.object({
@@ -473,6 +486,138 @@ export const syncSessionSchema = z.object({
   completedAt: timestampSchema.nullable().default(null),
 });
 export type SyncSession = z.infer<typeof syncSessionSchema>;
+
+export const reportKindSchema = z.enum(['meeting', 'writing', 'weekly', 'season']);
+export type ReportKind = z.infer<typeof reportKindSchema>;
+
+export const reportSourceSchema = z.enum(['paste', 'fathom', 'grain', 'granola', 'zoom', 'gmail', 'slack', 'coach']);
+export type ReportSource = z.infer<typeof reportSourceSchema>;
+
+export const reportActionItemSchema = z.object({
+  id: z.string().min(1),
+  text: z.string().min(1),
+  taskId: taskIdSchema.nullable().default(null),
+});
+export type ReportActionItem = z.infer<typeof reportActionItemSchema>;
+
+export const reportTargetGradeSchema = z.object({
+  targetId: coachTargetIdSchema,
+  label: z.string().min(1),
+  score: z.number().int().min(1).max(5),
+  note: z.string().default(''),
+});
+export type ReportTargetGrade = z.infer<typeof reportTargetGradeSchema>;
+
+export const coachReportSchema = z.object({
+  id: reportIdSchema,
+  kind: reportKindSchema,
+  title: z.string().min(1),
+  occurredAt: timestampSchema,
+  source: reportSourceSchema.default('paste'),
+  sourceLabel: z.string().default(''),
+  rawText: z.string().default(''),
+  summary: z.string().default(''),
+  wentWell: z.array(z.string()).default([]),
+  notWell: z.array(z.string()).default([]),
+  recommendations: z.array(z.string()).default([]),
+  actionItems: z.array(reportActionItemSchema).default([]),
+  targetGrades: z.array(reportTargetGradeSchema).default([]),
+  why: z.array(z.string()).default([]),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+});
+export type CoachReport = z.infer<typeof coachReportSchema>;
+
+export const coachTargetSourceSchema = z.enum(['meeting_report', 'writing_report']);
+export type CoachTargetSource = z.infer<typeof coachTargetSourceSchema>;
+
+export const coachTargetGradeSchema = z.object({
+  reportId: reportIdSchema,
+  score: z.number().int().min(1).max(5),
+  note: z.string().default(''),
+  gradedAt: timestampSchema,
+});
+export type CoachTargetGrade = z.infer<typeof coachTargetGradeSchema>;
+
+export const coachTargetSchema = z.object({
+  id: coachTargetIdSchema,
+  label: z.string().min(1),
+  detail: z.string().default(''),
+  source: coachTargetSourceSchema,
+  status: z.enum(['active', 'ended']).default('active'),
+  startedAt: timestampSchema,
+  endedAt: timestampSchema.nullable().default(null),
+  grades: z.array(coachTargetGradeSchema).default([]),
+});
+export type CoachTarget = z.infer<typeof coachTargetSchema>;
+
+export const compassActionTypeSchema = z.enum([
+  'schedule_task',
+  'add_task',
+  'edit_block',
+  'refine_goal',
+  'capture_reflection',
+  'other',
+]);
+export type CompassActionType = z.infer<typeof compassActionTypeSchema>;
+
+export const compassRecommendationSchema = z.object({
+  id: compassRecommendationIdSchema,
+  actionType: compassActionTypeSchema,
+  title: z.string().min(1),
+  detail: z.string().default(''),
+  status: z.enum(['pending', 'applied', 'dismissed']).default('pending'),
+  payload: z.record(z.string(), z.unknown()).default({}),
+  response: z.string().nullable().default(null),
+  settledAt: timestampSchema.nullable().default(null),
+});
+export type CompassRecommendation = z.infer<typeof compassRecommendationSchema>;
+
+export const compassAnswerSchema = z.object({
+  question: z.string(),
+  answer: z.string(),
+});
+export type CompassAnswer = z.infer<typeof compassAnswerSchema>;
+
+export const compassGoalLineSchema = z.object({
+  goalId: goalIdSchema,
+  goalName: z.string(),
+  color: z.string(),
+  status: z.enum(['on_track', 'needs_attention', 'off_track']),
+  progress: z.number().int().min(0).max(100),
+  text: z.string(),
+});
+export type CompassGoalLine = z.infer<typeof compassGoalLineSchema>;
+
+export const compassAssessmentSchema = z.object({
+  id: compassAssessmentIdSchema,
+  date: dateKeySchema,
+  week: dateKeySchema,
+  seasonId: seasonIdSchema.nullable().default(null),
+  summary: z.string().default(''),
+  answers: z.array(compassAnswerSchema).default([]),
+  goalLines: z.array(compassGoalLineSchema).default([]),
+  recommendations: z.array(compassRecommendationSchema).default([]),
+  createdAt: timestampSchema,
+});
+export type CompassAssessment = z.infer<typeof compassAssessmentSchema>;
+
+export const coachKickoffStatusSchema = z.enum(['not_started', 'in_progress', 'later', 'completed']);
+export type CoachKickoffStatus = z.infer<typeof coachKickoffStatusSchema>;
+
+export const coachKickoffSchema = z.object({
+  id: z.literal('kickoff'),
+  status: coachKickoffStatusSchema.default('not_started'),
+  step: z.number().int().min(0).default(0),
+  answers: z.record(z.string(), z.string()).default({}),
+  threadId: coachThreadIdSchema.nullable().default(null),
+  kickoffBlockId: blockIdSchema.nullable().default(null),
+  startedAt: timestampSchema.nullable().default(null),
+  completedAt: timestampSchema.nullable().default(null),
+});
+export type CoachKickoff = z.infer<typeof coachKickoffSchema>;
+
+export const defaultCoachKickoff: CoachKickoff = coachKickoffSchema.parse({ id: 'kickoff' });
 
 export const loopScheduleSchema = z.enum(['once', 'daily', 'weekly']);
 export type LoopSchedule = z.infer<typeof loopScheduleSchema>;
@@ -841,6 +986,7 @@ export const mobileNotificationSettingsSchema = z.object({
   leadSeconds: z.number().int().min(0).max(3600).default(120),
   quietHours: mobileQuietHoursSchema.default({ enabled: false, startMinutes: 1320, endMinutes: 420 }),
   hideDetails: z.boolean().default(true),
+  reportNotifications: z.boolean().default(false),
 });
 export type MobileNotificationSettings = z.infer<typeof mobileNotificationSettingsSchema>;
 
@@ -863,6 +1009,7 @@ export const mobileSettingsSchema = z.object({
     leadSeconds: 120,
     quietHours: { enabled: false, startMinutes: 1320, endMinutes: 420 },
     hideDetails: true,
+    reportNotifications: false,
   }),
   widgets: mobileWidgetSettingsSchema.default({ enabled: true }),
 });

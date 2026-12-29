@@ -48,6 +48,18 @@ export type LoopRunId = z.infer<typeof loopRunIdSchema>;
 export const syncSessionIdSchema = z.uuid().brand<'SyncSessionId'>();
 export type SyncSessionId = z.infer<typeof syncSessionIdSchema>;
 
+export const reportIdSchema = z.uuid().brand<'ReportId'>();
+export type ReportId = z.infer<typeof reportIdSchema>;
+
+export const coachTargetIdSchema = z.uuid().brand<'CoachTargetId'>();
+export type CoachTargetId = z.infer<typeof coachTargetIdSchema>;
+
+export const compassAssessmentIdSchema = z.uuid().brand<'CompassAssessmentId'>();
+export type CompassAssessmentId = z.infer<typeof compassAssessmentIdSchema>;
+
+export const compassRecommendationIdSchema = z.uuid().brand<'CompassRecommendationId'>();
+export type CompassRecommendationId = z.infer<typeof compassRecommendationIdSchema>;
+
 export const blockingPresetIdSchema = z.uuid().brand<'BlockingPresetId'>();
 export type BlockingPresetId = z.infer<typeof blockingPresetIdSchema>;
 
@@ -119,6 +131,22 @@ export function newLoopRunId(): LoopRunId {
 
 export function newSyncSessionId(): SyncSessionId {
   return syncSessionIdSchema.parse(crypto.randomUUID());
+}
+
+export function newReportId(): ReportId {
+  return reportIdSchema.parse(crypto.randomUUID());
+}
+
+export function newCoachTargetId(): CoachTargetId {
+  return coachTargetIdSchema.parse(crypto.randomUUID());
+}
+
+export function newCompassAssessmentId(): CompassAssessmentId {
+  return compassAssessmentIdSchema.parse(crypto.randomUUID());
+}
+
+export function newCompassRecommendationId(): CompassRecommendationId {
+  return compassRecommendationIdSchema.parse(crypto.randomUUID());
 }
 
 export function newBlockingPresetId(): BlockingPresetId {

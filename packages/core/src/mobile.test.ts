@@ -110,6 +110,7 @@ describe('mobile settings', () => {
       leadSeconds: 120,
       quietHours: { enabled: false, startMinutes: 1320, endMinutes: 420 },
       hideDetails: true,
+      reportNotifications: false,
     });
     expect(settings.widgets.enabled).toBe(true);
   });
@@ -127,6 +128,7 @@ describe('mobile settings', () => {
       leadSeconds: 300,
       quietHours: { enabled: false, startMinutes: 1320, endMinutes: 420 },
       hideDetails: true,
+      reportNotifications: false,
     });
     expect(await getMobileSettings(store)).toEqual(next);
   });
