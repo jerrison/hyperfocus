@@ -1,5 +1,7 @@
 # Shared TypeScript UI with Electron and Capacitor shells
 
+**Superseded by [ADR-0009](0009-rust-egui-stack.md) (2026-12-29).** The TypeScript app stays at the repository root as the shipping app until the Rust rewrite reaches parity; this decision is kept for history.
+
 ## Context
 
 The clone targets macOS, Windows, Android, and iOS. An earlier Rust + egui clone exists at /Users/jerrison/Documents/Craft Anything/superfocus/app and stays as a reference only. The original Superfocus apps are Electron on desktop and share a web bundle with the mobile apps.

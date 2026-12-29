@@ -1,0 +1,8 @@
+[package]
+name = "sf-helper"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+sf-core = { path = "../sf-core" }

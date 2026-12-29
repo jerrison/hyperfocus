@@ -1,0 +1,9 @@
+[package]
+name = "sf-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+sf-core = { path = "../sf-core" }
+sf-ui = { path = "../sf-ui" }
