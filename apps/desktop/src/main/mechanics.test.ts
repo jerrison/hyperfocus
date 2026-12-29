@@ -1,10 +1,28 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import {
+  TRACKING_AFK_THRESHOLD_SEC,
+  TRACKING_CAPTURE_STALL_MS,
+  TRACKING_CHUNK_MS,
+  TRACKING_DEFAULT_HINTS,
+  TRACKING_HIDDEN_TITLE,
+  TRACKING_MIN_CHUNK_FRAMES,
+  TRACKING_MIN_IDLE_SPAN_MS,
+  TRACKING_RESPAWN_DELAY_MS,
+  TRACKING_SCREENSHOT_INTERVAL_SEC,
+  TRACKING_SPOOL_CAP_BYTES,
+  TRACKING_STREAM_RETENTION_MS,
+  TRACKING_TICK_MS,
+} from '@superfocus/core';
 import { BUDGET_IDLE_SECONDS, BUDGET_MAX_ACCRUAL_GAP_MS, BUDGET_TRACK_INTERVAL_MS } from './budgetTracker';
 
 const helperSource = readFileSync(fileURLToPath(new URL('../../native/sffocuswatch.swift', import.meta.url)), 'utf8');
 const windowsSource = readFileSync(fileURLToPath(new URL('./windows.ts', import.meta.url)), 'utf8');
+const laneSource = readFileSync(
+  fileURLToPath(new URL('../../../../packages/ui/src/components/calendar/RealityLane.tsx', import.meta.url)),
+  'utf8',
+);
 
 describe('mechanics: native helper source', () => {
   it('scans /Applications, /System/Applications and ~/Applications one folder down', () => {
@@ -41,6 +59,55 @@ describe('mechanics: native helper source', () => {
     ]) {
       expect(helperSource).toContain(`"${id}"`);
     }
+  });
+});
+
+describe('mechanics: reality tracking helper', () => {
+  it('supports screenshots, composite and request-screen modes with privacy rules', () => {
+    expect(helperSource).toContain('case "--screenshots":');
+    expect(helperSource).toContain('case "--privacy-rules":');
+    expect(helperSource).toContain('case "composite":');
+    expect(helperSource).toContain('case "request-screen":');
+    expect(helperSource).toContain('SCScreenshotManager.captureImage');
+    expect(helperSource).toContain('CGWindowListCopyWindowInfo');
+    expect(helperSource).toContain('AVAssetWriter(outputURL');
+    expect(helperSource).toContain('CGRequestScreenCaptureAccess');
+  });
+
+  it('takes a frame every 10 s, a heartbeat every 5 s and treats 180 s idle as away', () => {
+    expect(helperSource).toContain('trackingScreenshotIntervalSec: Double = 10');
+    expect(helperSource).toContain('trackingHeartbeatIntervalSec: Double = 5');
+    expect(helperSource).toContain('trackingAfkThresholdSec: Double = 180');
+    expect(helperSource).toContain(TRACKING_HIDDEN_TITLE);
+    expect(helperSource).toContain('"yubico"');
+  });
+
+  it('hides blocked window titles in the helper and in the reality lane', () => {
+    expect(TRACKING_HIDDEN_TITLE).toBe('hidden by your privacy settings');
+    expect(laneSource).toContain('Hidden by your privacy settings');
+    expect(laneSource).toContain('Fill in idle time');
+  });
+});
+
+describe('mechanics: reality tracking cadence and retention', () => {
+  it('matches 10 s frames, 15 min chunks, 6 frames minimum, 24 h stream, 5 GB spool, 3 min stall, 5 s respawn, 60 s tick and 60 s idle', () => {
+    expect(TRACKING_SCREENSHOT_INTERVAL_SEC).toBe(10);
+    expect(TRACKING_CHUNK_MS).toBe(15 * 60_000);
+    expect(TRACKING_MIN_CHUNK_FRAMES).toBe(6);
+    expect(TRACKING_STREAM_RETENTION_MS).toBe(24 * 60 * 60_000);
+    expect(TRACKING_SPOOL_CAP_BYTES).toBe(5 * 1024 * 1024 * 1024);
+    expect(TRACKING_CAPTURE_STALL_MS).toBe(3 * 60_000);
+    expect(TRACKING_RESPAWN_DELAY_MS).toBe(5_000);
+    expect(TRACKING_TICK_MS).toBe(60_000);
+    expect(TRACKING_MIN_IDLE_SPAN_MS).toBe(60_000);
+    expect(TRACKING_AFK_THRESHOLD_SEC).toBe(180);
+  });
+
+  it('ships the 16 default privacy hints', () => {
+    expect(TRACKING_DEFAULT_HINTS).toHaveLength(16);
+    expect(TRACKING_DEFAULT_HINTS).toContain('1password');
+    expect(TRACKING_DEFAULT_HINTS).toContain('protonpass');
+    expect(TRACKING_DEFAULT_HINTS).toContain('yubico');
   });
 });
 
