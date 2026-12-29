@@ -1,0 +1,829 @@
+{
+  "version": 1,
+  "collections": {
+    "seasons": {
+      "62fe8c45-7d57-4adf-a730-6a73a6c4e029": {
+        "id": "62fe8c45-7d57-4adf-a730-6a73a6c4e029",
+        "name": "Winter 2026",
+        "number": 1,
+        "startDate": "2026-12-21",
+        "endDate": "2027-03-20",
+        "status": "active",
+        "manifesto": "Finish what matters. Protect the time that makes it real.",
+        "manifestoSignerName": "Jerrison Li",
+        "manifestoSignedAt": "2026-12-26T15:00:00.000Z",
+        "wrappedAt": null,
+        "keepCoachMemory": true,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      }
+    },
+    "goals": {
+      "77c079ea-543e-4d5c-9625-f61b4cc702a8": {
+        "id": "77c079ea-543e-4d5c-9625-f61b4cc702a8",
+        "name": "Get parents' OK for a limited PMT trial",
+        "kind": "season",
+        "color": "green",
+        "icon": "users",
+        "archived": false,
+        "completedAt": null,
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "304c0cda-04ca-48d0-971f-84fbb04d9f47": {
+        "id": "304c0cda-04ca-48d0-971f-84fbb04d9f47",
+        "name": "Fully backtest 5 PMT strategies",
+        "kind": "season",
+        "color": "teal",
+        "icon": "chart",
+        "archived": false,
+        "completedAt": null,
+        "order": 1,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "7a515eb1-2290-4b63-b451-aa6c2a970de1": {
+        "id": "7a515eb1-2290-4b63-b451-aa6c2a970de1",
+        "name": "Hit all planned research engineering milestones",
+        "kind": "season",
+        "color": "blue",
+        "icon": "code",
+        "archived": false,
+        "completedAt": null,
+        "order": 2,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "2eeafeb3-26b0-455f-9111-98a8b6285c80": {
+        "id": "2eeafeb3-26b0-455f-9111-98a8b6285c80",
+        "name": "Be in a relationship with someone I see regularly",
+        "kind": "season",
+        "color": "pink",
+        "icon": "heart",
+        "archived": false,
+        "completedAt": null,
+        "order": 3,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "07dd4173-7239-4cbe-89e7-28aca41e0603": {
+        "id": "07dd4173-7239-4cbe-89e7-28aca41e0603",
+        "name": "Inbox",
+        "kind": "inbox",
+        "color": "gray",
+        "icon": "inbox",
+        "archived": false,
+        "completedAt": null,
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "47e71bfa-026a-4f49-9ad0-84f89f0cae83": {
+        "id": "47e71bfa-026a-4f49-9ad0-84f89f0cae83",
+        "name": "Finance & Admin",
+        "kind": "support",
+        "color": "gray",
+        "icon": "dollar",
+        "archived": false,
+        "completedAt": null,
+        "order": 1,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "af54e868-526e-4192-9e52-b0a5d485f398": {
+        "id": "af54e868-526e-4192-9e52-b0a5d485f398",
+        "name": "Health & Habits",
+        "kind": "support",
+        "color": "orange",
+        "icon": "activity",
+        "archived": false,
+        "completedAt": null,
+        "order": 2,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      }
+    },
+    "milestones": {
+      "b28673c5-4bb9-4c9c-8d0e-17914271c10c": {
+        "id": "b28673c5-4bb9-4c9c-8d0e-17914271c10c",
+        "goalId": "77c079ea-543e-4d5c-9625-f61b4cc702a8",
+        "title": "PMT trial approved",
+        "dueDate": "2026-12-25",
+        "completedAt": null,
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "e5f27d3d-8215-40b8-b187-17cf2fca9fef": {
+        "id": "e5f27d3d-8215-40b8-b187-17cf2fca9fef",
+        "goalId": "304c0cda-04ca-48d0-971f-84fbb04d9f47",
+        "title": "Backtest report v1",
+        "dueDate": "2026-12-24",
+        "completedAt": null,
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "8015d1df-5dc8-4d66-b5c7-d2501cafb53a": {
+        "id": "8015d1df-5dc8-4d66-b5c7-d2501cafb53a",
+        "goalId": "7a515eb1-2290-4b63-b451-aa6c2a970de1",
+        "title": "Research milestone review",
+        "dueDate": "2026-12-23",
+        "completedAt": null,
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "a83d6e3a-0179-4c8b-9735-b0b594aea3cb": {
+        "id": "a83d6e3a-0179-4c8b-9735-b0b594aea3cb",
+        "goalId": "2eeafeb3-26b0-455f-9111-98a8b6285c80",
+        "title": "Plan a weekend away",
+        "dueDate": "2026-12-26",
+        "completedAt": "2026-12-26T18:00:00.000Z",
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      }
+    },
+    "tasks": {
+      "00c49396-366a-48a9-84b6-ca61e5bd73b1": {
+        "id": "00c49396-366a-48a9-84b6-ca61e5bd73b1",
+        "title": "Configuring GitHub Copilot and Stripe tax settings",
+        "notes": "",
+        "goalId": "47e71bfa-026a-4f49-9ad0-84f89f0cae83",
+        "milestoneId": null,
+        "estimatedMinutes": 60,
+        "deadline": null,
+        "plannedFor": "2026-12-26",
+        "plannedOrder": 0,
+        "isHabit": false,
+        "recurrence": null,
+        "completedAt": null,
+        "completionDates": [],
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "9f74f43e-9da1-41d2-9397-1180394421cd": {
+        "id": "9f74f43e-9da1-41d2-9397-1180394421cd",
+        "title": "Backtest PMT strategy v2",
+        "notes": "",
+        "goalId": "304c0cda-04ca-48d0-971f-84fbb04d9f47",
+        "milestoneId": null,
+        "estimatedMinutes": 90,
+        "deadline": null,
+        "plannedFor": "2026-12-21",
+        "plannedOrder": 0,
+        "isHabit": false,
+        "recurrence": null,
+        "completedAt": null,
+        "completionDates": [],
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "0a075f8c-99ff-4142-b347-5d61e5f747b6": {
+        "id": "0a075f8c-99ff-4142-b347-5d61e5f747b6",
+        "title": "Draft the season plan",
+        "notes": "",
+        "goalId": "7a515eb1-2290-4b63-b451-aa6c2a970de1",
+        "milestoneId": null,
+        "estimatedMinutes": 60,
+        "deadline": null,
+        "plannedFor": "2026-12-22",
+        "plannedOrder": 0,
+        "isHabit": false,
+        "recurrence": null,
+        "completedAt": "2026-12-22T23:00:00.000Z",
+        "completionDates": [],
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "8b3072d1-a1a3-4a97-b20a-6a3823e5e8cb": {
+        "id": "8b3072d1-a1a3-4a97-b20a-6a3823e5e8cb",
+        "title": "Backtest PMT strategy v3",
+        "notes": "",
+        "goalId": "304c0cda-04ca-48d0-971f-84fbb04d9f47",
+        "milestoneId": "e5f27d3d-8215-40b8-b187-17cf2fca9fef",
+        "estimatedMinutes": 60,
+        "deadline": null,
+        "plannedFor": "2026-12-23",
+        "plannedOrder": 0,
+        "isHabit": false,
+        "recurrence": null,
+        "completedAt": null,
+        "completionDates": [],
+        "order": 1,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "8a3d6785-5002-44bf-be17-563e55cdb68e": {
+        "id": "8a3d6785-5002-44bf-be17-563e55cdb68e",
+        "title": "Review research milestones",
+        "notes": "",
+        "goalId": "7a515eb1-2290-4b63-b451-aa6c2a970de1",
+        "milestoneId": null,
+        "estimatedMinutes": 60,
+        "deadline": null,
+        "plannedFor": "2026-12-24",
+        "plannedOrder": 0,
+        "isHabit": false,
+        "recurrence": null,
+        "completedAt": null,
+        "completionDates": [],
+        "order": 1,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "4810159a-9724-4c58-84f6-87dd563a2b1c": {
+        "id": "4810159a-9724-4c58-84f6-87dd563a2b1c",
+        "title": "Weekly review",
+        "notes": "",
+        "goalId": "07dd4173-7239-4cbe-89e7-28aca41e0603",
+        "milestoneId": null,
+        "estimatedMinutes": 45,
+        "deadline": null,
+        "plannedFor": "2026-12-25",
+        "plannedOrder": 0,
+        "isHabit": false,
+        "recurrence": null,
+        "completedAt": null,
+        "completionDates": [],
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "4816b939-2bcc-49b0-acf5-d8640bfc852c": {
+        "id": "4816b939-2bcc-49b0-acf5-d8640bfc852c",
+        "title": "Morning run",
+        "notes": "",
+        "goalId": "af54e868-526e-4192-9e52-b0a5d485f398",
+        "milestoneId": null,
+        "estimatedMinutes": 30,
+        "deadline": null,
+        "plannedFor": "2026-12-21",
+        "plannedOrder": 1,
+        "isHabit": true,
+        "recurrence": null,
+        "completedAt": null,
+        "completionDates": [],
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "cc25562f-4256-402f-a510-8ac3941ad38b": {
+        "id": "cc25562f-4256-402f-a510-8ac3941ad38b",
+        "title": "Plan date night",
+        "notes": "",
+        "goalId": "2eeafeb3-26b0-455f-9111-98a8b6285c80",
+        "milestoneId": null,
+        "estimatedMinutes": 30,
+        "deadline": null,
+        "plannedFor": "2026-12-27",
+        "plannedOrder": 0,
+        "isHabit": false,
+        "recurrence": null,
+        "completedAt": null,
+        "completionDates": [],
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      },
+      "db281101-01d7-4e44-af6d-f6f472746702": {
+        "id": "db281101-01d7-4e44-af6d-f6f472746702",
+        "title": "Submit PMT trial paperwork",
+        "notes": "",
+        "goalId": "77c079ea-543e-4d5c-9625-f61b4cc702a8",
+        "milestoneId": "b28673c5-4bb9-4c9c-8d0e-17914271c10c",
+        "estimatedMinutes": 30,
+        "deadline": "2026-12-25",
+        "plannedFor": null,
+        "plannedOrder": null,
+        "isHabit": false,
+        "recurrence": null,
+        "completedAt": null,
+        "completionDates": [],
+        "order": 0,
+        "createdAt": "2026-12-26T15:00:00.000Z"
+      }
+    },
+    "subtasks": {
+      "928e0855-cfc1-43b8-b9bd-746a74529741": {
+        "id": "928e0855-cfc1-43b8-b9bd-746a74529741",
+        "taskId": "00c49396-366a-48a9-84b6-ca61e5bd73b1",
+        "title": "Enable Copilot billing",
+        "completedAt": null,
+        "blockId": null,
+        "order": 0
+      },
+      "50c42ced-b779-4de0-95ef-1ec5613fe5a4": {
+        "id": "50c42ced-b779-4de0-95ef-1ec5613fe5a4",
+        "taskId": "00c49396-366a-48a9-84b6-ca61e5bd73b1",
+        "title": "Add Stripe tax rates",
+        "completedAt": null,
+        "blockId": null,
+        "order": 1
+      },
+      "7d7da8a1-a7a4-45ab-a60d-56dfe956726e": {
+        "id": "7d7da8a1-a7a4-45ab-a60d-56dfe956726e",
+        "taskId": "9f74f43e-9da1-41d2-9397-1180394421cd",
+        "title": "Collect historical price data",
+        "completedAt": null,
+        "blockId": null,
+        "order": 0
+      },
+      "ce22239d-2a64-4938-9b96-d2c9302b7e42": {
+        "id": "ce22239d-2a64-4938-9b96-d2c9302b7e42",
+        "taskId": "9f74f43e-9da1-41d2-9397-1180394421cd",
+        "title": "Run the backtest grid",
+        "completedAt": null,
+        "blockId": null,
+        "order": 1
+      }
+    },
+    "blocks": {
+      "90e2fa8f-3b33-4c34-bbde-181c9668be77": {
+        "id": "90e2fa8f-3b33-4c34-bbde-181c9668be77",
+        "title": "Deep work",
+        "notes": "Protected mornings for the work that moves the season forward.",
+        "type": "protected",
+        "startTime": "2026-12-21T17:00:00.000Z",
+        "endTime": "2026-12-21T19:00:00.000Z",
+        "goalId": "7a515eb1-2290-4b63-b451-aa6c2a970de1",
+        "taskId": null,
+        "isCompleted": false,
+        "isAllDay": false,
+        "ritual": null,
+        "recurrence": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+        "recurrenceExceptions": [],
+        "excludedFromFocusScore": false,
+        "energyRating": null,
+        "reflection": null,
+        "source": "local",
+        "externalId": null
+      },
+      "1910bf27-de31-49aa-b89b-b60d3a6d3f1f": {
+        "id": "1910bf27-de31-49aa-b89b-b60d3a6d3f1f",
+        "title": "lunch",
+        "notes": "",
+        "type": "event",
+        "startTime": "2026-12-21T19:15:00.000Z",
+        "endTime": "2026-12-21T20:30:00.000Z",
+        "goalId": "af54e868-526e-4192-9e52-b0a5d485f398",
+        "taskId": null,
+        "isCompleted": false,
+        "isAllDay": false,
+        "ritual": null,
+        "recurrence": "FREQ=DAILY",
+        "recurrenceExceptions": [],
+        "excludedFromFocusScore": true,
+        "energyRating": null,
+        "reflection": null,
+        "source": "local",
+        "externalId": null
+      },
+      "e6acbee6-9b5b-49f1-9a2e-4a9d219630bc": {
+        "id": "e6acbee6-9b5b-49f1-9a2e-4a9d219630bc",
+        "title": "Backtest PMT strategy v2",
+        "notes": "",
+        "type": "task",
+        "startTime": "2026-12-21T21:00:00.000Z",
+        "endTime": "2026-12-21T22:30:00.000Z",
+        "goalId": "304c0cda-04ca-48d0-971f-84fbb04d9f47",
+        "taskId": "9f74f43e-9da1-41d2-9397-1180394421cd",
+        "isCompleted": false,
+        "isAllDay": false,
+        "ritual": null,
+        "recurrence": null,
+        "recurrenceExceptions": [],
+        "excludedFromFocusScore": false,
+        "energyRating": null,
+        "reflection": null,
+        "source": "local",
+        "externalId": null
+      },
+      "1e6fc5a1-02e8-4ae4-874a-d9ee79dc609f": {
+        "id": "1e6fc5a1-02e8-4ae4-874a-d9ee79dc609f",
+        "title": "Draft the season plan",
+        "notes": "",
+        "type": "task",
+        "startTime": "2026-12-22T22:00:00.000Z",
+        "endTime": "2026-12-22T23:00:00.000Z",
+        "goalId": "7a515eb1-2290-4b63-b451-aa6c2a970de1",
+        "taskId": "0a075f8c-99ff-4142-b347-5d61e5f747b6",
+        "isCompleted": true,
+        "isAllDay": false,
+        "ritual": null,
+        "recurrence": null,
+        "recurrenceExceptions": [],
+        "excludedFromFocusScore": false,
+        "energyRating": null,
+        "reflection": null,
+        "source": "local",
+        "externalId": null
+      },
+      "d627cdc9-836d-440d-a0ed-a76c81e0f4b8": {
+        "id": "d627cdc9-836d-440d-a0ed-a76c81e0f4b8",
+        "title": "Dinner at Aziza (4 people)",
+        "notes": "",
+        "type": "event",
+        "startTime": "2026-12-23T02:15:00.000Z",
+        "endTime": "2026-12-23T04:15:00.000Z",
+        "goalId": null,
+        "taskId": null,
+        "isCompleted": false,
+        "isAllDay": false,
+        "ritual": null,
+        "recurrence": null,
+        "recurrenceExceptions": [],
+        "excludedFromFocusScore": true,
+        "energyRating": null,
+        "reflection": null,
+        "source": "local",
+        "externalId": null
+      },
+      "e8dfc955-ae86-43cf-b88f-ed864ba2cbbd": {
+        "id": "e8dfc955-ae86-43cf-b88f-ed864ba2cbbd",
+        "title": "Reservation at Aziza",
+        "notes": "",
+        "type": "event",
+        "startTime": "2026-12-23T02:15:00.000Z",
+        "endTime": "2026-12-23T03:15:00.000Z",
+        "goalId": null,
+        "taskId": null,
+        "isCompleted": false,
+        "isAllDay": false,
+        "ritual": null,
+        "recurrence": null,
+        "recurrenceExceptions": [],
+        "excludedFromFocusScore": true,
+        "energyRating": null,
+        "reflection": null,
+        "source": "local",
+        "externalId": null
+      },
+      "77bf3ea8-eecb-433d-8627-64226a57d9ad": {
+        "id": "77bf3ea8-eecb-433d-8627-64226a57d9ad",
+        "title": "check fantasy waivers",
+        "notes": "",
+        "type": "task",
+        "startTime": "2026-12-23T04:15:00.000Z",
+        "endTime": "2026-12-23T05:15:00.000Z",
+        "goalId": "af54e868-526e-4192-9e52-b0a5d485f398",
+        "taskId": null,
+        "isCompleted": false,
+        "isAllDay": false,
+        "ritual": null,
+        "recurrence": null,
+        "recurrenceExceptions": [],
+        "excludedFromFocusScore": false,
+        "energyRating": null,
+        "reflection": null,
+        "source": "local",
+        "externalId": null
+      },
+      "09dac780-cb3e-41fa-86ac-251491690273": {
+        "id": "09dac780-cb3e-41fa-86ac-251491690273",
+        "title": "Backtest PMT strategy v3",
+        "notes": "",
+        "type": "task",
+        "startTime": "2026-12-23T21:00:00.000Z",
+        "endTime": "2026-12-23T22:00:00.000Z",
+        "goalId": "304c0cda-04ca-48d0-971f-84fbb04d9f47",
+        "taskId": "8b3072d1-a1a3-4a97-b20a-6a3823e5e8cb",
+        "isCompleted": false,
+        "isAllDay": false,
+        "ritual": null,
+        "recurrence": null,
+        "recurrenceExceptions": [],
+        "excludedFromFocusScore": false,
+        "energyRating": null,
+        "reflection": null,
+        "source": "local",
+        "externalId": null
+      },
+      "82e69d8e-0f0e-424c-b06d-f52f6d469ae5": {
+        "id": "82e69d8e-0f0e-424c-b06d-f52f6d469ae5",
+        "title": "Review research milestones",
+        "notes": "",
+        "type": "task",
+        "startTime": "2026-12-24T21:00:00.000Z",
+        "endTime": "2026-12-24T22:00:00.000Z",
+        "goalId": "7a515eb1-2290-4b63-b451-aa6c2a970de1",
+        "taskId": "8a3d6785-5002-44bf-be17-563e55cdb68e",
+        "isCompleted": false,
+        "isAllDay": false,
+        "ritual": null,
+        "recurrence": null,
+        "recurrenceExceptions": [],
+        "excludedFromFocusScore": false,
+        "energyRating": null,
+        "reflection": null,
+        "source": "local",
+        "externalId": null
+      },
+      "3051f7c9-3fb6-40ce-9d47-937e3a406fb8": {
+        "id": "3051f7c9-3fb6-40ce-9d47-937e3a406fb8",
+        "title": "Weekly review",
+        "notes": "",
+        "type": "task",
+        "startTime": "2026-12-25T23:00:00.000Z",
+        "endTime": "2026-12-25T23:45:00.000Z",
+        "goalId": "07dd4173-7239-4cbe-89e7-28aca41e0603",
+        "taskId": "4810159a-9724-4c58-84f6-87dd563a2b1c",
+        "isCompleted": false,
+        "isAllDay": false,
+        "ritual": null,
+        "recurrence": null,
+        "recurrenceExceptions": [],
+        "excludedFromFocusScore": false,
+        "energyRating": null,
+        "reflection": null,
+        "source": "local",
+        "externalId": null
+      },
+      "c17f8252-5dda-43e4-b4e8-f451413f1127": {
+        "id": "c17f8252-5dda-43e4-b4e8-f451413f1127",
+        "title": "Winter break",
+        "notes": "",
+        "type": "event",
+        "startTime": "2026-12-25T08:00:00.000Z",
+        "endTime": "2026-12-26T08:00:00.000Z",
+        "goalId": null,
+        "taskId": null,
+        "isCompleted": false,
+        "isAllDay": true,
+        "ritual": null,
+        "recurrence": null,
+        "recurrenceExceptions": [],
+        "excludedFromFocusScore": true,
+        "energyRating": null,
+        "reflection": null,
+        "source": "local",
+        "externalId": null
+      }
+    },
+    "focusSessions": {
+      "7d9e9e1d-68fa-41e8-81aa-26462d850e6b": {
+        "id": "7d9e9e1d-68fa-41e8-81aa-26462d850e6b",
+        "blockId": "1e6fc5a1-02e8-4ae4-874a-d9ee79dc609f",
+        "taskId": "0a075f8c-99ff-4142-b347-5d61e5f747b6",
+        "status": "ended",
+        "startedAt": "2026-12-22T22:00:00.000Z",
+        "plannedDurationMs": 3600000,
+        "pauses": [],
+        "endedAt": "2026-12-22T22:50:00.000Z",
+        "actualFocusDurationMs": 3000000,
+        "pomodoro": null,
+        "durationOffsetMs": 0,
+        "focusQuality": 83,
+        "label": "Draft the season plan",
+        "assessment": null,
+        "energyRating": null,
+        "reflection": null,
+        "taskFinished": null,
+        "summaryDismissedAt": "2026-12-22T22:50:00.000Z",
+        "blockEndDismissed": false,
+        "occurrenceDate": null
+      }
+    },
+    "journalEntries": {
+      "2a4bb3f3-71f6-4019-8eda-f5cdcebc63dd": {
+        "id": "2a4bb3f3-71f6-4019-8eda-f5cdcebc63dd",
+        "body": "Season kickoff: protect the mornings and ship the calendar.",
+        "date": "2026-12-26",
+        "kind": "note",
+        "createdAt": "2026-12-26T15:00:00.000Z",
+        "updatedAt": null,
+        "title": null,
+        "format": "plain",
+        "showOnCalendar": false,
+        "tags": [],
+        "attachments": [],
+        "source": "local",
+        "externalId": null
+      }
+    },
+    "appSettings": {
+      "app": {
+        "id": "app",
+        "profile": {
+          "displayName": "Friend",
+          "email": ""
+        },
+        "time": {
+          "timezone": "local",
+          "weekStartsOn": "monday",
+          "treatAllImportsAsEvents": false,
+          "autoAssignGoals": true
+        },
+        "sidebarTasksShortcut": true,
+        "coach": {
+          "language": "auto",
+          "provider": {
+            "mode": "openai-compatible",
+            "baseUrl": "https://provider.example/v1",
+            "model": "demo-model",
+            "apiKey": "store-demo-token"
+          }
+        },
+        "journal": {
+          "transcription": {
+            "mode": "openai-compatible",
+            "baseUrl": "https://speech.example/v1",
+            "model": "whisper-1",
+            "apiKey": "store-speech-token"
+          }
+        },
+        "desktop": {
+          "openAtLogin": false,
+          "shortcuts": {}
+        },
+        "privacy": {
+          "productAnalytics": false,
+          "usageDataAndAds": false
+        },
+        "onboarding": {
+          "completedAt": "2026-12-26T15:00:00.000Z",
+          "sampleDataChoice": "sample",
+          "walkthroughCompletedAt": null,
+          "walkthroughStep": 0,
+          "welcomeSeenAt": "2026-12-26T15:00:00.000Z"
+        },
+        "lastTaskImport": null
+      }
+    },
+    "settings": {
+      "calendar": {
+        "id": "calendar",
+        "view": "day",
+        "hourHeight": 80,
+        "timeFormat": "12h",
+        "sleepWakeUpMinutes": 420,
+        "sleepWindDownMinutes": 1380,
+        "protectedTimeVisible": true,
+        "protectedTimeMovesBlocks": true,
+        "protectedTimeScope": "today",
+        "showScheduledTasks": true,
+        "showTasksFinishedToday": true,
+        "showAllFinishedTasks": true,
+        "showRealityLane": true
+      }
+    },
+    "focusSettings": {
+      "focus": {
+        "id": "focus",
+        "pomodoro": {
+          "workMinutes": 50,
+          "breakMinutes": 10,
+          "enabled": true
+        },
+        "updateBlockTimes": false,
+        "autoShowWidget": true,
+        "widgetMini": true,
+        "chimeStyle": "bowl"
+      }
+    },
+    "reminderSettings": {
+      "reminders": {
+        "id": "reminders",
+        "enabled": true,
+        "leadSeconds": 300,
+        "dismissed": {
+          "day": "2026-12-26",
+          "keys": [
+            "block-1"
+          ]
+        }
+      }
+    },
+    "musicSettings": {
+      "music": {
+        "id": "music",
+        "volume": 55,
+        "station": "lofi",
+        "track": "Slow Morning",
+        "playing": false
+      }
+    },
+    "desktopSettings": {
+      "desktop": {
+        "id": "desktop",
+        "notificationPermissionPrimed": true,
+        "budgetHeadsUp": {
+          "day": "2026-12-26",
+          "keys": [
+            "budget-1"
+          ]
+        },
+        "summaryOwner": "main",
+        "summaryMigrationDone": true,
+        "tracking": {
+          "privacyBlocklist": {
+            "blockedIdentifiers": [
+              "com.tinyspeck.slackmacgap"
+            ],
+            "urlPatterns": [
+              "project secret"
+            ],
+            "useDefaults": false
+          },
+          "didSeedDefaultBlockedApps": true,
+          "didPromptScreenRecording": true,
+          "introSeen": true,
+          "trackingSinceMs": 1798326000000
+        }
+      }
+    },
+    "blockingSettings": {
+      "blocking": {
+        "id": "blocking",
+        "holdSeconds": 20,
+        "websiteBlocking": {
+          "hostsApplied": true,
+          "lastAppliedAt": "2026-12-26T15:00:00.000Z",
+          "extensionGeneratedAt": null
+        }
+      }
+    },
+    "topThingSettings": {
+      "topThing": {
+        "id": "topThing",
+        "doneNote": false,
+        "keepClosed": true,
+        "presetId": null
+      }
+    },
+    "mobileSettings": {
+      "mobile": {
+        "id": "mobile",
+        "blocking": {
+          "enabled": true,
+          "mode": "block",
+          "apps": [
+            {
+              "packageName": "com.instagram.android",
+              "label": "Instagram"
+            }
+          ],
+          "selection": {
+            "apps": 1,
+            "categories": 0,
+            "webDomains": 0
+          },
+          "lockDuringFocus": true
+        },
+        "notifications": {
+          "enabled": true,
+          "leadSeconds": 300,
+          "quietHours": {
+            "enabled": true,
+            "startMinutes": 1380,
+            "endMinutes": 450
+          },
+          "hideDetails": true,
+          "reportNotifications": false
+        },
+        "widgets": {
+          "enabled": false
+        }
+      }
+    },
+    "toolkitSettings": {
+      "toolkit": {
+        "id": "toolkit",
+        "extensions": {
+          "distractionBlocking": false,
+          "attentionBudget": true,
+          "topThing": true,
+          "pomodoro": true,
+          "realityTracking": false,
+          "meetingsCoach": false,
+          "writingCoach": false,
+          "stack": true
+        },
+        "systemCalendar": {
+          "lastImportedAt": "2026-12-26T15:00:00.000Z",
+          "lastFileName": "work.ics",
+          "eventCount": 3
+        }
+      }
+    },
+    "coachKickoff": {
+      "kickoff": {
+        "id": "kickoff",
+        "status": "in_progress",
+        "step": 2,
+        "answers": {
+          "focus": "Ship the Rust rewrite"
+        },
+        "threadId": null,
+        "kickoffBlockId": null,
+        "startedAt": null,
+        "completedAt": null
+      }
+    },
+    "coachSyncs": {
+      "20d583a1-bfc0-43bd-99e5-997c153c79f2": {
+        "id": "20d583a1-bfc0-43bd-99e5-997c153c79f2",
+        "kind": "daily",
+        "name": "Daily sync",
+        "enabled": true,
+        "time": "08:00",
+        "weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "instructions": "Plan the day",
+        "builtIn": false,
+        "createdAt": "2026-12-26T15:00:00.000Z",
+        "updatedAt": "2026-12-26T15:00:00.000Z"
+      }
+    }
+  }
+}
