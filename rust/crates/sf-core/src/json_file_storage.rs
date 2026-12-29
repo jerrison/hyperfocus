@@ -43,8 +43,8 @@ fn ensure_parent(path: &Path) -> Result<()> {
 
 impl JsonFileIo for FileJsonIo {
     fn read(&self) -> Result<Option<String>> {
-        match fs::read_to_string(&self.path) {
-            Ok(contents) => Ok(Some(contents)),
+        match fs::read(&self.path) {
+            Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(CoreError::io(error)),
         }
@@ -402,6 +402,29 @@ mod tests {
         assert_eq!(backups.len(), 1);
         let backup_contents = fs::read_to_string(path.parent().unwrap().join(&backups[0])).unwrap();
         assert_eq!(backup_contents, "{oops");
+    }
+
+    #[test]
+    fn invalid_utf8_file_is_treated_as_corrupt_and_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.json");
+        fs::write(&path, [0xff, 0xfe, b'{']).unwrap();
+        let io = FileJsonIo::new(&path);
+        let raw = io.read().unwrap().unwrap();
+        assert!(raw.contains('\u{fffd}'));
+        let adapter = JsonFileStorageAdapter::from_path(&path);
+        assert!(adapter.list(CollectionName::Tasks).unwrap().is_empty());
+        adapter
+            .put(CollectionName::Tasks, "a", &json!({"id": "a", "title": "One"}))
+            .unwrap();
+        let backups: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("store.json.corrupt-") && name.ends_with(".bak"))
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read_to_string(dir.path().join(&backups[0])).unwrap(), raw);
+        assert!(is_persisted_store(&fs::read_to_string(&path).unwrap()));
     }
 
     #[test]

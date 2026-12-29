@@ -4,12 +4,13 @@ use crate::error::Result;
 use crate::storage::{CollectionName, StorageAdapter};
 use crate::tracking::{TrackingCard, TrackingChunk, TrackingIdleSpan};
 use serde_json::Value;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 macro_rules! define_local_store {
     ($( $field:ident : $ty:ty => $name:ident ),* $(,)?) => {
         pub struct LocalStore {
             adapter: Arc<dyn StorageAdapter>,
+            seed_lock: Mutex<()>,
             $(pub $field: Collection<$ty>,)*
         }
 
@@ -17,12 +18,19 @@ macro_rules! define_local_store {
             pub fn new(adapter: Arc<dyn StorageAdapter>) -> Self {
                 Self {
                     adapter: Arc::clone(&adapter),
+                    seed_lock: Mutex::new(()),
                     $($field: Collection::new(Arc::clone(&adapter), CollectionName::$name),)*
                 }
             }
 
             pub fn adapter(&self) -> Arc<dyn StorageAdapter> {
                 Arc::clone(&self.adapter)
+            }
+
+            pub(crate) fn lock_seeding(&self) -> MutexGuard<'_, ()> {
+                self.seed_lock
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
             }
 
             pub fn list_values(&self, name: CollectionName) -> Result<Vec<Value>> {

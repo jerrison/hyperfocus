@@ -43,18 +43,29 @@ pub(crate) fn default_darwin() -> String {
     "darwin".to_string()
 }
 
+fn default_hour_height() -> u32 {
+    72
+}
 
+fn default_wake_up_minutes() -> u32 {
+    420
+}
+
+fn default_wind_down_minutes() -> u32 {
+    1380
+}
+
+fn default_lead_seconds() -> u32 {
+    120
+}
+
+fn default_volume() -> u32 {
+    30
+}
 
 fn default_season_number() -> u32 {
     1
 }
-
-
-
-
-
-
-
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DateKey(String);
@@ -136,11 +147,52 @@ impl<'de> Deserialize<'de> for DateKey {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Timestamp(String);
 
+fn is_strict_iso_datetime(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() < 20 {
+        return false;
+    }
+    let digits = |range: std::ops::Range<usize>| bytes[range].iter().all(u8::is_ascii_digit);
+    if !(digits(0..4) && digits(5..7) && digits(8..10) && digits(11..13) && digits(14..16) && digits(17..19)) {
+        return false;
+    }
+    if bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T' || bytes[13] != b':' || bytes[16] != b':' {
+        return false;
+    }
+    let seconds = (bytes[17] - b'0') * 10 + (bytes[18] - b'0');
+    if seconds > 59 {
+        return false;
+    }
+    let mut rest = &bytes[19..];
+    if rest.first() == Some(&b'.') {
+        rest = &rest[1..];
+        let fraction_len = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
+        if fraction_len == 0 {
+            return false;
+        }
+        rest = &rest[fraction_len..];
+    }
+    let zone_ok = match rest {
+        [b'Z'] => true,
+        [sign, hour_tens, hour_ones, b':', minute_tens, minute_ones]
+            if (*sign == b'+' || *sign == b'-')
+                && [hour_tens, hour_ones, minute_tens, minute_ones]
+                    .iter()
+                    .all(|byte| byte.is_ascii_digit()) =>
+        {
+            true
+        }
+        _ => false,
+    };
+    zone_ok && DateTime::parse_from_rfc3339(value).is_ok()
+}
+
 impl Timestamp {
     pub fn new(value: impl Into<String>) -> Result<Self> {
         let value = value.into();
-        DateTime::parse_from_rfc3339(&value)
-            .map_err(|_| CoreError::validation(format!("invalid timestamp: {value}")))?;
+        if !is_strict_iso_datetime(&value) {
+            return Err(CoreError::validation(format!("invalid timestamp: {value}")));
+        }
         Ok(Self(value))
     }
 
@@ -571,20 +623,32 @@ impl Default for TimeFormat {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct CalendarSettings {
     pub id: String,
+    #[serde(default)]
     pub view: CalendarView,
+    #[serde(default = "default_hour_height")]
     pub hour_height: u32,
+    #[serde(default)]
     pub time_format: TimeFormat,
+    #[serde(default = "default_wake_up_minutes")]
     pub sleep_wake_up_minutes: u32,
+    #[serde(default = "default_wind_down_minutes")]
     pub sleep_wind_down_minutes: u32,
+    #[serde(default = "default_true")]
     pub protected_time_visible: bool,
+    #[serde(default = "default_true")]
     pub protected_time_moves_blocks: bool,
+    #[serde(default)]
     pub protected_time_scope: ProtectedTimeScope,
+    #[serde(default = "default_true")]
     pub show_scheduled_tasks: bool,
+    #[serde(default = "default_true")]
     pub show_tasks_finished_today: bool,
+    #[serde(default)]
     pub show_all_finished_tasks: bool,
+    #[serde(default = "default_true")]
     pub show_reality_lane: bool,
 }
 
@@ -767,13 +831,18 @@ impl Default for ChimeStyle {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct FocusSettings {
     pub id: String,
+    #[serde(default)]
     pub pomodoro: PomodoroPreference,
+    #[serde(default = "default_true")]
     pub update_block_times: bool,
+    #[serde(default = "default_true")]
     pub auto_show_widget: bool,
+    #[serde(default = "default_true")]
     pub widget_mini: bool,
+    #[serde(default)]
     pub chime_style: ChimeStyle,
 }
 
@@ -818,11 +887,14 @@ impl Default for DismissedKeys {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct ReminderSettings {
     pub id: String,
+    #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default = "default_lead_seconds")]
     pub lead_seconds: u32,
+    #[serde(default)]
     pub dismissed: DismissedKeys,
 }
 
@@ -861,12 +933,16 @@ pub enum MusicStationId {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct MusicSettings {
     pub id: String,
+    #[serde(default = "default_volume")]
     pub volume: u32,
+    #[serde(default)]
     pub station: Option<MusicStationId>,
+    #[serde(default)]
     pub track: Option<String>,
+    #[serde(default)]
     pub playing: bool,
 }
 
@@ -961,13 +1037,18 @@ pub enum SummaryOwner {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct DesktopSettings {
     pub id: String,
+    #[serde(default)]
     pub notification_permission_primed: bool,
+    #[serde(default)]
     pub budget_heads_up: DismissedKeys,
+    #[serde(default)]
     pub summary_owner: Option<SummaryOwner>,
+    #[serde(default)]
     pub summary_migration_done: bool,
+    #[serde(default)]
     pub tracking: TrackingSettings,
 }
 
@@ -1639,15 +1720,22 @@ pub enum CoachKickoffStatus {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct CoachKickoff {
     pub id: String,
+    #[serde(default)]
     pub status: CoachKickoffStatus,
+    #[serde(default)]
     pub step: u32,
+    #[serde(default)]
     pub answers: BTreeMap<String, String>,
+    #[serde(default)]
     pub thread_id: Option<CoachThreadId>,
+    #[serde(default)]
     pub kickoff_block_id: Option<BlockId>,
+    #[serde(default)]
     pub started_at: Option<Timestamp>,
+    #[serde(default)]
     pub completed_at: Option<Timestamp>,
 }
 
@@ -1827,10 +1915,12 @@ impl Validate for SystemCalendarState {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct ToolkitSettings {
     pub id: String,
+    #[serde(default)]
     pub extensions: ExtensionToggles,
+    #[serde(default)]
     pub system_calendar: SystemCalendarState,
 }
 
@@ -2158,17 +2248,26 @@ impl Validate for LastTaskImport {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub id: String,
+    #[serde(default)]
     pub profile: ProfileSettings,
+    #[serde(default)]
     pub time: TimeSettings,
+    #[serde(default = "default_true")]
     pub sidebar_tasks_shortcut: bool,
+    #[serde(default)]
     pub coach: CoachSettings,
+    #[serde(default)]
     pub journal: JournalSettings,
+    #[serde(default)]
     pub desktop: DesktopAppSettings,
+    #[serde(default)]
     pub privacy: PrivacySettings,
+    #[serde(default)]
     pub onboarding: OnboardingState,
+    #[serde(default)]
     pub last_task_import: Option<LastTaskImport>,
 }
 
@@ -2351,10 +2450,12 @@ impl Validate for WebsiteBlockingState {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct BlockingSettings {
     pub id: String,
+    #[serde(default)]
     pub hold_seconds: Option<HoldSeconds>,
+    #[serde(default)]
     pub website_blocking: WebsiteBlockingState,
 }
 
@@ -2461,9 +2562,10 @@ impl Validate for AttentionBudgetLimit {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct AttentionBudgetSettings {
     pub id: String,
+    #[serde(default)]
     pub limits: Vec<AttentionBudgetLimit>,
 }
 
@@ -2563,11 +2665,14 @@ impl Validate for TopThingDay {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct TopThingSettings {
     pub id: String,
+    #[serde(default = "default_true")]
     pub done_note: bool,
+    #[serde(default = "default_true")]
     pub keep_closed: bool,
+    #[serde(default)]
     pub preset_id: Option<BlockingPresetId>,
 }
 
@@ -2742,11 +2847,14 @@ impl Validate for MobileWidgetSettings {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct MobileSettings {
     pub id: String,
+    #[serde(default)]
     pub blocking: MobileBlockingSettings,
+    #[serde(default)]
     pub notifications: MobileNotificationSettings,
+    #[serde(default)]
     pub widgets: MobileWidgetSettings,
 }
 
@@ -2814,6 +2922,240 @@ impl_entity_id!(MobileSettings);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tracking::TrackingCardKind;
+
+    fn check<T>(value: T, expected: &str)
+    where
+        T: Serialize + for<'de> Deserialize<'de> + PartialEq + std::fmt::Debug,
+    {
+        let json = serde_json::to_string(&value).unwrap();
+        assert_eq!(json, format!("\"{expected}\""));
+        let parsed: T = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, value);
+    }
+
+    #[test]
+    fn enum_wire_names_match_typescript_schema() {
+        check(WeekStart::Monday, "monday");
+        check(WeekStart::Sunday, "sunday");
+        check(SeasonStatus::Planning, "planning");
+        check(SeasonStatus::Active, "active");
+        check(SeasonStatus::Completed, "completed");
+        check(GoalKind::Season, "season");
+        check(GoalKind::Support, "support");
+        check(GoalKind::Inbox, "inbox");
+        check(SeasonPlanStep::Intro, "intro");
+        check(SeasonPlanStep::Duration, "duration");
+        check(SeasonPlanStep::SelectGoals, "select-goals");
+        check(SeasonPlanStep::Ramble, "ramble");
+        check(SeasonPlanStep::Followups, "followups");
+        check(SeasonPlanStep::Review, "review");
+        check(SeasonPlanStep::Manifesto, "manifesto");
+        check(SeasonPlanStep::Done, "done");
+        check(SeasonPlanDraftGoalKind::Season, "season");
+        check(SeasonPlanDraftGoalKind::Support, "support");
+        check(BlockType::Task, "task");
+        check(BlockType::Event, "event");
+        check(BlockType::Protected, "protected");
+        check(BlockType::Habit, "habit");
+        check(BlockType::Ritual, "ritual");
+        check(Ritual::DailySync, "dailySync");
+        check(Ritual::WeeklySync, "weeklySync");
+        check(EnergyRating::Energizing, "energizing");
+        check(EnergyRating::Draining, "draining");
+        check(BlockSource::Local, "local");
+        check(BlockSource::SystemCalendar, "systemCalendar");
+        check(ProtectedTimeScope::FullWeek, "full-week");
+        check(ProtectedTimeScope::RemainingWeek, "remaining-week");
+        check(ProtectedTimeScope::Today, "today");
+        check(CalendarView::Day, "day");
+        check(CalendarView::ThreeDays, "threeDays");
+        check(CalendarView::Week, "week");
+        check(CalendarView::Month, "month");
+        check(TimeFormat::TwentyFourHour, "24h");
+        check(TimeFormat::TwelveHour, "12h");
+        check(FocusSessionStatus::Active, "active");
+        check(FocusSessionStatus::Paused, "paused");
+        check(FocusSessionStatus::Ended, "ended");
+        check(FocusAssessmentRating::Up, "up");
+        check(FocusAssessmentRating::Down, "down");
+        check(FocusPauseReason::Manual, "manual");
+        check(FocusPauseReason::Break, "break");
+        check(ChimeStyle::Off, "off");
+        check(ChimeStyle::Chime, "chime");
+        check(ChimeStyle::Bowl, "bowl");
+        check(ChimeStyle::Wood, "wood");
+        check(ChimeStyle::Kalimba, "kalimba");
+        check(ChimeStyle::Glass, "glass");
+        check(ChimeStyle::Digital, "digital");
+        check(MusicStationId::Lofi, "lofi");
+        check(MusicStationId::Electronic, "electronic");
+        check(MusicStationId::Synthwave, "synthwave");
+        check(MusicStationId::Cinematic, "cinematic");
+        check(MusicStationId::Ambient, "ambient");
+        check(MusicStationId::Office, "office");
+        check(MusicStationId::DeepFocus, "deep-focus");
+        check(SummaryOwner::Main, "main");
+        check(SummaryOwner::Widget, "widget");
+        check(NoticeType::MeetingReport, "meeting_report");
+        check(NoticeType::WritingReport, "writing_report");
+        check(NoticeType::WeeklyReport, "weekly_report");
+        check(NoticeType::SeasonReport, "season_report");
+        check(NoticeType::CoachReminder, "coach_reminder");
+        check(NoticeType::Budget, "budget");
+        check(NoticeType::System, "system");
+        check(JournalEntryKind::Note, "note");
+        check(JournalEntryKind::Reflection, "reflection");
+        check(JournalEntryKind::UnlockReason, "unlockReason");
+        check(JournalEntryKind::Imported, "imported");
+        check(JournalEntrySource::Local, "local");
+        check(JournalEntrySource::DayOne, "day_one");
+        check(JournalEntrySource::AppleJournal, "apple_journal");
+        check(JournalEntrySource::Notion, "notion");
+        check(JournalEntrySource::Obsidian, "obsidian");
+        check(JournalEntrySource::Evernote, "evernote");
+        check(JournalEntrySource::GoogleKeep, "google_keep");
+        check(JournalEntrySource::Daylio, "daylio");
+        check(JournalEntrySource::Bear, "bear");
+        check(JournalEntrySource::AppleNotes, "apple_notes");
+        check(JournalEntrySource::Markdown, "markdown");
+        check(JournalEntrySource::Json, "json");
+        check(JournalEntrySource::Html, "html");
+        check(JournalEntrySource::Csv, "csv");
+        check(JournalEntryFormat::Plain, "plain");
+        check(JournalEntryFormat::Markdown, "markdown");
+        check(JournalAttachmentKind::Photo, "photo");
+        check(JournalAttachmentKind::Voice, "voice");
+        check(CoachThreadKind::Chat, "chat");
+        check(CoachThreadKind::DailySync, "dailySync");
+        check(CoachThreadKind::WeeklySync, "weeklySync");
+        check(CoachThreadKind::Loop, "loop");
+        check(CoachThreadKind::Kickoff, "kickoff");
+        check(CoachProposalKind::CreateBlock, "createBlock");
+        check(CoachProposalKind::MoveBlock, "moveBlock");
+        check(CoachProposalKind::CompleteTask, "completeTask");
+        check(CoachProposalKind::CreateTask, "createTask");
+        check(CoachProposalStatus::Pending, "pending");
+        check(CoachProposalStatus::Kept, "kept");
+        check(CoachProposalStatus::Skipped, "skipped");
+        check(CoachMessageRole::User, "user");
+        check(CoachMessageRole::Coach, "coach");
+        check(CoachMessageSource::Local, "local");
+        check(CoachMessageSource::Llm, "llm");
+        check(CoachMemoryKind::Fact, "fact");
+        check(CoachMemoryKind::Preference, "preference");
+        check(CoachMemoryKind::Correction, "correction");
+        check(CoachMemorySource::Answer, "answer");
+        check(CoachMemorySource::Chat, "chat");
+        check(CoachMemorySource::Manual, "manual");
+        check(CoachSyncKind::Daily, "daily");
+        check(CoachSyncKind::Weekly, "weekly");
+        check(SyncSessionStatus::InProgress, "in_progress");
+        check(SyncSessionStatus::Completed, "completed");
+        check(ReportKind::Meeting, "meeting");
+        check(ReportKind::Writing, "writing");
+        check(ReportKind::Weekly, "weekly");
+        check(ReportKind::Season, "season");
+        check(ReportSource::Paste, "paste");
+        check(ReportSource::Fathom, "fathom");
+        check(ReportSource::Grain, "grain");
+        check(ReportSource::Granola, "granola");
+        check(ReportSource::Zoom, "zoom");
+        check(ReportSource::Gmail, "gmail");
+        check(ReportSource::Slack, "slack");
+        check(ReportSource::Coach, "coach");
+        check(CoachTargetSource::MeetingReport, "meeting_report");
+        check(CoachTargetSource::WritingReport, "writing_report");
+        check(CoachTargetStatus::Active, "active");
+        check(CoachTargetStatus::Ended, "ended");
+        check(CompassActionType::ScheduleTask, "schedule_task");
+        check(CompassActionType::AddTask, "add_task");
+        check(CompassActionType::EditBlock, "edit_block");
+        check(CompassActionType::RefineGoal, "refine_goal");
+        check(CompassActionType::CaptureReflection, "capture_reflection");
+        check(CompassActionType::Other, "other");
+        check(CompassRecommendationStatus::Pending, "pending");
+        check(CompassRecommendationStatus::Applied, "applied");
+        check(CompassRecommendationStatus::Dismissed, "dismissed");
+        check(CompassGoalStatus::OnTrack, "on_track");
+        check(CompassGoalStatus::NeedsAttention, "needs_attention");
+        check(CompassGoalStatus::OffTrack, "off_track");
+        check(CoachKickoffStatus::NotStarted, "not_started");
+        check(CoachKickoffStatus::InProgress, "in_progress");
+        check(CoachKickoffStatus::Later, "later");
+        check(CoachKickoffStatus::Completed, "completed");
+        check(LoopSchedule::Once, "once");
+        check(LoopSchedule::Daily, "daily");
+        check(LoopSchedule::Weekly, "weekly");
+        check(LoopRunStatus::Running, "running");
+        check(LoopRunStatus::Ok, "ok");
+        check(LoopRunStatus::SkippedEmpty, "skipped_empty");
+        check(LoopRunStatus::SkippedApp, "skipped_app");
+        check(LoopRunStatus::Failed, "failed");
+        check(LoopRunStatus::Capped, "capped");
+        check(ExtensionId::DistractionBlocking, "distractionBlocking");
+        check(ExtensionId::AttentionBudget, "attentionBudget");
+        check(ExtensionId::TopThing, "topThing");
+        check(ExtensionId::Pomodoro, "pomodoro");
+        check(ExtensionId::RealityTracking, "realityTracking");
+        check(ExtensionId::MeetingsCoach, "meetingsCoach");
+        check(ExtensionId::WritingCoach, "writingCoach");
+        check(ExtensionId::Stack, "stack");
+        check(CoachProviderMode::Local, "local");
+        check(CoachProviderMode::OpenAiCompatible, "openai-compatible");
+        check(TranscriptionProviderMode::Local, "local");
+        check(TranscriptionProviderMode::OpenAiCompatible, "openai-compatible");
+        check(SampleDataChoice::Pending, "pending");
+        check(SampleDataChoice::Sample, "sample");
+        check(SampleDataChoice::Fresh, "fresh");
+        check(BlockingPresetMode::Block, "block");
+        check(BlockingPresetMode::Allow, "allow");
+        check(BlockingUnlockKind::Timed, "timed");
+        check(BlockingUnlockKind::Reason, "reason");
+        check(BlockingUnlockKind::Local, "local");
+        check(TopThingDayState::Planned, "planned");
+        check(TopThingDayState::Done, "done");
+        check(MobileBlockingMode::Block, "block");
+        check(MobileBlockingMode::Allow, "allow");
+        check(TrackingCardKind::IdleFill, "idle-fill");
+        check(TrackingCardKind::Card, "card");
+        for (value, expected) in [
+            (HoldSeconds::Ten, "10"),
+            (HoldSeconds::Twenty, "20"),
+            (HoldSeconds::Thirty, "30"),
+            (HoldSeconds::Sixty, "60"),
+        ] {
+            let json = serde_json::to_string(&value).unwrap();
+            assert_eq!(json, expected);
+            assert_eq!(serde_json::from_str::<HoldSeconds>(&json).unwrap(), value);
+        }
+        let desktop_app = AttentionBudgetItem::DesktopApp {
+            bundle_id: "com.example.app".to_string(),
+            name: "Example".to_string(),
+            icon: None,
+        };
+        let desktop_json = serde_json::to_string(&desktop_app).unwrap();
+        assert_eq!(
+            desktop_json,
+            r#"{"kind":"desktop_app","bundleId":"com.example.app","name":"Example","icon":null}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<AttentionBudgetItem>(&desktop_json).unwrap(),
+            desktop_app
+        );
+        let website = AttentionBudgetItem::Website {
+            url_pattern: "example.com".to_string(),
+        };
+        let website_json = serde_json::to_string(&website).unwrap();
+        assert_eq!(
+            website_json,
+            r#"{"kind":"website","urlPattern":"example.com"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<AttentionBudgetItem>(&website_json).unwrap(),
+            website
+        );
+    }
 
     #[test]
     fn date_keys_validate_and_round_trip() {
@@ -2834,6 +3176,16 @@ mod tests {
         assert_eq!(serde_json::to_string(&parsed).unwrap(), raw);
         let with_offset: Timestamp = serde_json::from_str("\"2026-12-26T07:00:00-08:00\"").unwrap();
         assert_eq!(with_offset.as_str(), "2026-12-26T07:00:00-08:00");
+        assert!(Timestamp::new("2026-12-26T15:00:00.123456Z").is_ok());
+        assert!(Timestamp::new("2026-12-26T15:00:00+00:00").is_ok());
+        assert!(Timestamp::new("2026-12-26").is_err());
+        assert!(Timestamp::new("2026-12-26t15:00:00.000Z").is_err());
+        assert!(Timestamp::new("2026-12-26 15:00:00Z").is_err());
+        assert!(Timestamp::new("2026-12-26T15:00:00z").is_err());
+        assert!(Timestamp::new("2026-12-26T15:00:00+0000").is_err());
+        assert!(Timestamp::new("2026-12-26T23:59:60Z").is_err());
+        assert!(Timestamp::new("2026-12-26T15:00:00").is_err());
+        assert!(Timestamp::new("2026-02-30T15:00:00Z").is_err());
         assert!(serde_json::from_str::<Timestamp>("\"2026-12-26\"").is_err());
         assert!(Timestamp::now().as_str().ends_with('Z'));
     }
@@ -2984,14 +3336,43 @@ mod tests {
 
     #[test]
     fn missing_fields_fall_back_to_schema_defaults() {
-        let calendar: CalendarSettings = serde_json::from_str("{}").unwrap();
+        let calendar: CalendarSettings = serde_json::from_str(r#"{"id":"calendar"}"#).unwrap();
         assert_eq!(calendar, CalendarSettings::default());
-        let app: AppSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(app, AppSettings::default());
-        let desktop: DesktopSettings = serde_json::from_str("{}").unwrap();
+        let focus: FocusSettings = serde_json::from_str(r#"{"id":"focus"}"#).unwrap();
+        assert_eq!(focus, FocusSettings::default());
+        let reminders: ReminderSettings = serde_json::from_str(r#"{"id":"reminders"}"#).unwrap();
+        assert_eq!(reminders, ReminderSettings::default());
+        let music: MusicSettings = serde_json::from_str(r#"{"id":"music"}"#).unwrap();
+        assert_eq!(music, MusicSettings::default());
+        let desktop: DesktopSettings = serde_json::from_str(r#"{"id":"desktop"}"#).unwrap();
         assert_eq!(desktop, DesktopSettings::default());
-        let mobile: MobileSettings = serde_json::from_str("{}").unwrap();
+        let kickoff: CoachKickoff = serde_json::from_str(r#"{"id":"kickoff"}"#).unwrap();
+        assert_eq!(kickoff, CoachKickoff::default());
+        let toolkit: ToolkitSettings = serde_json::from_str(r#"{"id":"toolkit"}"#).unwrap();
+        assert_eq!(toolkit, ToolkitSettings::default());
+        let app: AppSettings = serde_json::from_str(r#"{"id":"app"}"#).unwrap();
+        assert_eq!(app, AppSettings::default());
+        let blocking: BlockingSettings = serde_json::from_str(r#"{"id":"blocking"}"#).unwrap();
+        assert_eq!(blocking, BlockingSettings::default());
+        let budget: AttentionBudgetSettings = serde_json::from_str(r#"{"id":"budget"}"#).unwrap();
+        assert_eq!(budget, AttentionBudgetSettings::default());
+        let top_thing: TopThingSettings = serde_json::from_str(r#"{"id":"topThing"}"#).unwrap();
+        assert_eq!(top_thing, TopThingSettings::default());
+        let mobile: MobileSettings = serde_json::from_str(r#"{"id":"mobile"}"#).unwrap();
         assert_eq!(mobile, MobileSettings::default());
+
+        assert!(serde_json::from_str::<CalendarSettings>("{}").is_err());
+        assert!(serde_json::from_str::<FocusSettings>("{}").is_err());
+        assert!(serde_json::from_str::<ReminderSettings>("{}").is_err());
+        assert!(serde_json::from_str::<MusicSettings>("{}").is_err());
+        assert!(serde_json::from_str::<DesktopSettings>("{}").is_err());
+        assert!(serde_json::from_str::<CoachKickoff>("{}").is_err());
+        assert!(serde_json::from_str::<ToolkitSettings>("{}").is_err());
+        assert!(serde_json::from_str::<AppSettings>("{}").is_err());
+        assert!(serde_json::from_str::<BlockingSettings>("{}").is_err());
+        assert!(serde_json::from_str::<AttentionBudgetSettings>("{}").is_err());
+        assert!(serde_json::from_str::<TopThingSettings>("{}").is_err());
+        assert!(serde_json::from_str::<MobileSettings>("{}").is_err());
 
         let block: Block = serde_json::from_str(
             r#"{

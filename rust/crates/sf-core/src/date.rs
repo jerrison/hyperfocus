@@ -1,5 +1,5 @@
 use crate::domain::{DateKey, Timestamp, WeekStart};
-use chrono::{DateTime, Datelike, Duration, Local, LocalResult, Months, NaiveDate, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Datelike, Duration, Local, LocalResult, Months, NaiveDate, Offset, TimeZone, Timelike, Utc};
 
 pub fn to_date_key(date: NaiveDate) -> DateKey {
     DateKey::from_naive_date(date)
@@ -91,23 +91,33 @@ pub fn minutes_of_day(date: DateTime<Local>) -> f64 {
 }
 
 pub fn timestamp_for(date_key: &DateKey, minutes: f64) -> Timestamp {
-    let naive = from_date_key(date_key)
+    timestamp_for_in(&Local, date_key, minutes)
+}
+
+/// Mirrors the TypeScript `timestampFor`: adds the rounded minutes to the local
+/// wall-clock midnight of `date_key`, then resolves that wall-clock time in
+/// `timezone`. Ambiguous fall-back times pick the earlier offset; nonexistent
+/// spring-forward times resolve with the pre-transition offset, as JavaScript's
+/// `Date` does.
+pub fn timestamp_for_in<Tz: TimeZone>(timezone: &Tz, date_key: &DateKey, minutes: f64) -> Timestamp {
+    let midnight = from_date_key(date_key)
         .and_hms_opt(0, 0, 0)
         .expect("midnight is a valid time");
-    let midnight_utc = match Local.from_local_datetime(&naive) {
+    let rounded = (minutes + 0.5).floor() as i64;
+    let wall_clock = midnight + Duration::minutes(rounded);
+    let instant = match timezone.from_local_datetime(&wall_clock) {
         LocalResult::Single(local) => local.with_timezone(&Utc),
         LocalResult::Ambiguous(earliest, _) => earliest.with_timezone(&Utc),
         LocalResult::None => {
-            let shifted = naive + Duration::hours(1);
-            match Local.from_local_datetime(&shifted) {
-                LocalResult::Single(local) => local.with_timezone(&Utc),
-                LocalResult::Ambiguous(earliest, _) => earliest.with_timezone(&Utc),
-                LocalResult::None => Local.from_utc_datetime(&naive).with_timezone(&Utc),
-            }
+            let pre_transition_offset = timezone
+                .from_local_datetime(&(wall_clock - Duration::days(1)))
+                .earliest()
+                .map(|local| local.offset().fix().local_minus_utc())
+                .unwrap_or(0);
+            Utc.from_utc_datetime(&wall_clock) - Duration::seconds(pre_transition_offset as i64)
         }
     };
-    let rounded = (minutes + 0.5).floor() as i64;
-    Timestamp::from_utc(midnight_utc + Duration::minutes(rounded))
+    Timestamp::from_utc(instant)
 }
 
 pub fn minutes_between(start_time: &Timestamp, end_time: &Timestamp) -> f64 {
@@ -174,6 +184,29 @@ mod tests {
         let parsed = timestamp.to_datetime();
         assert_eq!(parsed.with_timezone(&Local).hour(), 11);
         assert_eq!(parsed.with_timezone(&Local).minute(), 15);
+    }
+
+    #[test]
+    fn timestamp_for_uses_local_wall_clock_time_across_dst_transitions() {
+        use chrono_tz::America::Los_Angeles;
+        let tz = Los_Angeles;
+        let spring = dk("2026-03-08");
+        assert_eq!(timestamp_for_in(&tz, &spring, 0.0).as_str(), "2026-03-08T08:00:00.000Z");
+        assert_eq!(timestamp_for_in(&tz, &spring, 9.0 * 60.0).as_str(), "2026-03-08T16:00:00.000Z");
+        assert_eq!(
+            timestamp_for_in(&tz, &spring, 2.0 * 60.0 + 30.0).as_str(),
+            "2026-03-08T10:30:00.000Z"
+        );
+        let fall = dk("2026-11-01");
+        assert_eq!(
+            timestamp_for_in(&tz, &fall, 60.0 + 30.0).as_str(),
+            "2026-11-01T08:30:00.000Z"
+        );
+        assert_eq!(timestamp_for_in(&tz, &fall, 10.0 * 60.0).as_str(), "2026-11-01T18:00:00.000Z");
+        assert_eq!(
+            timestamp_for_in(&tz, &dk("2026-12-26"), 9.0 * 60.0).as_str(),
+            "2026-12-26T17:00:00.000Z"
+        );
     }
 
     #[test]

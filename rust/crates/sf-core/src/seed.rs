@@ -440,6 +440,7 @@ pub fn seed_sample_data(store: &LocalStore, today_key: &DateKey, now: &Timestamp
 }
 
 pub fn ensure_sample_data(store: &LocalStore, today_key: &DateKey, now: &Timestamp) -> Result<bool> {
+    let _guard = store.lock_seeding();
     let has_data = !store.seasons.list()?.is_empty()
         || !store.goals.list()?.is_empty()
         || !store.milestones.list()?.is_empty()
@@ -803,6 +804,59 @@ mod tests {
         fn clear(&self, collection: CollectionName) -> Result<()> {
             self.inner.clear(collection)
         }
+    }
+
+    struct SlowAdapter {
+        inner: MemoryStorageAdapter,
+    }
+
+    impl StorageAdapter for SlowAdapter {
+        fn get(&self, collection: CollectionName, id: &str) -> Result<Option<Value>> {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.inner.get(collection, id)
+        }
+
+        fn put(&self, collection: CollectionName, id: &str, value: &Value) -> Result<()> {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.inner.put(collection, id, value)
+        }
+
+        fn delete(&self, collection: CollectionName, id: &str) -> Result<()> {
+            self.inner.delete(collection, id)
+        }
+
+        fn list(&self, collection: CollectionName) -> Result<Vec<Value>> {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.inner.list(collection)
+        }
+
+        fn clear(&self, collection: CollectionName) -> Result<()> {
+            self.inner.clear(collection)
+        }
+    }
+
+    #[test]
+    fn ensure_sample_data_seeds_once_under_concurrent_callers() {
+        let store = Arc::new(create_local_store(SlowAdapter {
+            inner: MemoryStorageAdapter::new(),
+        }));
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                let store = Arc::clone(&store);
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    ensure_sample_data(&store, &today(), &now()).unwrap()
+                })
+            })
+            .collect();
+        let results: Vec<bool> = handles.into_iter().map(|handle| handle.join().unwrap()).collect();
+        assert_eq!(results.iter().filter(|seeded| **seeded).count(), 1);
+        assert_eq!(store.seasons.list().unwrap().len(), 1);
+        assert_eq!(store.goals.list().unwrap().len(), 7);
+        assert_eq!(store.tasks.list().unwrap().len(), 9);
+        assert_eq!(store.blocks.list().unwrap().len(), 11);
     }
 
     #[test]

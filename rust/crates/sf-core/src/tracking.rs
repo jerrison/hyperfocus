@@ -217,7 +217,6 @@ impl_entity_id!(TrackingChunk);
 impl_entity_id!(TrackingIdleSpan);
 impl_entity_id!(TrackingCard);
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

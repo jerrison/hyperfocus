@@ -17,7 +17,16 @@ fn parse_canonical_uuid(value: &str) -> Result<Uuid> {
     if !canonical {
         return Err(CoreError::validation(format!("invalid UUID: {value}")));
     }
-    Uuid::parse_str(value).map_err(|_| CoreError::validation(format!("invalid UUID: {value}")))
+    let normalized = value.to_ascii_lowercase();
+    let nil_or_max = normalized == "00000000-0000-0000-0000-000000000000"
+        || normalized == "ffffffff-ffff-ffff-ffff-ffffffffffff";
+    let version = normalized.as_bytes()[14];
+    let variant = normalized.as_bytes()[19];
+    let valid_rfc9562 = (b'1'..=b'8').contains(&version) && matches!(variant, b'8' | b'9' | b'a' | b'b');
+    if !nil_or_max && !valid_rfc9562 {
+        return Err(CoreError::validation(format!("invalid UUID: {value}")));
+    }
+    Uuid::parse_str(&normalized).map_err(|_| CoreError::validation(format!("invalid UUID: {value}")))
 }
 
 macro_rules! define_uuid_id {
@@ -122,12 +131,23 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_canonical_uuids() {
+    fn rejects_non_canonical_or_invalid_rfc9562_uuids() {
         assert!("bad".parse::<SeasonId>().is_err());
         assert!("11111111111141118111111111111111".parse::<SeasonId>().is_err());
+        assert!("11111111-1111-4111-0111-111111111111".parse::<SeasonId>().is_err());
+        assert!("11111111-1111-0111-8111-111111111111".parse::<SeasonId>().is_err());
+        assert!("11111111-1111-9111-8111-111111111111".parse::<SeasonId>().is_err());
         assert!(serde_json::from_str::<TaskId>("\"bad\"").is_err());
         assert!(serde_json::from_str::<TaskId>("42").is_err());
         let valid = "11111111-1111-4111-8111-111111111111".parse::<SeasonId>().unwrap();
         assert_eq!(valid.to_string(), "11111111-1111-4111-8111-111111111111");
+        assert_eq!(
+            "00000000-0000-0000-0000-000000000000".parse::<SeasonId>().unwrap().to_string(),
+            "00000000-0000-0000-0000-000000000000"
+        );
+        assert_eq!(
+            "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFFF".parse::<SeasonId>().unwrap().to_string(),
+            "ffffffff-ffff-4fff-8fff-ffffffffffff"
+        );
     }
 }
