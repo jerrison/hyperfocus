@@ -11,6 +11,7 @@ import type {
   HostsRemoveResult,
   InstalledAppInfo,
   NavigatePayload,
+  PrivacyBlocklist,
   ReminderWindowData,
   RunningAppInfo,
   ShieldCommand,
@@ -19,6 +20,7 @@ import type {
   SpotlightGoalData,
   SpotlightMode,
   SpotlightOpenedRequest,
+  TrackingPrefs,
   WebsiteBlockerStatus,
 } from '@superfocus/core';
 
@@ -87,6 +89,17 @@ export interface BlockingBridge {
   forceUnlockBudget(): Promise<AttentionBudgetDay>;
 }
 
+export interface TrackingBridge {
+  getPrefs(): Promise<TrackingPrefs>;
+  toggleAutoTracking(): Promise<boolean>;
+  setPrivacyBlocklist(blocklist: PrivacyBlocklist): Promise<PrivacyBlocklist>;
+  listApps(): Promise<RunningAppInfo[]>;
+  requestScreenRecording(): Promise<boolean>;
+  requestAccessibility(): Promise<boolean>;
+  deleteData(): Promise<void>;
+  onUpdated?(callback: () => void): () => void;
+}
+
 export interface DesktopAppInfo {
   platform: string;
   version: string;
@@ -123,4 +136,5 @@ export interface DesktopBridge {
   reminder?: ReminderBridge;
   shield?: ShieldBridge;
   blocking?: BlockingBridge;
+  tracking?: TrackingBridge;
 }

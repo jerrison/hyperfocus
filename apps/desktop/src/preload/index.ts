@@ -6,6 +6,7 @@ import type {
   DesktopCommand,
   DesktopSnapshot,
   NavigatePayload,
+  PrivacyBlocklist,
   ReminderWindowData,
   ShieldCommand,
   ShieldWindowData,
@@ -22,6 +23,7 @@ import type {
   SpotlightBridge,
   StorageBridge,
   SuperfocusBridge,
+  TrackingBridge,
   WidgetBridge,
 } from '../shared/bridge';
 import { IPC } from '../shared/ipc';
@@ -101,6 +103,17 @@ const blocking: BlockingBridge = {
   forceUnlockBudget: () => ipcRenderer.invoke(IPC.blockingForceUnlockBudget),
 };
 
+const tracking: TrackingBridge = {
+  getPrefs: () => ipcRenderer.invoke(IPC.trackingGetPrefs),
+  toggleAutoTracking: () => ipcRenderer.invoke(IPC.trackingToggleAuto),
+  setPrivacyBlocklist: (blocklist: PrivacyBlocklist) => ipcRenderer.invoke(IPC.trackingSetPrivacyBlocklist, blocklist),
+  listApps: () => ipcRenderer.invoke(IPC.trackingListApps),
+  requestScreenRecording: () => ipcRenderer.invoke(IPC.trackingRequestScreen),
+  requestAccessibility: () => ipcRenderer.invoke(IPC.trackingRequestAccessibility),
+  deleteData: () => ipcRenderer.invoke(IPC.trackingDeleteData).then(() => undefined),
+  onUpdated: (callback) => subscribe<void>(IPC.trackingUpdated, () => callback()),
+};
+
 const bridge: SuperfocusBridge = {
   platform: process.platform,
   versions: {
@@ -130,6 +143,7 @@ const bridge: SuperfocusBridge = {
   reminder,
   shield,
   blocking,
+  tracking,
   getTrayState: () => ipcRenderer.invoke(IPC.getTrayState),
   invokeTrayItem: (id) => ipcRenderer.invoke(IPC.invokeTrayItem, id),
 };

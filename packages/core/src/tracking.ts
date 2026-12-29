@@ -51,6 +51,17 @@ export const TRACKING_DEFAULT_HINTS = [
 export { defaultPrivacyBlocklist, privacyBlocklistSchema };
 export type { PrivacyBlocklist };
 
+export interface TrackingPrefs {
+  canTrack: boolean;
+  autoTracking: boolean;
+  screenGranted: boolean;
+  screenPrompted: boolean;
+  axGranted: boolean;
+  introSeen: boolean;
+  blocklist: PrivacyBlocklist;
+  captureStartedMs: number | null;
+}
+
 export function normalizeIdentifier(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, '');
 }

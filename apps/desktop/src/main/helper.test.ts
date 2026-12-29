@@ -32,6 +32,14 @@ describe('NativeHelperRunner', () => {
     });
   });
 
+  it('reports the exit code of a helper command with runExit', async () => {
+    const ok = await writeScript('#!/bin/sh\nexit 0\n');
+    expect(await new NativeHelperRunner(() => ok).runExit(['request-screen'])).toBe(true);
+    const failed = await writeScript('#!/bin/sh\nexit 1\n');
+    expect(await new NativeHelperRunner(() => failed).runExit(['request-screen'])).toBe(false);
+    expect(await new NativeHelperRunner(() => null).runExit(['request-screen'])).toBe(false);
+  });
+
   it('returns null when the helper is missing or prints invalid JSON', async () => {
     const missing = new NativeHelperRunner(() => null);
     expect(missing.available()).toBe(false);

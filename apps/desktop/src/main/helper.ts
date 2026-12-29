@@ -16,6 +16,7 @@ export interface HelperRunner {
   path(): string | null;
   available(): boolean;
   runJson<T>(args: string[], timeoutMs?: number): Promise<T | null>;
+  runExit(args: string[], timeoutMs?: number): Promise<boolean>;
   spawnStream(args: string[], onEvent: (event: HelperEvent) => void, onExit?: () => void): HelperProcess | null;
 }
 
@@ -44,9 +45,17 @@ function parseJsonLine(line: string): HelperEvent | null {
 
 export class NativeHelperRunner implements HelperRunner {
   readonly #resolvePath: () => string | null;
+  readonly #env: Record<string, string> | undefined;
 
-  constructor(resolvePath: () => string | null = resolveHelperPath) {
+  constructor(resolvePath: () => string | null = resolveHelperPath, env?: Record<string, string | undefined>) {
     this.#resolvePath = resolvePath;
+    this.#env = env
+      ? Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined))
+      : undefined;
+  }
+
+  #spawnEnv(): NodeJS.ProcessEnv | undefined {
+    return this.#env ? { ...process.env, ...this.#env } : undefined;
   }
 
   path(): string | null {
@@ -71,7 +80,7 @@ export class NativeHelperRunner implements HelperRunner {
       };
       let child: ChildProcess;
       try {
-        child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+        child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env: this.#spawnEnv() });
       } catch {
         resolve(null);
         return;
@@ -98,12 +107,43 @@ export class NativeHelperRunner implements HelperRunner {
     });
   }
 
+  runExit(args: string[], timeoutMs = 30_000): Promise<boolean> {
+    const bin = this.path();
+    if (!bin) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (value: boolean): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      let child: ChildProcess;
+      try {
+        child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'ignore'], windowsHide: true, env: this.#spawnEnv() });
+      } catch {
+        resolve(false);
+        return;
+      }
+      const timer = setTimeout(() => {
+        try {
+          child.kill('SIGTERM');
+        } catch {
+          // The process may already be gone.
+        }
+        finish(false);
+      }, timeoutMs);
+      child.on('error', () => finish(false));
+      child.on('close', (code) => finish(code === 0));
+    });
+  }
+
   spawnStream(args: string[], onEvent: (event: HelperEvent) => void, onExit?: () => void): HelperProcess | null {
     const bin = this.path();
     if (!bin) return null;
     let child: ChildProcess;
     try {
-      child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env: this.#spawnEnv() });
     } catch {
       return null;
     }
