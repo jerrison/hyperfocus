@@ -1563,6 +1563,139 @@ describe('recurrence expansion and scopes', () => {
     ).toEqual([]);
   });
 
+  it('keeps the remaining count of a counted daily contained series when a biweekly protected series moves following', () => {
+    const protectedBlock = weekdayProtected({ recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TU,WE,TH,FR' });
+    const daily: Block = {
+      ...createBlock({
+        title: 'Daily block',
+        dateKey: MONDAY,
+        startMinutes: 9 * 60 + 30,
+        endMinutes: 10 * 60 + 30,
+        recurrence: 'FREQ=DAILY;COUNT=10',
+      }),
+      recurrenceExceptions: [WEDNESDAY],
+    };
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, daily],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: THURSDAY, startMinutes: 9 * 60, endMinutes: 11 * 60 },
+      'following',
+    );
+    const moved = mutation.save.filter((item) => item.title === 'Daily block');
+    expect(moved.map((item) => item.recurrence).sort()).toEqual(['FREQ=DAILY;COUNT=2', 'FREQ=DAILY;COUNT=7']);
+    const occurrences = expandBlocks(mutation.save, MONDAY, '2027-01-10').filter(
+      (item) => item.block.title === 'Daily block',
+    );
+    expect(occurrences.map((item) => item.dateKey)).toEqual([
+      MONDAY,
+      TUESDAY,
+      '2026-12-25',
+      '2026-12-26',
+      '2026-12-27',
+      '2026-12-28',
+      '2026-12-29',
+      '2026-12-30',
+      '2026-12-31',
+    ]);
+  });
+
+  it('keeps the remaining count of a counted daily contained series when a biweekly protected series skips the split date', () => {
+    const protectedBlock = weekdayProtected({ recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=WE,TH' });
+    const daily: Block = {
+      ...createBlock({
+        title: 'Daily block',
+        dateKey: MONDAY,
+        startMinutes: 9 * 60 + 30,
+        endMinutes: 10 * 60 + 30,
+        recurrence: 'FREQ=DAILY;COUNT=20',
+      }),
+      recurrenceExceptions: [WEDNESDAY],
+    };
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, daily],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: THURSDAY, startMinutes: 9 * 60, endMinutes: 11 * 60 },
+      'following',
+    );
+    const moved = mutation.save.filter((item) => item.title === 'Daily block');
+    expect(moved.map((item) => item.recurrence).sort()).toEqual(['FREQ=DAILY;COUNT=17', 'FREQ=DAILY;COUNT=2']);
+    const occurrences = expandBlocks(mutation.save, MONDAY, '2027-02-01').filter(
+      (item) => item.block.title === 'Daily block',
+    );
+    expect(occurrences).toHaveLength(19);
+    expect(occurrences[0]?.dateKey).toBe(MONDAY);
+    expect(occurrences[1]?.dateKey).toBe(TUESDAY);
+    expect(occurrences[2]?.dateKey).toBe(THURSDAY);
+    expect(occurrences[18]?.dateKey).toBe('2027-01-09');
+  });
+
+  it('keeps every occurrence of a weekly interval contained series when following shifts time', () => {
+    const protectedBlock = weekdayProtected();
+    const series = createBlock({
+      title: 'Biweekly series',
+      dateKey: WEDNESDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=WE;COUNT=10',
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, series],
+      protectedBlock,
+      '2027-01-07',
+      { dateKey: '2027-01-07', startMinutes: 9 * 60 + 30, endMinutes: 11 * 60 + 30 },
+      'following',
+    );
+    const moved = mutation.save.filter((item) => item.title === 'Biweekly series');
+    expect(moved.map((item) => item.recurrence).sort()).toEqual([
+      'FREQ=WEEKLY;INTERVAL=2;BYDAY=WE;COUNT=2',
+      'FREQ=WEEKLY;INTERVAL=2;BYDAY=WE;COUNT=8',
+    ]);
+    const occurrences = expandBlocks(mutation.save, WEDNESDAY, '2027-05-10').filter(
+      (item) => item.block.title === 'Biweekly series',
+    );
+    expect(occurrences.map((item) => item.dateKey)).toEqual([
+      WEDNESDAY,
+      '2027-01-06',
+      '2027-01-20',
+      '2027-02-03',
+      '2027-02-17',
+      '2027-03-03',
+      '2027-03-17',
+      '2027-03-31',
+      '2027-04-14',
+      '2027-04-28',
+    ]);
+    expect(occurrences.slice(2).every((item) => item.startMinutes === 10 * 60)).toBe(true);
+
+    const uncounted = createBlock({
+      title: 'Uncounted biweekly series',
+      dateKey: WEDNESDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=WE',
+    });
+    const uncountedMutation = applyContainedBlockMoves(
+      [protectedBlock, uncounted],
+      protectedBlock,
+      '2027-01-07',
+      { dateKey: '2027-01-07', startMinutes: 9 * 60 + 30, endMinutes: 11 * 60 + 30 },
+      'following',
+    );
+    const uncountedDates = expandBlocks(uncountedMutation.save, WEDNESDAY, '2027-03-10')
+      .filter((item) => item.block.title === 'Uncounted biweekly series')
+      .map((item) => item.dateKey);
+    expect(uncountedDates).toEqual([
+      WEDNESDAY,
+      '2027-01-06',
+      '2027-01-20',
+      '2027-02-03',
+      '2027-02-17',
+      '2027-03-03',
+    ]);
+  });
+
   it('matches a brute-force mapping for random weekly and daily contained series', () => {
     const rand = (() => {
       let state = 20261228;
@@ -1612,7 +1745,11 @@ describe('recurrence expansion and scopes', () => {
       if (isDaily) {
         recurrence = 'FREQ=DAILY';
       } else {
-        recurrence = `FREQ=WEEKLY;BYDAY=${pick(weekdays)}`;
+        const interval = 1 + Math.floor(rand() * 3);
+        const count = 1 + Math.floor(rand() * 3);
+        const days = new Set<string>();
+        while (days.size < count) days.add(pick(weekdays));
+        recurrence = `FREQ=WEEKLY;${interval > 1 ? `INTERVAL=${interval};` : ''}BYDAY=${[...days].join(',')}`;
       }
       if (rand() < 0.5) recurrence += `;COUNT=${5 + Math.floor(rand() * 35)}`;
       const base = createBlock({
@@ -1645,9 +1782,14 @@ describe('recurrence expansion and scopes', () => {
       const candidates = protectedDates.filter((date) => date >= '2026-12-15' && date <= '2027-01-15');
       if (candidates.length === 0) continue;
       const splitDate = pick(candidates);
-      const deltaDays = Math.floor(rand() * 4);
+      const deltaDays = Math.floor(rand() * 15);
       const targetDate = addDays(splitDate, deltaDays);
-      const target = { dateKey: targetDate, startMinutes: 9 * 60, endMinutes: 11 * 60 };
+      const targetStartMinutes = rand() < 0.5 ? 9 * 60 : 10 * 60;
+      const target = {
+        dateKey: targetDate,
+        startMinutes: targetStartMinutes,
+        endMinutes: targetStartMinutes + 120,
+      };
       const movedProtectedMutation = applyBlockMove(protectedBlock, splitDate, target, 'following');
       const movedProtected = movedProtectedMutation.save.find((item) => item.id !== protectedBlock.id);
       if (!movedProtected) continue;

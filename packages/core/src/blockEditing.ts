@@ -339,7 +339,7 @@ function countOccurrencesUpTo(rule: RecurrenceRule, seriesStartKey: DateKey, dat
   const fullActiveWeeks = weekIndex <= 0 ? 0 : Math.floor((weekIndex - 1) / rule.interval) + 1;
   let total = fullActiveWeeks === 0 ? 0 : firstWeekOffsets.length + (fullActiveWeeks - 1) * offsets.length;
   if (weekIndex % rule.interval === 0) {
-    const dayOffset = day - (weekStartDay + weekIndex * rule.interval * 7);
+    const dayOffset = day - (weekStartDay + weekIndex * 7);
     total +=
       weekIndex === 0
         ? firstWeekOffsets.filter((offset) => offset <= dayOffset).length
@@ -399,17 +399,22 @@ function computeAffectedPattern(
   let end: DateKey | null = null;
   const movedCount = recurrenceCount(movedProtectedBlock.recurrence);
   if (movedCount !== null) {
-    end = addDays(occurrenceDateAt(movedRule, movedStart, movedCount), -deltaDays);
+    const movedEnd = addDays(occurrenceDateAt(movedRule, movedStart, movedCount), -deltaDays);
+    if (isRepresentableDateKey(movedEnd)) end = movedEnd;
   }
   const protectedCount = recurrenceCount(protectedBlock.recurrence);
   if (protectedCount !== null) {
     const protectedEnd = occurrenceDateAt(protectedRule, protectedStart, protectedCount);
-    if (end === null || calendarDayNumber(protectedEnd) < calendarDayNumber(end)) end = protectedEnd;
+    if (
+      isRepresentableDateKey(protectedEnd) &&
+      (end === null || calendarDayNumber(protectedEnd) < calendarDayNumber(end))
+    ) {
+      end = protectedEnd;
+    }
   }
   if (spanEnd !== null && (end === null || calendarDayNumber(spanEnd) < calendarDayNumber(end))) {
     end = spanEnd;
   }
-  if (end !== null && !isRepresentableDateKey(end)) end = null;
   const deviations = new Set<DateKey>();
   const endDay = end === null ? null : calendarDayNumber(end);
   for (const date of protectedBlock.recurrenceExceptions) {
@@ -1460,6 +1465,29 @@ export function applyContainedBlockMoves(
       continue;
     }
     const remainingCount = recurrenceCount(baseRule);
+    let remainingExceptionCount = 0;
+    if (remainingCount !== null) {
+      const blockRule = parseRecurrence(block.recurrence);
+      const existingCount = recurrenceCount(block.recurrence);
+      if (blockRule && existingCount !== null) {
+        const seriesStart = dateKeyOfTimestamp(block.startTime);
+        const firstRemainingIndex = countOccurrencesBefore(block, splitDate) + 1;
+        for (const date of block.recurrenceExceptions) {
+          if (date < splitDate) continue;
+          const index = occurrenceIndex(blockRule, seriesStart, date);
+          if (index === null || index < firstRemainingIndex) continue;
+          if (index > existingCount) continue;
+          remainingExceptionCount += 1;
+        }
+      }
+    }
+    const actualRemainingCount =
+      remainingCount !== null ? Math.max(0, remainingCount - remainingExceptionCount) : null;
+    if (actualRemainingCount !== null && actualRemainingCount <= 0) {
+      if (split.before) save.push(split.before);
+      else remove.push(block.id);
+      continue;
+    }
     const parsedBase = parseRecurrence(baseRule);
     const gapDays = parsedBase ? (parsedBase.frequency === 'daily' ? parsedBase.interval : parsedBase.interval * 7) : 7;
     const horizonDays =
@@ -1522,13 +1550,21 @@ export function applyContainedBlockMoves(
       const mappedDate = affectedWeekdays.has(fromDateKey(date).getDay()) ? addDays(date, deltaDays) : date;
       if (mappedDate >= newStartDate && !mappedDates.has(mappedDate)) exceptions.add(mappedDate);
     }
+    const parsedRule = parseRecurrence(rule);
+    const exceptionIndices: number[] = [];
+    if (parsedRule && !parsedRule.weekdays) {
+      for (const date of exceptions) {
+        const index = occurrenceIndex(parsedRule, newStartDate, date);
+        if (index !== null && index >= 1) exceptionIndices.push(index);
+      }
+    }
     const finalRule =
       remainingCount !== null
         ? withRecurrenceCount(
             rule,
-            parseRecurrence(rule)?.weekdays
+            parsedRule?.weekdays
               ? Math.max(1, mappedDates.size + generatedExceptionCount)
-              : remainingCount,
+              : countWithExceptions(Math.max(1, actualRemainingCount ?? 1), exceptionIndices),
           )
         : rule;
     const exceptionDates = [...exceptions].sort();
