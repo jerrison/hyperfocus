@@ -118,7 +118,13 @@ esac
 `;
 
 export async function launchApp(
-  options: { userDataDir?: string; skipOnboarding?: boolean; env?: Record<string, string> } = {},
+  options: {
+    userDataDir?: string;
+    skipOnboarding?: boolean;
+    env?: Record<string, string>;
+    /** Runs after Electron launches and before the harness reads the first window, so tests can instrument the main process. */
+    onLaunched?: (app: ElectronApplication) => Promise<void>;
+  } = {},
 ): Promise<AppSession> {
   const userDataDir = options.userDataDir ?? (await mkdtemp(join(tmpdir(), 'superfocus-e2e-')));
   const helperPath = join(userDataDir, 'fake-sffocuswatch.sh');
@@ -141,6 +147,7 @@ export async function launchApp(
       ...options.env,
     },
   });
+  await options.onLaunched?.(app);
   const page = await app.firstWindow();
   await page.waitForSelector('[aria-label="Calendar"]');
   await page.waitForFunction(() => !document.body.innerText.includes('Loading…'));
@@ -154,15 +161,10 @@ export async function launchApp(
       await expect(welcome).toBeHidden();
     }
   }
-  // Let the OS settle any initial window tiling before pinning a deterministic size.
-  await page.waitForTimeout(1500);
-  await app.evaluate(({ BrowserWindow }, size) => {
-    const win =
-      BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Superfocus') ??
-      BrowserWindow.getAllWindows()[0];
-    win?.setBounds({ x: 20, y: 20, width: size.width, height: size.height });
-  }, VIEWPORT);
-  // Small CI displays clamp the native window, so pin the renderer viewport too.
+  // Pin the renderer viewport with CDP instead of resizing the native window:
+  // tiling window managers (AeroSpace) own the native frame and re-tile any JS
+  // setBounds, and Electron 45.8.2 on macOS 27 crashes in AppKit
+  // -[NSWindow _oldPlaceWindow:fromServer:] on that native resize.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setDeviceMetricsOverride', {
     width: VIEWPORT.width,
