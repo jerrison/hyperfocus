@@ -116,6 +116,7 @@ interface UiState {
   closeCoachKickoff: () => void;
   coachVoiceNonce: number;
   requestCoachVoice: () => void;
+  clearCoachVoice: () => void;
   toolkitSection: ToolkitSection | null;
   requestToolkitSection: (section: ToolkitSection) => void;
   clearToolkitSection: () => void;
@@ -212,6 +213,7 @@ export const useUiStore = create<UiState>()(
       closeCoachKickoff: () => set({ coachKickoffOpen: false }),
       coachVoiceNonce: 0,
       requestCoachVoice: () => set((state) => ({ coachVoiceNonce: state.coachVoiceNonce + 1 })),
+      clearCoachVoice: () => set({ coachVoiceNonce: 0 }),
       toolkitSection: null,
       requestToolkitSection: (toolkitSection) => set({ toolkitSection }),
       clearToolkitSection: () => set({ toolkitSection: null }),

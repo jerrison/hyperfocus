@@ -9,6 +9,7 @@ import {
   exportAllData,
   ingestReport,
   mobileReportUrl,
+  saveCoachProviderSettings,
   saveMobileSettings,
   serializeDataExport,
   toDateKey,
@@ -235,6 +236,7 @@ afterEach(() => {
   resetNativeForTests();
   delete (window as unknown as { Capacitor?: unknown }).Capacitor;
   delete (window as unknown as { matchMedia?: unknown }).matchMedia;
+  vi.unstubAllGlobals();
 });
 
 describe('Mobile companion shell', () => {
@@ -345,6 +347,34 @@ describe('Mobile companion shell', () => {
 
     expect(await screen.findByText(/Start with/)).toBeInTheDocument();
     expect(screen.getByText('What should I do first?')).toBeInTheDocument();
+  });
+
+  it('keeps mobile coach replies local even when a provider is configured in the shared store', async () => {
+    installFakeNative();
+    const storage = new MemoryStorageAdapter();
+    seedCompletedOnboarding(storage, 'fresh');
+    const store = createLocalStore(storage);
+    await saveCoachProviderSettings(store, {
+      mode: 'openai-compatible',
+      baseUrl: 'https://provider.test/v1',
+      model: 'coach-model',
+      apiKey: 'test-key',
+    });
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ choices: [{ message: { content: 'From the model' } }] }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    renderMobile({ storage, seeded: false });
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    await openTab('Coach');
+    expect(await screen.findByRole('region', { name: 'Coach' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Talk to your coach'), { target: { value: 'What should I do first?' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+
+    expect(await screen.findByText(/Nothing is scheduled or waiting today/)).toBeInTheDocument();
+    expect(screen.queryByText('From the model')).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('adds a journal quick note and saves a composer entry with a photo', async () => {
@@ -1494,7 +1524,9 @@ describe('Mobile companion sample data', () => {
 
 
 describe('Mobile report notifications', () => {
-  async function storageWithWeeklyReport(options: { reportNotifications?: boolean; hideDetails?: boolean } = {}) {
+  async function storageWithWeeklyReport(
+    options: { enabled?: boolean; reportNotifications?: boolean; hideDetails?: boolean } = {},
+  ) {
     const storage = new MemoryStorageAdapter();
     seedCompletedOnboarding(storage);
     const store = createLocalStore(storage);
@@ -1508,6 +1540,7 @@ describe('Mobile report notifications', () => {
     });
     await saveMobileSettings(store, {
       notifications: {
+        enabled: options.enabled ?? true,
         reportNotifications: options.reportNotifications ?? false,
         hideDetails: options.hideDetails ?? false,
       },
@@ -1522,6 +1555,63 @@ describe('Mobile report notifications', () => {
     await screen.findByRole('region', { name: 'Calendar' });
     await waitFor(() => expect(native.plugin.scheduleReportNotifications).toHaveBeenCalled());
     expect(native.plugin.scheduleReportNotifications.mock.calls.at(-1)?.[0]).toEqual({ notifications: [] });
+  });
+
+  it('schedules report notifications while pre-block reminders are off without enabling them', async () => {
+    const native = installFakeNative({ status: { notifications: true } });
+    const { storage, report } = await storageWithWeeklyReport({
+      enabled: false,
+      reportNotifications: true,
+      hideDetails: false,
+    });
+    renderMobile({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    await waitFor(() => {
+      const calls = native.plugin.scheduleReportNotifications.mock.calls;
+      const last = calls[calls.length - 1]?.[0] as { notifications?: unknown[] } | undefined;
+      expect(last?.notifications).toEqual([
+        {
+          id: expect.any(String),
+          reportId: report.id,
+          title: 'Weekly report ready',
+          body: 'Strong week.',
+          url: mobileReportUrl(report.id),
+        },
+      ]);
+    });
+    await waitFor(() => expect(native.plugin.scheduleReminders).toHaveBeenCalled());
+    const lastReminders = native.plugin.scheduleReminders.mock.calls.at(-1)?.[0] as { reminders?: unknown[] } | undefined;
+    expect(lastReminders?.reminders).toEqual([]);
+  });
+
+  it('waits for notices to load before scheduling report notifications', async () => {
+    const native = installFakeNative({ status: { notifications: true } });
+    const { storage, report } = await storageWithWeeklyReport({ reportNotifications: true, hideDetails: false });
+    const originalList = storage.list.bind(storage);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let gated = false;
+    storage.list = async (collection) => {
+      if (collection === 'notices' && !gated) {
+        gated = true;
+        await gate;
+      }
+      return originalList(collection);
+    };
+    renderMobile({ storage, seeded: false });
+    await screen.findByRole('region', { name: 'Calendar' });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(native.plugin.scheduleReportNotifications).not.toHaveBeenCalled();
+    release();
+    await waitFor(() => {
+      const calls = native.plugin.scheduleReportNotifications.mock.calls;
+      const last = calls[calls.length - 1]?.[0] as { notifications?: unknown[] } | undefined;
+      expect(last?.notifications).toEqual([
+        expect.objectContaining({ reportId: report.id, title: 'Weekly report ready' }),
+      ]);
+    });
   });
 
   it('passes unread report notifications to native and respects hide details', async () => {
@@ -1617,7 +1707,9 @@ describe('Mobile report notifications', () => {
     const native = installFakeNative({ status: { notifications: false }, grantNotifications: true });
     const storage = new MemoryStorageAdapter();
     seedCompletedOnboarding(storage);
-    renderMobile({ storage });
+    const store = createLocalStore(storage);
+    await saveMobileSettings(store, { notifications: { enabled: false, reportNotifications: false } });
+    renderMobile({ storage, seeded: false });
     await screen.findByRole('region', { name: 'Calendar' });
     fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
     const settingsOverlay = await screen.findByTestId('overlay-settings');
@@ -1628,7 +1720,7 @@ describe('Mobile report notifications', () => {
     await waitFor(async () => {
       const settings = (await storage.get('mobileSettings', 'mobile')) as MobileSettings;
       expect(settings.notifications.reportNotifications).toBe(true);
-      expect(settings.notifications.enabled).toBe(true);
+      expect(settings.notifications.enabled).toBe(false);
     });
     expect(await within(settingsOverlay).findByRole('switch', { name: 'Report notifications' })).toHaveAttribute(
       'aria-checked',

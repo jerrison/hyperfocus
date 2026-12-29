@@ -145,11 +145,15 @@ export function KickoffDialog({ open, onClose }: { open: boolean; onClose: () =>
               </button>
             </div>
           </div>
-        ) : status === 'not_started' || (status === 'later' && !kickoff.threadId) ? (
+        ) : status === 'not_started' || status === 'later' ? (
           <div className="flex flex-col gap-3">
             <p className="text-body text-foreground">{KICKOFF_WELCOME}</p>
             {status === 'later' ? (
-              <p className="text-caption text-muted-foreground">You scheduled the kickoff for later — start whenever you’re ready.</p>
+              <p className="text-caption text-muted-foreground">
+                {kickoff.threadId
+                  ? 'You scheduled the kickoff for later — pick up where you left off.'
+                  : 'You scheduled the kickoff for later — start whenever you’re ready.'}
+              </p>
             ) : null}
             <div className="flex flex-wrap justify-end gap-2">
               {status === 'not_started' ? (
@@ -168,7 +172,7 @@ export function KickoffDialog({ open, onClose }: { open: boolean; onClose: () =>
                 onClick={() => void begin()}
                 className="h-8 rounded-full bg-primary px-3.5 text-body font-medium text-primary-foreground hover:bg-primary-hover disabled:opacity-40"
               >
-                Start kickoff
+                {kickoff.threadId ? 'Continue kickoff' : 'Start kickoff'}
               </button>
             </div>
           </div>
@@ -258,7 +262,7 @@ export function KickoffDialog({ open, onClose }: { open: boolean; onClose: () =>
             </p>
             {candidateTask ? (
               <p className="text-caption text-muted-foreground">
-                I can hold tomorrow at 09:00 for “{candidateTask.title}”.
+                I can hold a block tomorrow for “{candidateTask.title}”.
               </p>
             ) : null}
             <div className="flex flex-wrap justify-between gap-2">

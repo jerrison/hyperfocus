@@ -1,10 +1,18 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, Plus } from 'lucide-react';
+import { Check, Plus, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
-import { addReportActionItemAsTask, reportKindLabel, type CoachReport } from '@superfocus/core';
+import {
+  addReportActionItemAsTask,
+  coachingLoopSourceFor,
+  gradeReportWithTarget,
+  reportKindLabel,
+  toDateKey,
+  type CoachReport,
+} from '@superfocus/core';
 import { useLocalStore } from '../../data/LocalStoreContext';
 import { cn } from '../../lib/cn';
+import { CoachingLoopDialog } from './CoachingLoopDialog';
 
 function Section({ title, items, testId }: { title: string; items: readonly string[]; testId: string }) {
   if (items.length === 0) return null;
@@ -26,6 +34,8 @@ export function ReportDetail({ report, onChanged }: { report: CoachReport; onCha
   const store = useLocalStore();
   const queryClient = useQueryClient();
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const [loopDialogOpen, setLoopDialogOpen] = useState(false);
+  const loopSource = coachingLoopSourceFor(report.kind);
 
   const addActionItem = async (actionItemId: string) => {
     if (busyItemId) return;
@@ -48,7 +58,7 @@ export function ReportDetail({ report, onChanged }: { report: CoachReport; onCha
         <span className="rounded-full bg-secondary px-2 py-0.5 font-medium text-foreground">{reportKindLabel(report.kind)}</span>
         <span>{report.sourceLabel}</span>
         <span aria-hidden="true">·</span>
-        <span>{report.occurredAt.slice(0, 10)}</span>
+        <span>{toDateKey(new Date(report.occurredAt))}</span>
       </div>
       <p className="text-body text-foreground">{report.summary}</p>
 
@@ -120,6 +130,20 @@ export function ReportDetail({ report, onChanged }: { report: CoachReport; onCha
         </section>
       ) : null}
 
+      {loopSource && report.targetGrades.length === 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-1 px-3 py-2">
+          <p className="text-caption text-muted-foreground">Want this kind of feedback on every report?</p>
+          <button
+            type="button"
+            onClick={() => setLoopDialogOpen(true)}
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+          >
+            <Sparkles className="size-3" aria-hidden="true" />
+            Make this my coaching loop
+          </button>
+        </div>
+      ) : null}
+
       {report.why.length > 0 ? (
         <section aria-label="Why this read" className="flex flex-col gap-1">
           <h3 className="text-caption font-semibold uppercase tracking-wide text-muted-foreground">Why this read</h3>
@@ -130,6 +154,17 @@ export function ReportDetail({ report, onChanged }: { report: CoachReport; onCha
           </ul>
         </section>
       ) : null}
+      <CoachingLoopDialog
+        open={loopDialogOpen}
+        onClose={() => setLoopDialogOpen(false)}
+        defaultSource={loopSource}
+        onCreated={async (target) => {
+          const result = await gradeReportWithTarget(store, report.id, target.id, new Date());
+          if (!result) throw new Error('Could not grade that report.');
+          await queryClient.invalidateQueries();
+          onChanged?.();
+        }}
+      />
     </div>
   );
 }

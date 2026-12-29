@@ -12,6 +12,7 @@ import {
   effectiveSyncDayKey,
   ensureCoachSyncs,
   fromDateKey,
+  ingestReport,
   saveCoachProviderSettings,
   saveCoachSync,
   saveJournalTranscriptionSettings,
@@ -20,6 +21,8 @@ import {
   type CoachKickoff,
   type CoachMessage,
   type CoachReport,
+  type CoachSync,
+  type CoachTarget,
   type CoachThread,
   type JournalEntry,
   type Notice,
@@ -233,6 +236,95 @@ describe('reports UI', () => {
     });
     expect(await screen.findByText(/Added “I'll draft the release notes by Wednesday\.” to your tasks/)).toBeInTheDocument();
   });
+
+  it('creates a coaching loop from a report and archives it from the sidebar', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Coach' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'New report' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New report' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Writing' }));
+    fireEvent.change(within(dialog).getByLabelText('Report title'), { target: { value: 'Launch note' } });
+    fireEvent.change(within(dialog).getByLabelText('Document'), {
+      target: { value: 'Can you review the launch plan by Friday? I think we maybe just need one more pass.' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create report' }));
+
+    const reportDialog = await screen.findByRole('dialog', { name: 'Report' });
+    fireEvent.click(within(reportDialog).getByRole('button', { name: 'Make this my coaching loop' }));
+    const loopDialog = await screen.findByRole('dialog', { name: 'New coaching loop' });
+    expect(within(loopDialog).getByLabelText('Coaching loop source')).toHaveValue('writing_report');
+    fireEvent.change(within(loopDialog).getByLabelText('What to work on'), { target: { value: 'Lead with the ask' } });
+    fireEvent.change(within(loopDialog).getByLabelText('What counts as doing it'), {
+      target: { value: 'Put the ask in the first two sentences' },
+    });
+    fireEvent.click(within(loopDialog).getByRole('button', { name: 'Start coaching loop' }));
+
+    expect(await screen.findByText('Coaching loop started')).toBeInTheDocument();
+    await waitFor(() => {
+      const grades = within(reportDialog).getByTestId('report-target-grades');
+      expect(within(grades).getByText('Lead with the ask')).toBeInTheDocument();
+      expect(within(grades).getByText('5')).toBeInTheDocument();
+    });
+    fireEvent.click(within(reportDialog).getByRole('button', { name: 'Close report' }));
+
+    const loops = screen.getByRole('region', { name: 'Coaching loops' });
+    expect(await within(loops).findByText('Lead with the ask')).toBeInTheDocument();
+    expect(within(loops).getByText('5.0 average over 1 writing report')).toBeInTheDocument();
+    expect(within(loops).getByText('Put the ask in the first two sentences')).toBeInTheDocument();
+    fireEvent.click(within(loops).getByRole('button', { name: 'Archive coaching loop Lead with the ask' }));
+    expect(await screen.findByText('Coaching loop archived')).toBeInTheDocument();
+    await waitFor(() => expect(within(loops).queryByText('Lead with the ask')).not.toBeInTheDocument());
+    expect(within(loops).getByText(/No coaching loops yet/)).toBeInTheDocument();
+    await waitFor(async () => {
+      const targets = await list<CoachTarget>(storage, 'coachTargets');
+      expect(targets[0]).toMatchObject({
+        label: 'Lead with the ask',
+        detail: 'Put the ask in the first two sentences',
+        status: 'ended',
+      });
+    });
+  });
+
+  it('creates a coaching loop from the sidebar and validates the label', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Coach' });
+    const loops = screen.getByRole('region', { name: 'Coaching loops' });
+    fireEvent.click(within(loops).getByRole('button', { name: 'New coaching loop' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New coaching loop' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start coaching loop' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Give your coaching loop something to work on.');
+    fireEvent.change(within(dialog).getByLabelText('Coaching loop source'), { target: { value: 'meeting_report' } });
+    fireEvent.change(within(dialog).getByLabelText('What to work on'), { target: { value: 'Ask more questions' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start coaching loop' }));
+    expect(await screen.findByText('Coaching loop started')).toBeInTheDocument();
+    await waitFor(() => expect(within(loops).getByText('Ask more questions')).toBeInTheDocument());
+    expect(within(loops).getByText('Not graded yet')).toBeInTheDocument();
+    await waitFor(async () => {
+      const targets = await list<CoachTarget>(storage, 'coachTargets');
+      expect(targets[0]).toMatchObject({ label: 'Ask more questions', source: 'meeting_report', status: 'active' });
+    });
+  });
+
+  it('shows report dates in the local timezone', async () => {
+    const storage = new MemoryStorageAdapter();
+    seedCompletedOnboarding(storage, 'fresh');
+    const store = createLocalStore(storage);
+    const now = new Date(2026, 11, 29, 23, 30);
+    const { report } = await ingestReport(store, {
+      kind: 'writing',
+      title: 'Late note',
+      text: 'Can you review the launch plan by Friday?',
+      now,
+    });
+    expect(report.occurredAt.slice(0, 10)).not.toBe(toDateKey(now));
+    renderApp(storage, '/coach', { seed: false });
+    await screen.findByRole('region', { name: 'Coach' });
+    fireEvent.click(await screen.findByRole('button', { name: /Late note/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Report' });
+    expect(within(dialog).getByText(toDateKey(now))).toBeInTheDocument();
+    expect(within(dialog).queryByText(report.occurredAt.slice(0, 10))).not.toBeInTheDocument();
+  });
 });
 
 describe('compass UI', () => {
@@ -376,6 +468,55 @@ describe('coaching kickoff UI', () => {
     expect(within(resumed).getByText(/scheduled the kickoff for later/)).toBeInTheDocument();
     fireEvent.click(within(resumed).getByRole('button', { name: 'Start kickoff' }));
     expect(await within(resumed).findByText('What matters most to you this season?')).toBeInTheDocument();
+  });
+
+  it('finishes the kickoff later and continues from where it left off', async () => {
+    const storage = new MemoryStorageAdapter();
+    renderApp(storage, '/');
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kick off your Season' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Season kickoff' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start kickoff' }));
+    expect(await within(dialog).findByText('What matters most to you this season?')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Season focus'), { target: { value: 'Ship the calendar' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    expect(await within(dialog).findByText('When do you focus best?')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Finish later' }));
+    expect(await screen.findByText('Kickoff scheduled for tomorrow')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Season kickoff' })).not.toBeInTheDocument());
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue kickoff' }));
+    const resumed = await screen.findByRole('dialog', { name: 'Season kickoff' });
+    expect(within(resumed).getByText(/pick up where you left off/)).toBeInTheDocument();
+    fireEvent.click(within(resumed).getByRole('button', { name: 'Continue kickoff' }));
+    expect(await within(resumed).findByText('When do you focus best?')).toBeInTheDocument();
+    fireEvent.change(within(resumed).getByLabelText('Focus time'), { target: { value: 'Early mornings' } });
+    fireEvent.click(within(resumed).getByRole('button', { name: 'Continue' }));
+    expect(await within(resumed).findByText(/Let’s plan the rest of today/)).toBeInTheDocument();
+    fireEvent.click(within(resumed).getByRole('button', { name: /^(Skip blocking|Continue)$/ }));
+    expect(await within(resumed).findByText(/Daily Coach sync on weekdays at 17:30/)).toBeInTheDocument();
+    fireEvent.click(within(resumed).getByRole('button', { name: 'Finish kickoff' }));
+
+    expect(await screen.findByText('Kickoff complete')).toBeInTheDocument();
+    await waitFor(async () => {
+      const kickoff = (await storage.get('coachKickoff', 'kickoff')) as CoachKickoff;
+      expect(kickoff).toMatchObject({
+        status: 'completed',
+        answers: { seasonFocus: 'Ship the calendar', focusTime: 'Early mornings' },
+      });
+      const syncs = await list<CoachSync>(storage, 'coachSyncs');
+      expect(syncs.find((sync) => sync.id === 'daily')).toMatchObject({
+        enabled: true,
+        time: '17:30',
+        weekdays: [1, 2, 3, 4, 5],
+      });
+      expect(syncs.find((sync) => sync.id === 'weekly')).toMatchObject({
+        enabled: true,
+        time: '20:00',
+        weekdays: [0],
+      });
+    });
   });
 });
 
@@ -522,5 +663,69 @@ describe('coach voice, images and live provider', () => {
       expect(within(conversation).getByText(/Your provider couldn't be reached, so I answered locally\./)).toBeInTheDocument(),
     );
     expect(within(conversation).getAllByText('Local coach').length).toBeGreaterThan(0);
+  });
+
+  it('starts recording once from the coach bar voice shortcut and does not restart after navigating back', async () => {
+    class FakeMediaRecorder {
+      static isTypeSupported = () => true;
+      mimeType = 'audio/webm';
+      state = 'inactive';
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      constructor(_stream: unknown) {}
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['voice'], { type: 'audio/webm' }) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] }));
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    renderApp(new MemoryStorageAdapter(), '/');
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Talk to Coach' }));
+    await screen.findByRole('region', { name: 'Coach' });
+    expect(await screen.findByText(/Recording voice note/)).toBeInTheDocument();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(useUiStore.getState().coachVoiceNonce).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop voice input' }));
+    expect(await screen.findByText('Saved as a voice note')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tasks' }));
+    await screen.findByRole('region', { name: 'Tasks' });
+    fireEvent.keyDown(window, { key: '/' });
+    await screen.findByRole('region', { name: 'Coach' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByText(/Recording voice note/)).not.toBeInTheDocument();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    delete (navigator as unknown as { mediaDevices?: unknown }).mediaDevices;
+  });
+
+  it('keeps photos attached and disables attachment controls while a sync is active', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Coach' });
+    const file = new File([new Uint8Array([137, 80, 78, 71])], 'whiteboard.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Photo file'), { target: { files: [file] } });
+    expect(await screen.findByAltText('whiteboard.png')).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Start Daily sync' }));
+    await screen.findByText(/Daily sync · answer to continue/);
+    expect(screen.getByRole('button', { name: 'Attach photo' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Talk to Coach' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Talk to your coach'), { target: { value: 'One thing today' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Photos and voice notes can be sent after this sync.')).toBeInTheDocument();
+    expect(screen.getByAltText('whiteboard.png')).toBeInTheDocument();
+    expect(screen.getByLabelText('Talk to your coach')).toHaveValue('One thing today');
+    const sessions = await list<{ answers: unknown[] }>(storage, 'syncSessions');
+    expect(sessions[0]?.answers ?? []).toEqual([]);
   });
 });

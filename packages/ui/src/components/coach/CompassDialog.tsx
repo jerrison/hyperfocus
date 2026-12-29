@@ -16,14 +16,7 @@ import {
   type Task,
 } from '@superfocus/core';
 import { useLocalStore } from '../../data/LocalStoreContext';
-import {
-  useAppSettings,
-  useBlocks,
-  useCompassAssessments,
-  useFocusSessions,
-  useGoals,
-  useTasks,
-} from '../../data/queries';
+import { useBlocks, useCompassAssessments, useFocusSessions, useGoals, useTasks } from '../../data/queries';
 import { formatMinutes } from '../../lib/format';
 import { useNow } from '../../lib/useNow';
 import { Modal } from '../ui/Modal';
@@ -43,7 +36,6 @@ export function CompassDialog({ open, onClose }: { open: boolean; onClose: () =>
   const focusSessions = useFocusSessions().data ?? EMPTY_FOCUS_SESSIONS;
   const goals = useGoals().data ?? EMPTY_GOALS;
   const tasks = useTasks().data ?? EMPTY_TASKS;
-  const appSettings = useAppSettings().data;
   const assessments = useCompassAssessments().data ?? [];
   const latest: CompassAssessment | null = assessments[0] ?? null;
   const [busy, setBusy] = useState(false);
@@ -58,10 +50,8 @@ export function CompassDialog({ open, onClose }: { open: boolean; onClose: () =>
         goals,
         tasks,
         todayKey,
-        weekStartsOn: appSettings?.time.weekStartsOn ?? 'monday',
-        now,
       }),
-    [blocks, focusSessions, goals, tasks, todayKey, appSettings?.time.weekStartsOn, now],
+    [blocks, focusSessions, goals, tasks, todayKey],
   );
   const maxGoalMinutes = Math.max(1, ...insights.timeDistribution.map((entry) => entry.minutes));
 

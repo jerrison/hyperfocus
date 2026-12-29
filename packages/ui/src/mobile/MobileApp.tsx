@@ -106,7 +106,8 @@ export function MobileApp() {
     goalsQuery.isSuccess &&
     focusSessionsQuery.isSuccess &&
     mobileSettingsQuery.isSuccess &&
-    calendarSettingsQuery.isSuccess;
+    calendarSettingsQuery.isSuccess &&
+    noticesQuery.isSuccess;
   const saveTask = useSaveTask();
   const { snapshot, command } = useFocus();
   const clock = useFocusClock();

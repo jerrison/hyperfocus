@@ -1,9 +1,10 @@
 import { createMemoryHistory } from '@tanstack/react-router';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MemoryStorageAdapter,
   addDays,
+  buildSeasonReportContent,
   createGoal,
   createSampleData,
   createSeasonPlan,
@@ -11,8 +12,14 @@ import {
   newSeasonId,
   seasonDayInfo,
   seasonNameFor,
+  seasonRecap,
   toDateKey,
+  type Block,
+  type CoachReport,
+  type FocusSession,
   type Goal,
+  type Milestone,
+  type Notice,
   type Season,
   type SeasonPlan,
   type Task,
@@ -362,7 +369,48 @@ describe('Season page', () => {
       const seasons = await seasonsIn(storage);
       expect(seasons[0]).toMatchObject({ status: 'completed' });
       expect(seasons[0]?.wrappedAt).not.toBeNull();
+      const reports = (await storage.list('coachReports')) as unknown as CoachReport[];
+      expect(reports).toHaveLength(1);
+      expect(reports[0]).toMatchObject({ kind: 'season', sourceLabel: 'Season wrap' });
+      const notices = (await storage.list('notices')) as unknown as Notice[];
+      expect(notices.some((notice) => notice.type === 'season_report' && notice.reportId === reports[0]?.id && notice.readAt === null)).toBe(true);
     });
+  });
+
+  it('keeps the wrap open and lets you retry when saving the season report fails', async () => {
+    const storage = new MemoryStorageAdapter();
+    const originalPut = storage.put.bind(storage);
+    let failed = false;
+    const putSpy = vi.spyOn(storage, 'put').mockImplementation(async (collection, id, value) => {
+      if (collection === 'coachReports' && !failed) {
+        failed = true;
+        throw new Error('disk full');
+      }
+      return originalPut(collection, id, value);
+    });
+    renderSeason(storage);
+    const region = await screen.findByRole('region', { name: 'Season' });
+    await within(region).findByText('Your manifesto, signed');
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Wrap season' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Season wrap' });
+    for (let index = 0; index < 4; index += 1) {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Next card' }));
+    }
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+    expect(await screen.findByText("Couldn't save the season report.")).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Season wrap' })).toBeInTheDocument();
+    expect((await seasonsIn(storage))[0]).toMatchObject({ status: 'active', wrappedAt: null });
+    expect(await storage.list('coachReports')).toHaveLength(0);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Season wrap' })).not.toBeInTheDocument());
+    await waitFor(async () => {
+      expect((await seasonsIn(storage))[0]?.status).toBe('completed');
+      expect(await storage.list('coachReports')).toHaveLength(1);
+    });
+    putSpy.mockRestore();
   });
 
   it('plans the next season from the wrap with current goals preselected', async () => {
@@ -464,6 +512,30 @@ describe('Season page', () => {
       expect(backtest?.completedAt).toBeNull();
       expect(backtest?.archived).toBe(false);
       expect(goals.find((goal) => goal.name === 'Be in a relationship with someone I see regularly')?.archived).toBe(true);
+
+      const completedSeason = seasons.find((season) => season.status === 'completed');
+      if (!completedSeason) throw new Error('missing completed season');
+      const reports = (await storage.list('coachReports')) as unknown as CoachReport[];
+      const seasonReport = reports.find((report) => report.kind === 'season');
+      expect(seasonReport).toBeTruthy();
+      const expected = buildSeasonReportContent(
+        seasonRecap({
+          season: completedSeason,
+          goals,
+          tasks: (await storage.list('tasks')) as unknown as Task[],
+          milestones: (await storage.list('milestones')) as unknown as Milestone[],
+          blocks: (await storage.list('blocks')) as unknown as Block[],
+          focusSessions: (await storage.list('focusSessions')) as unknown as FocusSession[],
+        }),
+      );
+      expect(seasonReport).toMatchObject({
+        summary: expected.summary,
+        wentWell: expected.wentWell,
+        notWell: expected.notWell,
+        recommendations: expected.recommendations,
+      });
+      const notices = (await storage.list('notices')) as unknown as Notice[];
+      expect(notices.some((notice) => notice.type === 'season_report' && notice.reportId === seasonReport?.id)).toBe(true);
     });
   });
 

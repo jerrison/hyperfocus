@@ -178,7 +178,7 @@ export function SeasonPage() {
     if (active) {
       if (!active.wrappedAt) {
         const [blocks, focusSessions] = await Promise.all([store.blocks.list(), store.focusSessions.list()]);
-        const recap = seasonRecap({ season: active, goals, tasks, milestones, blocks, focusSessions });
+        const recap = seasonRecap({ season: active, goals: updatedGoals, tasks, milestones, blocks, focusSessions });
         await createSeasonReportFromRecap(store, recap, now);
       }
       await store.seasons.save({

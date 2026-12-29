@@ -112,8 +112,6 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
         toast('Notifications are off in system settings. You can allow them here anytime.');
         return;
       }
-      saveMobile.mutate({ notifications: { enabled: true, reportNotifications: true } });
-      return;
     }
     saveMobile.mutate({ notifications: { reportNotifications: next } });
   };

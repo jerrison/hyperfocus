@@ -289,7 +289,7 @@ export function useMobileSync(input: MobileSyncInput): void {
         if (cancelled) return;
         const settings = mobileSettingsRef.current;
         const items = mobileReportNotifications(noticesRef.current, {
-          reportNotifications: settings.notifications.enabled && allowed && settings.notifications.reportNotifications,
+          reportNotifications: allowed && settings.notifications.reportNotifications,
           hideDetails: settings.notifications.hideDetails,
         });
         await native.scheduleReportNotifications(items).catch(() => undefined);

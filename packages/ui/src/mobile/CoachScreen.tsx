@@ -71,6 +71,7 @@ function threadKindLabel(thread: CoachThread): string | null {
   if (thread.kind === 'dailySync') return 'Daily sync';
   if (thread.kind === 'weeklySync') return 'Weekly sync';
   if (thread.kind === 'loop') return 'Loop';
+  if (thread.kind === 'kickoff') return 'Kickoff';
   return null;
 }
 
@@ -268,6 +269,10 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
   const sendPrompt = async (raw: string) => {
     const prompt = raw.trim();
     if ((!prompt && attachments.length === 0) || sending) return;
+    if (activeSync && attachments.length > 0) {
+      toast('Photos and voice notes can be sent after this sync.');
+      return;
+    }
     setSending(true);
     try {
       if (activeSync) {
@@ -283,6 +288,7 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
         prompt,
         attachments,
         now: new Date(),
+        localOnly: true,
       });
       setInput('');
       setAttachments([]);
@@ -612,20 +618,22 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
           <button
             type="button"
             aria-label="Attach photo"
+            disabled={Boolean(activeSync)}
             onClick={() => photoInputRef.current?.click()}
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground disabled:opacity-40"
           >
             <ImageIcon className="size-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             aria-label={speech.listening ? 'Stop voice input' : 'Voice input'}
+            disabled={Boolean(activeSync) && !speech.listening}
             onClick={() => {
               setSpeechError(null);
               void speech.toggle();
             }}
             className={cn(
-              'flex size-9 shrink-0 items-center justify-center rounded-full',
+              'flex size-9 shrink-0 items-center justify-center rounded-full disabled:opacity-40',
               speech.listening ? 'bg-destructive text-destructive-foreground' : 'bg-secondary text-foreground',
             )}
           >
@@ -723,7 +731,7 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
                   >
                     <span className="w-full truncate text-body font-medium text-foreground">{report.title}</span>
                     <span className="text-caption text-muted-foreground">
-                      {reportKindLabel(report.kind)} · {report.occurredAt.slice(0, 10)}
+                      {reportKindLabel(report.kind)} · {toDateKey(new Date(report.occurredAt))}
                     </span>
                   </button>
                 </li>

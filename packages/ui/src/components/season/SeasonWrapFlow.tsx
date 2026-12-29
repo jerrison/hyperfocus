@@ -55,7 +55,9 @@ export function SeasonWrapFlow({ season, onClose, onPlanNext }: SeasonWrapFlowPr
       });
       await queryClient.invalidateQueries();
     } catch {
+      finishedRef.current = false;
       toast("Couldn't save the season report.");
+      return;
     }
     if (action === 'plan') onPlanNext();
     else onClose();

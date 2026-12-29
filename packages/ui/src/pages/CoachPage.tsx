@@ -9,6 +9,7 @@ import {
   answerSync,
   appendCoachMessage,
   applyCoachProposal,
+  archiveCoachTarget,
   askCoach,
   coachGreeting,
   coachUnderstanding,
@@ -20,11 +21,13 @@ import {
   markReportNoticeRead,
   reportKindLabel,
   startSync,
+  targetSummary,
   toDateKey,
   transcribeAudio,
   weeklyReviewCta,
   type Block,
   type CoachContext,
+  type CoachTarget,
   type CoachMemoryEntry,
   type CoachMessage,
   type CoachProposal,
@@ -49,6 +52,7 @@ import {
   useCoachMessages,
   useCoachReports,
   useCoachSyncs,
+  useCoachTargets,
   useCoachThreads,
   useCompassAssessments,
   useFocusSessions,
@@ -65,6 +69,7 @@ import { useUiStore } from '../state/uiStore';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { fileToPhotoAttachment } from '../lib/attachments';
 import { useVoiceRecorder } from '../lib/voiceRecorder';
+import { CoachingLoopDialog } from '../components/coach/CoachingLoopDialog';
 import { CompassDialog } from '../components/coach/CompassDialog';
 import { KickoffDialog } from '../components/coach/KickoffDialog';
 import { NewReportDialog, ReportDetailDialog } from '../components/coach/ReportsDialogs';
@@ -81,6 +86,7 @@ const EMPTY_TASKS: Task[] = [];
 const EMPTY_BLOCKS: Block[] = [];
 const EMPTY_FOCUS_SESSIONS: FocusSession[] = [];
 const EMPTY_REPORTS: CoachReport[] = [];
+const EMPTY_TARGETS: CoachTarget[] = [];
 const EMPTY_ASSESSMENTS: CompassAssessment[] = [];
 const DESKTOP_MAX_RECORDING_MS = 120_000;
 const MAX_PHOTOS = 4;
@@ -159,6 +165,7 @@ export function CoachPage() {
   const focusSessions = useFocusSessions().data ?? EMPTY_FOCUS_SESSIONS;
   const reportsQuery = useCoachReports();
   const reports = reportsQuery.data ?? EMPTY_REPORTS;
+  const targets = useCoachTargets().data ?? EMPTY_TARGETS;
   const assessments = useCompassAssessments().data ?? EMPTY_ASSESSMENTS;
   const kickoff = useCoachKickoff().data;
 
@@ -172,6 +179,7 @@ export function CoachPage() {
   const coachReportId = useUiStore((state) => state.coachReportId);
   const setCoachReportId = useUiStore((state) => state.setCoachReportId);
   const coachVoiceNonce = useUiStore((state) => state.coachVoiceNonce);
+  const clearCoachVoice = useUiStore((state) => state.clearCoachVoice);
 
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<JournalAttachment[]>([]);
@@ -180,6 +188,7 @@ export function CoachPage() {
   const [settlingProposalId, setSettlingProposalId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [newReportOpen, setNewReportOpen] = useState(false);
+  const [newLoopOpen, setNewLoopOpen] = useState(false);
   const [compassOpen, setCompassOpen] = useState(false);
   const [kickoffOpen, setKickoffOpen] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -248,10 +257,8 @@ export function CoachPage() {
         goals,
         tasks,
         todayKey,
-        weekStartsOn: appSettings?.time.weekStartsOn ?? 'monday',
-        now,
       }),
-    [blocks, focusSessions, goals, tasks, todayKey, appSettings?.time.weekStartsOn, now],
+    [blocks, focusSessions, goals, tasks, todayKey],
   );
   const selectedReport = reports.find((report) => report.id === coachReportId) ?? null;
 
@@ -279,9 +286,11 @@ export function CoachPage() {
   }, [coachReportId, reportsQuery.isSuccess, reportsQuery.isFetching, selectedReport, setCoachReportId]);
 
   useEffect(() => {
-    if (coachVoiceNonce > 0 && !recordingRef.current) void recorder.start();
+    if (coachVoiceNonce <= 0) return;
+    clearCoachVoice();
+    if (!recordingRef.current) void recorder.start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [coachVoiceNonce]);
+  }, [coachVoiceNonce, clearCoachVoice]);
 
   const selectedReportId = selectedReport?.id ?? null;
   useEffect(() => {
@@ -392,6 +401,10 @@ export function CoachPage() {
   const sendPrompt = async (raw: string) => {
     const prompt = raw.trim();
     if ((!prompt && attachments.length === 0) || sending) return;
+    if (activeSync && attachments.length > 0) {
+      toast('Photos and voice notes can be sent after this sync.');
+      return;
+    }
     setSending(true);
     try {
       if (activeSync) {
@@ -469,6 +482,16 @@ export function CoachPage() {
       toast("Couldn't settle that change.");
     } finally {
       setSettlingProposalId(null);
+    }
+  };
+
+  const archiveLoop = async (target: CoachTarget) => {
+    try {
+      await archiveCoachTarget(store, target.id, new Date());
+      await refresh();
+      toast('Coaching loop archived');
+    } catch {
+      toast("Couldn't archive that coaching loop.");
     }
   };
 
@@ -575,6 +598,51 @@ export function CoachPage() {
                     </button>
                   </li>
                 ))}
+              </ul>
+            )}
+          </section>
+
+          <section aria-label="Coaching loops" className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-caption font-medium text-muted-foreground">Coaching loops</h2>
+              <button
+                type="button"
+                onClick={() => setNewLoopOpen(true)}
+                className="inline-flex h-7 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+              >
+                New coaching loop
+              </button>
+            </div>
+            {targets.filter((target) => target.status === 'active').length === 0 ? (
+              <p className="text-caption text-muted-foreground">
+                No coaching loops yet. Create one or start from a report.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-1.5">
+                {targets
+                  .filter((target) => target.status === 'active')
+                  .map((target) => (
+                    <li
+                      key={target.id}
+                      className="flex items-start gap-2 rounded-lg border border-border-subtle bg-surface-1 px-2.5 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-caption font-medium text-foreground">{target.label}</p>
+                        <p className="text-caption text-muted-foreground">{targetSummary(target)}</p>
+                        {target.detail ? (
+                          <p className="mt-0.5 line-clamp-2 text-caption text-muted-foreground">{target.detail}</p>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Archive coaching loop ${target.label}`}
+                        onClick={() => void archiveLoop(target)}
+                        className="h-7 shrink-0 rounded-full border border-border bg-card px-2 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+                      >
+                        Archive
+                      </button>
+                    </li>
+                  ))}
               </ul>
             )}
           </section>
@@ -966,7 +1034,7 @@ export function CoachPage() {
               <button
                 type="button"
                 aria-label="Attach photo"
-                disabled={sending || recorder.recording || transcribing}
+                disabled={sending || recorder.recording || transcribing || Boolean(activeSync)}
                 onClick={() => photoInputRef.current?.click()}
                 className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-hover hover:text-foreground disabled:opacity-40"
               >
@@ -991,7 +1059,7 @@ export function CoachPage() {
               <button
                 type="button"
                 aria-label={recorder.recording ? 'Stop voice input' : 'Talk to Coach'}
-                disabled={transcribing || sending}
+                disabled={transcribing || sending || (Boolean(activeSync) && !recorder.recording)}
                 onClick={() => void toggleRecording()}
                 className={
                   recorder.recording
@@ -1029,6 +1097,7 @@ export function CoachPage() {
           setCoachReportId(report.id);
         }}
       />
+      <CoachingLoopDialog open={newLoopOpen} onClose={() => setNewLoopOpen(false)} />
       <ReportDetailDialog report={selectedReport} onClose={() => setCoachReportId(null)} onChanged={() => void refresh()} />
       <CompassDialog open={compassOpen} onClose={() => setCompassOpen(false)} />
       <KickoffDialog open={kickoffOpen} onClose={() => setKickoffOpen(false)} />
