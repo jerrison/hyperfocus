@@ -873,7 +873,8 @@ export function weeklyReviewCta(
       (session) =>
         session.kind === 'weekly' &&
         session.status === 'completed' &&
-        (session.date === dateKey || session.date === todayKey),
+        session.date >= dateKey &&
+        session.date <= todayKey,
     );
     if (done) return null;
     return {

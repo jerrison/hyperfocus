@@ -16,8 +16,10 @@ import {
   computeCoachRead,
   computeDailyPlan,
   createCoachThread,
+  ensureCoachSyncs,
   getCoachMessages,
   loadCoachContext,
+  saveCoachSync,
 } from './coach';
 import { generateCompassAssessment } from './compass';
 import type { TaskId } from './ids';
@@ -65,6 +67,19 @@ export const KICKOFF_WEEKLY_SYNC = {
 } as const;
 
 export const KICKOFF_BLOCK_TITLE = 'Season kickoff';
+
+function formatClockMinutes(minutes: number): string {
+  const total = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function taskBlockSlot(blocks: readonly Block[], dateKey: DateKey, estimatedMinutes: number | null | undefined): {
+  start: number;
+  duration: number;
+} {
+  const duration = Math.min(240, Math.max(30, estimatedMinutes ?? 60));
+  return { start: findFreeSlot([...blocks], dateKey, duration, 9 * 60), duration };
+}
 
 export function kickoffCtaLabel(state: Pick<CoachKickoff, 'status'>): string | null {
   if (state.status === 'completed') return null;
@@ -193,8 +208,10 @@ export async function answerKickoffQuestion(store: LocalStore, input: AnswerKick
     ? `Next up: “${plan.nextUp.title}”${plan.nextUp.timeLabel ? ` at ${plan.nextUp.timeLabel}` : ''}.`
     : 'Nothing is scheduled yet today — that’s okay.';
   const openTask = plan.openTasks[0] ?? plan.plannedTasks[0] ?? null;
-  const planLine = openTask
-    ? `I can hold ${addDays(ctx.todayKey, 1)} at 09:00 for “${openTask.title}”.`
+  const tomorrow = addDays(ctx.todayKey, 1);
+  const openSlot = openTask ? taskBlockSlot(ctx.blocks, tomorrow, openTask.estimatedMinutes) : null;
+  const planLine = openTask && openSlot
+    ? `I can hold ${tomorrow} at ${formatClockMinutes(openSlot.start)} for “${openTask.title}”.`
     : 'Add a task whenever you are ready and I’ll help you block it.';
   messages.push(
     await appendCoachMessage(store, {
@@ -232,8 +249,7 @@ export async function planTodayKickoff(store: LocalStore, input: PlanTodayKickof
     if (task) {
       const ctx = await loadCoachContext(store, now);
       const tomorrow = addDays(ctx.todayKey, 1);
-      const duration = Math.min(240, Math.max(30, task.estimatedMinutes ?? 60));
-      const start = findFreeSlot(ctx.blocks, tomorrow, duration, 9 * 60);
+      const { start, duration } = taskBlockSlot(ctx.blocks, tomorrow, task.estimatedMinutes);
       block = createBlock({
         title: task.title,
         dateKey: tomorrow,
@@ -248,7 +264,7 @@ export async function planTodayKickoff(store: LocalStore, input: PlanTodayKickof
         await appendCoachMessage(store, {
           threadId: current.threadId,
           role: 'coach',
-          body: `Held ${tomorrow} at ${String(Math.floor(start / 60)).padStart(2, '0')}:${String(start % 60).padStart(2, '0')} for “${task.title}”.`,
+          body: `Held ${tomorrow} at ${formatClockMinutes(start)} for “${task.title}”.`,
           now,
         }),
       );
@@ -275,7 +291,10 @@ export async function scheduleKickoffLater(store: LocalStore, now: Date = new Da
   const current = await getCoachKickoff(store);
   if (current.kickoffBlockId) {
     const existing = await store.blocks.get(current.kickoffBlockId);
-    if (existing) return { kickoff: current, block: existing };
+    if (existing) {
+      const kickoff = current.status === 'completed' ? current : await saveCoachKickoff(store, { status: 'later' });
+      return { kickoff, block: existing };
+    }
   }
   const blocks = await store.blocks.list();
   const todayKey = toDateKey(now);
@@ -360,6 +379,35 @@ export async function completeKickoff(store: LocalStore, input: CompleteKickoffI
     if (scheduled) {
       await store.blocks.save({ ...scheduled, isCompleted: true });
     }
+  }
+  const syncs = await ensureCoachSyncs(store, now);
+  const dailySync = syncs.find((sync) => sync.id === 'daily');
+  if (dailySync) {
+    await saveCoachSync(
+      store,
+      {
+        ...dailySync,
+        name: KICKOFF_DAILY_SYNC.title,
+        enabled: includeDaily,
+        time: KICKOFF_DAILY_SYNC.time,
+        weekdays: [...KICKOFF_DAILY_SYNC.weekdays],
+      },
+      now,
+    );
+  }
+  const weeklySync = syncs.find((sync) => sync.id === 'weekly');
+  if (weeklySync) {
+    await saveCoachSync(
+      store,
+      {
+        ...weeklySync,
+        name: KICKOFF_WEEKLY_SYNC.title,
+        enabled: includeWeekly,
+        time: KICKOFF_WEEKLY_SYNC.time,
+        weekdays: [...KICKOFF_WEEKLY_SYNC.weekdays],
+      },
+      now,
+    );
   }
   const ctx = await loadCoachContext(store, now);
   const read = computeCoachRead(ctx);

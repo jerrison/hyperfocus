@@ -16,6 +16,7 @@ import {
   createWeeklyReport,
   getReport,
   gradeCoachingTarget,
+  gradeReportWithTarget,
   ingestReport,
   listCoachTargets,
   listReports,
@@ -299,6 +300,25 @@ describe('coaching loops', () => {
     expect(targetSummary((await store.coachTargets.get(meetingTarget.id)) ?? meetingTarget)).toBe(
       '5.0 average over 1 meeting',
     );
+  });
+
+  it('grades an existing report when a coaching loop is created from it', async () => {
+    const store = freshStore();
+    const { report } = await ingestReport(store, { kind: 'writing', text: WRITING_DOCUMENT, now: NOW });
+    expect(report.targetGrades).toEqual([]);
+    const target = await createCoachTarget(store, { label: 'Lead with the ask', source: 'writing_report', now: NOW });
+    const graded = await gradeReportWithTarget(store, report.id, target.id, NOW);
+    expect(graded?.report.targetGrades).toEqual([
+      { targetId: target.id, label: 'Lead with the ask', score: 5, note: 'The ask is clear in the first two sentences.' },
+    ]);
+    expect(graded?.target.grades).toHaveLength(1);
+    expect(targetSummary(graded?.target ?? target)).toBe('5.0 average over 1 writing report');
+    const again = await gradeReportWithTarget(store, report.id, target.id, NOW);
+    expect(again?.target.grades).toHaveLength(1);
+    expect(again?.report.targetGrades).toHaveLength(1);
+    const meetingTarget = await createCoachTarget(store, { label: 'Ask questions', source: 'meeting_report', now: NOW });
+    expect(await gradeReportWithTarget(store, report.id, meetingTarget.id, NOW)).toBeNull();
+    expect(await gradeReportWithTarget(store, 'missing', target.id, NOW)).toBeNull();
   });
 
   it('grades meeting and default loop labels with local heuristics', () => {

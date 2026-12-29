@@ -123,6 +123,31 @@ describe('kickoff conversation', () => {
     expect(await listCoachMemory(store)).toEqual([]);
   });
 
+  it('mentions the actual free slot when tomorrow morning is busy', async () => {
+    const store = freshStore();
+    const task = createTask({ title: 'Write spec', estimatedMinutes: 60, now: NOW });
+    await store.tasks.save(task);
+    await store.blocks.save(
+      createBlock({
+        title: 'Busy morning',
+        dateKey: dateKeySchema.parse(TOMORROW),
+        startMinutes: 9 * 60,
+        endMinutes: 10 * 60,
+        type: 'event',
+      }),
+    );
+    await startKickoff(store, NOW);
+    await answerKickoffQuestion(store, { step: 1, skip: true, now: NOW });
+    const reply = await answerKickoffQuestion(store, { step: 2, answer: 'Mornings', now: NOW });
+    expect(reply.messages[1]?.body).toContain('I can hold 2026-12-30 at 10:00 for “Write spec”.');
+    const planned = await planTodayKickoff(store, { scheduleTaskId: task.id, now: NOW });
+    expect(planned.block).toMatchObject({
+      startTime: timestampFor(TOMORROW, 10 * 60),
+      endTime: timestampFor(TOMORROW, 11 * 60),
+    });
+    expect(planned.messages[0]?.body).toBe('Held 2026-12-30 at 10:00 for “Write spec”.');
+  });
+
   it('mentions today’s next block and an open task when planning', async () => {
     const store = freshStore();
     const task = createTask({ title: 'Write spec', estimatedMinutes: 60, now: NOW });
@@ -175,6 +200,12 @@ describe('kickoff conversation', () => {
     expect(resumed.thread.id).toBe(started.thread.id);
     expect(resumed.messages).toHaveLength(4);
     expect(await store.coachThreads.list()).toHaveLength(1);
+    const laterAgain = await scheduleKickoffLater(store, NOW);
+    expect(laterAgain.kickoff).toMatchObject({ status: 'later', kickoffBlockId: later.block.id });
+    expect(laterAgain.block.id).toBe(later.block.id);
+    await expect(answerKickoffQuestion(store, { step: 2, answer: 'Mornings', now: NOW })).rejects.toThrow(
+      'Start the kickoff first.',
+    );
   });
 
   it('plans the rest of today with an optional block for a task', async () => {
@@ -260,6 +291,19 @@ describe('kickoff syncs and completion', () => {
     expect(await store.compassAssessments.list()).toHaveLength(1);
     expect(await store.blocks.list()).toHaveLength(2);
     expect(kickoffCtaLabel(completed.kickoff)).toBeNull();
+    const syncs = await store.coachSyncs.list();
+    expect(syncs.find((sync) => sync.id === 'daily')).toMatchObject({
+      name: 'Daily Coach sync',
+      enabled: true,
+      time: '17:30',
+      weekdays: [1, 2, 3, 4, 5],
+    });
+    expect(syncs.find((sync) => sync.id === 'weekly')).toMatchObject({
+      name: 'Weekly Coach sync',
+      enabled: true,
+      time: '20:00',
+      weekdays: [0],
+    });
 
     const again = await completeKickoff(store, { now: new Date(NOW.getTime() + 60_000) });
     expect(again.kickoff).toEqual(completed.kickoff);
@@ -280,6 +324,9 @@ describe('kickoff syncs and completion', () => {
     expect(completed.messages[0]?.body).not.toContain('Daily Coach sync');
     const scheduledBlock = await store.blocks.get(later.block.id);
     expect(scheduledBlock?.isCompleted).toBe(true);
+    const syncs = await store.coachSyncs.list();
+    expect(syncs.find((sync) => sync.id === 'daily')?.enabled).toBe(false);
+    expect(syncs.find((sync) => sync.id === 'weekly')).toMatchObject({ enabled: true, time: '20:00', weekdays: [0] });
 
     const reopened = await startKickoff(store, NOW);
     expect(reopened.thread.id).toBe(started.thread.id);
@@ -294,6 +341,7 @@ describe('kickoff syncs and completion', () => {
     expect(none.blocks).toEqual([]);
     expect(none.messages[0]?.body).toContain('You can add Coach syncs any time in Coach settings.');
     expect(none.messages[0]?.body).toContain('First Coach Read:');
+    expect((await store.coachSyncs.list()).every((sync) => !sync.enabled)).toBe(true);
 
     const bare = freshStore();
     const completedBare = await completeKickoff(bare, { now: NOW });

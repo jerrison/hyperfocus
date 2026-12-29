@@ -555,7 +555,7 @@ export function mobileReportNotifications(
   return notices
     .filter((notice) => !notice.readAt && notice.reportId && MOBILE_REPORT_NOTICE_TYPES.has(notice.type))
     .map((notice) => ({
-      id: notice.id,
+      id: `${notice.id}:${settings.hideDetails ? 'hidden' : 'detail'}`,
       reportId: notice.reportId ?? '',
       title: settings.hideDetails ? 'Superfocus' : notice.title,
       body: settings.hideDetails ? 'A new report is ready.' : notice.body,

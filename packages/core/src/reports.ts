@@ -509,6 +509,50 @@ export async function archiveCoachTarget(store: LocalStore, id: CoachTargetId, n
   return updated;
 }
 
+export interface GradeReportWithTargetResult {
+  report: CoachReport;
+  target: CoachTarget;
+}
+
+export async function gradeReportWithTarget(
+  store: LocalStore,
+  reportId: ReportId | string,
+  targetId: CoachTargetId | string,
+  now: Date = new Date(),
+): Promise<GradeReportWithTargetResult | null> {
+  const report = await store.coachReports.get(reportId as ReportId);
+  const target = await store.coachTargets.get(targetId as CoachTargetId);
+  if (!report || !target) return null;
+  if (report.kind !== 'meeting' && report.kind !== 'writing') return null;
+  if (coachingLoopSourceFor(report.kind) !== target.source) return null;
+  const analysis = analyzeReport(report.kind, report.rawText);
+  const grade = gradeCoachingTarget(target, report.rawText, analysis);
+  const targetGrade = {
+    reportId: report.id,
+    score: grade.score,
+    note: grade.note,
+    gradedAt: now.toISOString(),
+  };
+  const reportGrade = {
+    targetId: target.id,
+    label: target.label,
+    score: grade.score,
+    note: grade.note,
+  };
+  const updatedTarget = coachTargetSchema.parse({
+    ...target,
+    grades: [...target.grades.filter((entry) => entry.reportId !== report.id), targetGrade],
+  });
+  const updatedReport = coachReportSchema.parse({
+    ...report,
+    targetGrades: [...report.targetGrades.filter((entry) => entry.targetId !== target.id), reportGrade],
+    updatedAt: now.toISOString(),
+  });
+  await store.coachTargets.save(updatedTarget);
+  await store.coachReports.save(updatedReport);
+  return { report: updatedReport, target: updatedTarget };
+}
+
 export function reportNoticeType(kind: ReportKind): NoticeType {
   if (kind === 'meeting') return 'meeting_report';
   if (kind === 'writing') return 'writing_report';

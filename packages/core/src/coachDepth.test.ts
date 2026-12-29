@@ -371,6 +371,9 @@ describe('weekly review CTA', () => {
     expect(weeklyReviewCta([sunday], [inProgress], monday)).not.toBeNull();
     const dailySession: SyncSession = { ...completed, kind: 'daily' };
     expect(weeklyReviewCta([sunday], [dailySession], monday)).not.toBeNull();
+    const completedNextDay: SyncSession = { ...completed, date: '2026-12-28' };
+    expect(weeklyReviewCta([sunday], [completedNextDay], new Date(2026, 11, 29, 10, 0))).toBeNull();
+    expect(weeklyReviewCta([sunday], [completedNextDay], new Date(2026, 11, 29, 15, 0))).toBeNull();
   });
 
   it('creates a weekly report and notice when a weekly sync completes', async () => {

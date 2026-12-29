@@ -331,6 +331,34 @@ describe('computeEnergyInsights', () => {
     expect(insights.drainers).toEqual(['Inbox']);
     expect(insights.patterns.map((pattern) => pattern.kind)).toEqual(['timing', 'timing']);
   });
+
+  it('counts each rated occurrence of a recurring block even when one occurrence had a focus session', () => {
+    const recurring = {
+      ...block({
+        title: 'Deep work',
+        dateKey: '2026-12-28',
+        startMinutes: 9 * 60,
+        endMinutes: 10 * 60,
+        energyRating: 'energizing',
+      }),
+      recurrence: 'FREQ=DAILY',
+    };
+    const insights = computeEnergyInsights({
+      blocks: [recurring],
+      focusSessions: [
+        session({
+          startedAt: new Date(2026, 11, 28, 9, 5, 0).toISOString(),
+          durationMinutes: 50,
+          energyRating: 'energizing',
+          blockId: recurring.id,
+        }),
+      ],
+      goals: [],
+      todayKey: TODAY,
+    });
+    expect(insights.counts).toEqual({ energizing: 2, draining: 0, total: 2 });
+    expect(insights.energizers).toEqual(['Deep work']);
+  });
 });
 
 async function compassStore() {
@@ -401,12 +429,14 @@ describe('compass assessments', () => {
       createdAt: NOW.toISOString(),
     });
     expect(assessment.summary).toContain('0 energizing vs 1 draining ratings.');
+    expect(assessment.summary).toContain('Most progress: “Fitness” (50%).');
     expect(assessment.answers.map((answer) => answer.question)).toEqual([
       "How's my week going?",
       'Where is your energy going?',
       'What should you protect?',
     ]);
     expect(assessment.answers[1]?.answer).toBe('Drains your energy: Team review.');
+    expect(assessment.answers[2]?.answer).toBe('Protect “Fitness” (50% done) with one block tomorrow.');
     expect(assessment.goalLines.map((line) => line.goalName)).toEqual(['Launch app', 'Fitness']);
     expect(assessment.goalLines[1]).toMatchObject({ progress: 50, status: 'needs_attention' });
     expect(assessment.goalLines[0]).toMatchObject({ progress: 0, status: 'needs_attention' });
@@ -643,6 +673,6 @@ describe('compass assessments', () => {
       todayKey: TODAY,
     });
     expect(insights.hasData).toBe(false);
-    expect(insights.timeDistribution).toEqual([{ goalId: null, goalName: 'No goal', color: 'gray', minutes: 30 }]);
+    expect(insights.timeDistribution).toEqual([]);
   });
 });

@@ -73,21 +73,21 @@ describe('mobile report notifications', () => {
     const detailed = mobileReportNotifications(items, { reportNotifications: true, hideDetails: false });
     expect(detailed).toEqual([
       {
-        id: weekly.id,
+        id: `${weekly.id}:detail`,
         reportId: weekly.reportId,
         title: 'Weekly report ready',
         body: 'Strong week.',
         url: mobileReportUrl(weekly.reportId ?? ''),
       },
       {
-        id: meeting.id,
+        id: `${meeting.id}:detail`,
         reportId: meeting.reportId,
         title: 'Meeting report ready',
         body: '2 action items.',
         url: mobileReportUrl(meeting.reportId ?? ''),
       },
       {
-        id: otherReport.id,
+        id: `${otherReport.id}:detail`,
         reportId: otherReport.reportId,
         title: 'Writing report ready',
         body: 'Clear ask.',
@@ -97,8 +97,9 @@ describe('mobile report notifications', () => {
 
     const hidden = mobileReportNotifications(items, { reportNotifications: true, hideDetails: true });
     expect(hidden).toHaveLength(3);
-    expect(hidden[0]).toMatchObject({ id: weekly.id, reportId: weekly.reportId, title: 'Superfocus', body: 'A new report is ready.' });
+    expect(hidden[0]).toMatchObject({ id: `${weekly.id}:hidden`, reportId: weekly.reportId, title: 'Superfocus', body: 'A new report is ready.' });
     expect(hidden.every((item) => item.title === 'Superfocus' && item.body === 'A new report is ready.')).toBe(true);
+    expect(hidden.map((item) => item.id)).not.toEqual(detailed.map((item) => item.id));
   });
 
   it('maps an ingested report notice into a notification payload', async () => {

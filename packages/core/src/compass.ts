@@ -1,4 +1,4 @@
-import { addDays, dateKeyOfTimestamp, startOfWeekOn, type WeekStart } from './date';
+import { addDays, dateKeyOfTimestamp, startOfWeekOn } from './date';
 import {
   compassAssessmentSchema,
   compassRecommendationSchema,
@@ -52,8 +52,6 @@ export interface EnergyInsightInput {
   goals: readonly Goal[];
   tasks?: readonly Task[];
   todayKey: DateKey;
-  weekStartsOn?: WeekStart;
-  now?: Date;
   rangeDays?: number;
 }
 
@@ -86,7 +84,7 @@ function ratingEntries(input: EnergyInsightInput): RatingEntry[] {
   const taskById = new Map((input.tasks ?? []).map((task) => [task.id, task]));
   const goalById = new Map(input.goals.map((goal) => [goal.id, goal]));
   const entries: RatingEntry[] = [];
-  const coveredBlockIds = new Set<string>();
+  const coveredOccurrences = new Set<string>();
   for (const session of input.focusSessions) {
     if (session.status !== 'ended' || !session.energyRating) continue;
     const block = session.blockId ? blockById.get(session.blockId) : undefined;
@@ -97,7 +95,7 @@ function ratingEntries(input: EnergyInsightInput): RatingEntry[] {
     const goalId = block?.goalId ?? task?.goalId ?? null;
     const goal = goalId ? goalById.get(goalId) : undefined;
     const title = block?.title?.trim() || task?.title?.trim() || session.label?.trim() || 'Focus session';
-    if (block) coveredBlockIds.add(block.id);
+    if (block) coveredOccurrences.add(`${block.id}:${dateKey}`);
     entries.push({
       title,
       polarity: session.energyRating,
@@ -111,9 +109,8 @@ function ratingEntries(input: EnergyInsightInput): RatingEntry[] {
   const occurrences = expandBlocks([...input.blocks], startKey, input.todayKey);
   for (const occurrence of occurrences) {
     const block = occurrence.block;
-    if (!block.energyRating || block.isAllDay || coveredBlockIds.has(block.id)) continue;
+    if (!block.energyRating || block.isAllDay || coveredOccurrences.has(`${block.id}:${occurrence.dateKey}`)) continue;
     if (occurrence.dateKey < startKey || occurrence.dateKey > input.todayKey) continue;
-    coveredBlockIds.add(block.id);
     const goal = block.goalId ? goalById.get(block.goalId) : undefined;
     entries.push({
       title: block.title.trim() || 'Block',
@@ -264,7 +261,7 @@ export function computeEnergyInsights(input: EnergyInsightInput): EnergyInsights
   const goalMinutes = new Map<string, EnergyGoalTime>();
   for (const occurrence of expandBlocks([...input.blocks], startKey, input.todayKey)) {
     const block = occurrence.block;
-    if (!block.isCompleted || block.isAllDay || block.type === 'protected') continue;
+    if (!block.isCompleted || block.isAllDay || block.type === 'protected' || block.type === 'ritual' || block.excludedFromFocusScore) continue;
     if (occurrence.dateKey < startKey || occurrence.dateKey > input.todayKey) continue;
     const minutes = Math.max(0, occurrence.endMinutes - occurrence.startMinutes);
     if (minutes === 0) continue;
@@ -433,8 +430,6 @@ export async function generateCompassAssessment(
     goals: ctx.goals,
     tasks: ctx.tasks,
     todayKey: ctx.todayKey,
-    weekStartsOn: ctx.weekStartsOn,
-    now,
   });
   const journalEntries = await store.journalEntries.list();
   const recentCutoff = addDays(ctx.todayKey, -6);
@@ -446,7 +441,10 @@ export async function generateCompassAssessment(
   } else {
     summaryParts.push('Rate how focus sessions feel to unlock energy insights.');
   }
-  const topGoal = goalLines[0];
+  const topGoal = goalLines.reduce<CompassGoalLine | undefined>(
+    (best, line) => (!best || line.progress > best.progress ? line : best),
+    undefined,
+  );
   if (topGoal) summaryParts.push(`Most progress: “${topGoal.goalName}” (${topGoal.progress}%).`);
   const energyAnswer = energy.hasData
     ? `${energy.energizers.length > 0 ? `Gives you energy: ${energy.energizers.join(', ')}. ` : ''}${
