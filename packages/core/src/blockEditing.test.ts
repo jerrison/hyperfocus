@@ -853,6 +853,55 @@ describe('recurrence expansion and scopes', () => {
     ]);
   });
 
+  it('keeps every occurrence of a long counted weekly contained series when following shifts time', () => {
+    const protectedBlock = weekdayProtected();
+    const series = createBlock({
+      title: 'Weekly series',
+      dateKey: WEDNESDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;BYDAY=WE;COUNT=1000',
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, series],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: WEDNESDAY, startMinutes: 10 * 60, endMinutes: 12 * 60 },
+      'following',
+    );
+    const occurrences = expandBlocks(mutation.save, WEDNESDAY, addDays(WEDNESDAY, 7 * 1000)).filter(
+      (item) => item.block.title === 'Weekly series',
+    );
+    expect(occurrences).toHaveLength(1000);
+    expect(occurrences[0]?.dateKey).toBe(WEDNESDAY);
+    expect(occurrences[999]?.dateKey).toBe(addDays(WEDNESDAY, 7 * 999));
+    expect(occurrences.every((item) => item.startMinutes === 10 * 60 + 30)).toBe(true);
+  });
+
+  it('keeps every occurrence of a long counted weekly contained series when following moves across days', () => {
+    const protectedBlock = weekdayProtected();
+    const series = createBlock({
+      title: 'Weekly series',
+      dateKey: WEDNESDAY,
+      startMinutes: 9 * 60 + 30,
+      endMinutes: 10 * 60 + 30,
+      recurrence: 'FREQ=WEEKLY;BYDAY=WE;COUNT=1000',
+    });
+    const mutation = applyContainedBlockMoves(
+      [protectedBlock, series],
+      protectedBlock,
+      WEDNESDAY,
+      { dateKey: THURSDAY, startMinutes: 9 * 60, endMinutes: 11 * 60 },
+      'following',
+    );
+    const occurrences = expandBlocks(mutation.save, WEDNESDAY, addDays(THURSDAY, 7 * 1000)).filter(
+      (item) => item.block.title === 'Weekly series',
+    );
+    expect(occurrences).toHaveLength(1000);
+    expect(occurrences[0]?.dateKey).toBe(THURSDAY);
+    expect(occurrences[999]?.dateKey).toBe(addDays(THURSDAY, 7 * 999));
+  });
+
   it('moves contained blocks near the dragged occurrence when an old protected series shifts', () => {
     const protectedBlock = createBlock({
       title: 'Deep work',

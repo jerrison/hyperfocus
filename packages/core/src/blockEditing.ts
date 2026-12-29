@@ -616,10 +616,12 @@ export function applyContainedBlockMoves(
       : expandBlock(protectedBlock, affectedStart, affectedEnd)
           .filter((occurrence) => occurrence.block.id === protectedBlock.id)
           .map((occurrence) => occurrence.dateKey);
+  let movedProtectedBlock: Block | null = null;
   if (scope !== 'occurrence') {
     const movedProtected = applyBlockMove(protectedBlock, occurrenceDate, target, scope);
     const movedBlock = movedProtected.save.find((item) => item.id !== protectedBlock.id) ?? movedProtected.save[0];
     if (movedBlock) {
+      movedProtectedBlock = movedBlock;
       const mappedOccurrence = addDays(occurrenceDate, deltaDays);
       const movedStart = scope === 'series' ? addDays(mappedOccurrence, -366) : splitDate;
       const movedEnd = scope === 'series' ? addDays(mappedOccurrence, 366) : addDays(splitDate, 366);
@@ -704,13 +706,27 @@ export function applyContainedBlockMoves(
     const remainingCount = recurrenceCount(baseRule);
     const parsedBase = parseRecurrence(baseRule);
     const gapDays = parsedBase ? (parsedBase.frequency === 'daily' ? parsedBase.interval : parsedBase.interval * 7) : 7;
-    const horizonDays =
-      remainingCount !== null ? Math.min(366 * 10, Math.max(366, remainingCount * gapDays + gapDays)) : 366;
+    const horizonDays = remainingCount !== null ? Math.max(366, remainingCount * gapDays + gapDays) : 366;
+    let blockAffectedDates = affectedDates;
+    let blockAffectedDateSet = affectedDateSet;
+    if (remainingCount !== null && deltaDays !== 0 && movedProtectedBlock) {
+      const blockEnd = addDays(splitDate, horizonDays);
+      const movedDates = new Set(
+        expandBlock(movedProtectedBlock, splitDate, addDays(blockEnd, deltaDays)).map(
+          (occurrence) => occurrence.dateKey,
+        ),
+      );
+      blockAffectedDates = expandBlock(protectedBlock, splitDate, blockEnd)
+        .filter((occurrence) => occurrence.block.id === protectedBlock.id)
+        .map((occurrence) => occurrence.dateKey)
+        .filter((date) => movedDates.has(addDays(date, deltaDays)));
+      blockAffectedDateSet = new Set(blockAffectedDates);
+    }
     const mappedDates = new Set<DateKey>();
     let followingStartDate: DateKey | null = null;
     let followingEndDate: DateKey | null = null;
     for (const occurrence of expandBlock(block, splitDate, addDays(splitDate, horizonDays))) {
-      const mappedDate = affectedDateSet.has(occurrence.dateKey)
+      const mappedDate = blockAffectedDateSet.has(occurrence.dateKey)
         ? addDays(occurrence.dateKey, deltaDays)
         : occurrence.dateKey;
       mappedDates.add(mappedDate);
@@ -725,7 +741,7 @@ export function applyContainedBlockMoves(
     const newEnd = timestampFor(startDate, startMinutes + duration);
     const newStartDate = dateKeyOfTimestamp(newStart);
     const rule = ensureRecurrenceIncludesDate(
-      shiftContainedWeekdays(baseRule, deltaDays, affectedDates),
+      shiftContainedWeekdays(baseRule, deltaDays, blockAffectedDates),
       newStartDate,
     );
     const exceptions = new Set<DateKey>();
@@ -745,7 +761,7 @@ export function applyContainedBlockMoves(
         }
       }
     }
-    const affectedWeekdays = new Set(affectedDates.map((date) => fromDateKey(date).getDay()));
+    const affectedWeekdays = new Set(blockAffectedDates.map((date) => fromDateKey(date).getDay()));
     for (const date of block.recurrenceExceptions) {
       if (date <= splitDate) continue;
       const mappedDate = affectedWeekdays.has(fromDateKey(date).getDay()) ? addDays(date, deltaDays) : date;
