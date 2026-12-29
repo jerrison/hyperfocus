@@ -95,7 +95,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | an app that was already open | hidden, never quit; the lock window shows only if it was in front | Match (source + dry-run only) | `apps/desktop/src/main/mechanics.test.ts` Swift source; real OS hiding is not exercised (gap) |
 | an app that is just being opened | asked to quit, forced if it refuses; the lock window shows | **Fixed in this PR** | `sffocuswatch.swift` now calls `terminate()` then `forceTerminate()` after 1 s if still running; `apps/desktop/src/main/mechanics.test.ts` Swift source; real OS quit is not exercised (gap) |
 | look again after | 0.3 s | Match | `apps/desktop/src/main/mechanics.test.ts` Swift source |
-| away, app time not recorded, from | 180 s | Not built | Reality Tracking capture pipeline is absent; the helper has no tracking mode (gap) |
+| away, app time not recorded, from | 180 s | Match | `sffocuswatch.swift` `trackingAfkThresholdSec = 180`; `core/mechanics.test.ts`; `apps/desktop/src/main/mechanics.test.ts`; `trackingCapture.test.ts` records all-AFK chunks as idle spans; `e2e/reality-tracking.spec.ts` (fast all-AFK helper writes idle spans and fills idle time) |
 | away, budget not counted, from | 300 s | Match | `apps/desktop/src/main/mechanics.test.ts` budget tracker constants; `budgetTracker.test.ts` idle threshold |
 | longest gap counted at once | 60 s | Match | `apps/desktop/src/main/mechanics.test.ts`; `budgetTracker.test.ts` gap cap |
 | daily budget at start | 30 min | Match | `core/mechanics.test.ts`; `ui/BlockingSettings.test.tsx` 30-minute default |
@@ -190,6 +190,20 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | Ritual calendar blocks (`dailySync` weekdays, `weeklySync` weekly, 30 min, excluded from focus score) | Match | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 | Block detail Start/End edits keep the new start when End changes before the first save resolves | Match (race fixed) | `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` |
 
+## Reality Tracking (GTD-328)
+
+| Rule | Status | Evidence |
+| --- | --- | --- |
+| A frame every 10 s; a heartbeat every 5 s; away after 180 s | Match | `sffocuswatch.swift` `trackingScreenshotIntervalSec = 10`, `trackingHeartbeatIntervalSec = 5`, `trackingAfkThresholdSec = 180`; `core/tracking.ts` constants; `apps/desktop/src/main/mechanics.test.ts`; `e2e/mechanics.spec.ts` dry-run reports 10 / 5 / 180 |
+| Chunks are 15 min; chunks with fewer than 6 frames are discarded unless flushed | Match | `TRACKING_CHUNK_MS = 15 min`, `TRACKING_MIN_CHUNK_FRAMES = 6`, `shouldKeepChunk`; `core/tracking.test.ts`; `trackingCapture.test.ts`; `apps/desktop/src/main/mechanics.test.ts` |
+| Heartbeat stream kept for 24 h; spool capped at 5 GB (oldest chunks purged) | Match | `TRACKING_STREAM_RETENTION_MS = 24 h`, `TRACKING_SPOOL_CAP_BYTES = 5 GB`, `trimHeartbeatStream`, `spoolPurgePlan`; `core/tracking.test.ts`; `trackingCapture.test.ts`; `apps/desktop/src/main/mechanics.test.ts` |
+| Capture watchdog: stalled after 3 min without frames, respawn after 5 s; tick every 60 s; idle spans at least 60 s | Match | `TRACKING_CAPTURE_STALL_MS = 3 min`, `TRACKING_RESPAWN_DELAY_MS = 5 s`, `TRACKING_TICK_MS = 60 s`, `TRACKING_MIN_IDLE_SPAN_MS = 60 s`; `core/tracking.test.ts` (`isCaptureStalled`, `isIdleSpan`); `trackingCapture.test.ts` stall/respawn; `apps/desktop/src/main/mechanics.test.ts`; `e2e/reality-tracking.spec.ts` uses fast overrides |
+| Helper modes: `--screenshots <dir> --privacy-rules <file>`, `composite --dir <dir> --out <mp4>`, `request-screen`; all have `--dry-run` except real capture | Match | `sffocuswatch.swift` ScreenCaptureKit capture, `AVAssetWriter` MP4 composite, `CGRequestScreenCaptureAccess`; `apps/desktop/src/main/mechanics.test.ts` Swift source; `e2e/mechanics.spec.ts` dry-runs and a real composite over synthetic JPEG frames (no real screen capture in tests) |
+| Privacy blocklist: 16 default password/wallet hints, custom apps, blocked titles stored as `hidden by your privacy settings` | Match | `TRACKING_DEFAULT_HINTS` (16), `isBlockedIdentifier`, `seedPrivacyBlocklist`; `core/tracking.test.ts`; `trackingCapture.test.ts`; `ui/RealityTracking.test.tsx` settings blocklist; `e2e/reality-tracking.spec.ts` adds/removes an app, persists across restart and checks the blocked title never reaches the store or UI |
+| Prefs IPC: `desktop:get-tracking-prefs`, `desktop:toggle-auto-tracking`, `desktop:set-privacy-blocklist`, `desktop:list-apps`, `desktop:request-screen-recording`, `desktop:request-accessibility`, `desktop:delete-tracking-data` | Match | `apps/desktop/src/shared/ipc.ts`; `main/index.ts` handlers with `assertPrivacyBlocklist`; `preload/index.ts` + `shared/bridge.ts`; `e2e/reality-tracking.spec.ts` drives prefs/toggle/request-screen/delete through the real app |
+| Reality lane segments, tracking since marker, idle fill card, focus quality breakdown, session breakdown, delete stored data | Match | `core/tracking.ts` (`buildRealityLane`, `classifyBeat`); `core/tracking.test.ts`; `ui/RealityTracking.test.tsx`; `e2e/reality-tracking.spec.ts`; `e2e/calendar.spec.ts` lane placeholder/toggle |
+| Where tracking video goes | Accepted difference (local-first) | The original uploads chunks to its server for Focus Quality scoring; the clone composites MP4 chunks locally in `userData/tracking/videos/<start>.mp4`, stores chunk records/heartbeats/idle spans/fill cards in the local store, and computes the breakdown locally (`trackingCapture.ts`; `trackingCapture.test.ts`; `e2e/reality-tracking.spec.ts`). Nothing is uploaded. |
+
 ## MECHANICS.md "Left out or different on purpose" notes
 
 | Note | Clone status |
@@ -200,7 +214,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | Helper looks every 0.3 s, so a closed app can flash up briefly | Match — `sffocuswatch.swift` polls every 0.3 s |
 | Original can have several named budgets; here one budget covers the whole list | Clone supports multiple named limits (better than the note); `core/budget.test.ts`; `ui/BlockingSettings.test.tsx`; `e2e/blocking.spec.ts` |
 | Five-minute heads-up is a sound and an in-app message, not a system notification | Accepted difference — clone shows an in-app reminder-window notice; `e2e/focus.spec.ts` budget heads-up |
-| Helper records window titles and hides 16 password/wallet apps; this app never records titles | Match — clone has no tracking mode and records no titles; Reality Tracking capture is not built (gap) |
+| Helper records window titles and hides 16 password/wallet apps; this app never records titles | Match — `sffocuswatch --screenshots --privacy-rules` records heartbeats and replaces titles of blocked apps with `hidden by your privacy settings` (16 default hints plus the custom blocklist); `apps/desktop/src/main/mechanics.test.ts` Swift source; `e2e/mechanics.spec.ts` dry-run; `e2e/reality-tracking.spec.ts` hides a blocked title in captured chunks and on the lane; the original uploads tracking video to its service, the clone keeps it local (accepted difference) |
 | The look of a running session was read from code, not seen running | Verified — `e2e/focus.spec.ts`, `e2e/blocking.spec.ts`, `e2e/mechanics.spec.ts` and the GTD-279 renders cover the running focus bar, floating timer, summary, spotlight, reminder and shield windows |
 
 ## HYPE-2 §7.2 corrections to MECHANICS.md

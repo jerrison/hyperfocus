@@ -1,6 +1,6 @@
 # Feature and interaction verification matrix (GTD-279)
 
-Scope: every feature and interaction in HYPE-2 §8 (P0/P1/P2) and HYPE-3 §2 (mobile companion scope), mapped to automated tests (unit, component, E2E) and a visual check. Verified on 2026-12-27 against `main` at `fe29ed0` plus the GTD-279 PR (mechanics fixes, E2E harness, docs); calendar editing rows updated 2026-12-28 with GTD-335; journal rows updated 2026-12-28 with GTD-330; coach depth rows updated 2026-12-29 with GTD-334.
+Scope: every feature and interaction in HYPE-2 §8 (P0/P1/P2) and HYPE-3 §2 (mobile companion scope), mapped to automated tests (unit, component, E2E) and a visual check. Verified on 2026-12-27 against `main` at `fe29ed0` plus the GTD-279 PR (mechanics fixes, E2E harness, docs); calendar editing rows updated 2026-12-28 with GTD-335; journal rows updated 2026-12-28 with GTD-330; coach depth rows updated 2026-12-29 with GTD-334; reality tracking rows updated 2026-12-29 with GTD-328.
 
 Legend:
 
@@ -9,7 +9,7 @@ Legend:
 - ⬜ **Not built** — gap ticket or platform ticket; no claim of parity.
 - ➖ **Accepted difference** — intentionally different, documented in `docs/verification/mechanics.md`.
 
-Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui` = `packages/ui/src`, `main` = `apps/desktop/src/main`, `e2e` = `apps/desktop/e2e`. Renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-279/` (clone screens in `clone/`, side-by-side pairs in `side-by-side/`, packaged app in `packaged/`); GTD-331 renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-331/`; GTD-334 renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-334/`.
+Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui` = `packages/ui/src`, `main` = `apps/desktop/src/main`, `e2e` = `apps/desktop/e2e`. Renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-279/` (clone screens in `clone/`, side-by-side pairs in `side-by-side/`, packaged app in `packaged/`); GTD-331 renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-331/`; GTD-334 renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-334/`; GTD-328 renders are in `~/.capy/artifacts/captain-hyperfocus/renders/GTD-328/`.
 
 ## Desktop — HYPE-2 §8 P0 (core loop)
 
@@ -31,7 +31,7 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 | Display density, 12/24-hour clock, week start, goal filter, display toggles (show scheduled tasks / tasks finished today / all finished tasks) | ✅ | `e2e/calendar.spec.ts` density/clock; `e2e/shell.spec.ts` goal filter; `e2e/settings.spec.ts` week start; `e2e/calendar-editing.spec.ts` display toggles; `ui/CalendarEditing.test.tsx`; `core/blockEditing.test.ts` | — |
 | Calendar imports: `.ics` read-only import, `treatAllImportsAsEvents` setting | ✅ | `e2e/toolkit.spec.ts` `.ics`; `e2e/settings.spec.ts`; `core/toolkit.test.ts` | Two-way calendar sync — GTD-329 |
 | Focus score: finished / planned minutes, excludes protected/all-day/excluded, planned tasks count, 4 px gauge | ✅ | `core/mechanics.test.ts`; `e2e/calendar.spec.ts`; `e2e/mechanics.spec.ts` ring stroke 4 | — |
-| Reality lane placeholder and toggle | 🟡 | `e2e/calendar.spec.ts` popover toggle | No tracked segments — GTD-328 |
+| Reality lane placeholder, toggle, segments, tracking since, idle fill | ✅ | `e2e/calendar.spec.ts` popover toggle and placeholder; `e2e/reality-tracking.spec.ts` lane segments, tracking since marker and idle fill; `ui/RealityTracking.test.tsx` | — |
 
 ### P0-2 Tasks & subtasks
 
@@ -239,10 +239,10 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 
 | Feature / interaction | Status | Evidence | Gap |
 | --- | --- | --- | --- |
-| Extension card, Desktop app toggle, permission status | ✅ | `e2e/settings.spec.ts`; `ui/ToolkitPage.test.tsx` | — |
-| Screen capture, privacy blocklist, chunks → video, heartbeats | ⬜ | — | GTD-328 |
-| Reality lane segments, tracking since, idle fill, delete stored data | ⬜ | — | GTD-328 |
-| Focus quality breakdown | ⬜ | — | GTD-328 |
+| Extension card, Desktop app toggle, permission status | ✅ | `e2e/settings.spec.ts`; `e2e/toolkit.spec.ts`; `e2e/reality-tracking.spec.ts` permission requests when denied; `ui/ToolkitPage.test.tsx`; `ui/RealityTracking.test.tsx` | — |
+| Screen capture, privacy blocklist, chunks → video, heartbeats | ✅ | `core/tracking.test.ts`; `main/trackingCapture.test.ts`; `main/mechanics.test.ts`; `e2e/mechanics.spec.ts` helper dry-run and composite over synthetic frames; `e2e/reality-tracking.spec.ts` fake tracking helper captures chunks, composites videos and hides blocked titles; `ui/RealityTracking.test.tsx` privacy blocklist editor | Local-first: chunks are composited and stored on this computer, not uploaded (accepted difference) |
+| Reality lane segments, tracking since, idle fill, delete stored data | ✅ | `core/tracking.test.ts`; `ui/RealityTracking.test.tsx`; `e2e/reality-tracking.spec.ts` idle fill, persisted blocklist edit, delete stored data and stop capture | — |
+| Focus quality breakdown | ✅ | `core/tracking.test.ts` (`buildRealityLane`); `ui/RealityTracking.test.tsx` card and session breakdown; `e2e/reality-tracking.spec.ts` day breakdown and focus summary breakdown | — |
 
 ### P1-19 Integrations
 
@@ -330,7 +330,7 @@ Legend for the original columns: ✅ present, ➖ not available on that platform
 | Distraction Blocking presets (block/allow, locks, unlock rules) | ✅ | ✅ | ✅ | ✅ | Desktop ✅; web ◐ settings UI only (no enforcement); Android ◐ block/allow mode + app lists (desktop presets/locks/unlock rules stay desktop); iOS ◐ block/allow mode + Screen Time selection (allow mode shields every app except selected apps; categories/websites ignored in allow mode; desktop presets/locks/unlock rules stay desktop) | `e2e/blocking.spec.ts`; `ui/BlockingSettings.test.tsx`; `ui/MobileApp.test.tsx` |
 | Top Thing (one task/block per day; optional preset lock) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐ UI only (no lock enforcement); mobile ⬜ | `e2e/blocking.spec.ts`; `ui/TopThing.test.tsx` |
 | Attention Budget (daily allowances; +5 min) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐ settings UI only (no tracking); mobile ⬜ | `e2e/blocking.spec.ts`; `core/budget.test.ts` |
-| Reality Tracking / Focus Quality Score | ➖ | ➖ | ➖ | ✅ | Desktop 🟡 toggle only; capture ⬜; web ➖; mobile ➖ | GTD-328 |
+| Reality Tracking / Focus Quality Score | ➖ | ➖ | ➖ | ✅ | Desktop ✅ local capture pipeline (fake helper in E2E), privacy blocklist, reality lane, idle fill, focus quality breakdown, delete stored data; web ➖; mobile ➖; chunks stay local (accepted difference: no server upload) | `e2e/reality-tracking.spec.ts`; `e2e/mechanics.spec.ts`; `ui/RealityTracking.test.tsx`; `main/trackingCapture.test.ts`; `core/tracking.test.ts`; GTD-328 |
 | Meetings Coach (Fathom / Granola / Grain transcripts → reports) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ paste a transcript locally (summary, speakers/turns/decisions/action items, action item → task, coaching-loop grades); Fathom/Grain/Granola/Zoom connectors show the unavailable message pointing to Integrations (GTD-329); mobile ✅ report sheet (action items → tasks, start a coaching loop from a report) + opt-in report notifications; web ◐ shared shell | `e2e/coach-depth.spec.ts`; `core/reports.test.ts`; `ui/CoachDepth.test.tsx`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx`; GTD-329 / GTD-334 |
 | Writing Coach (Gmail / Slack sources → reports) | ✅ | ✅ | ✅ | ✅ | Desktop ✅ paste a document locally (hedges, asks, coaching-loop grades, recommendations, report notice); Gmail/Slack connectors show the unavailable message pointing to Integrations (GTD-329); mobile ✅ report sheet (action items → tasks, start a coaching loop from a report) + opt-in report notifications; web ◐ shared shell | `e2e/coach-depth.spec.ts`; `core/reports.test.ts`; `ui/CoachDepth.test.tsx`; `e2e/mobile.spec.ts`; `ui/MobileApp.test.tsx`; GTD-329 / GTD-334 |
 | Loops (scheduled / on-demand coach routines) | ❓ | ❓ | ✅ | ✅ | Desktop ✅; web ◐; mobile ⬜ | `e2e/toolkit.spec.ts` |
@@ -369,6 +369,7 @@ Every product screen, route, modal, popover and overlay window has at least one 
 | Stats page: periods, coach read, focus score trend/history, quality, energy, where time went, habits, Customize, empty state | `stats.spec.ts`, `web.spec.ts` |
 | Floating timer: bubble, card, expanded | `focus.spec.ts`, `mechanics.spec.ts` |
 | Focus summary dialog | `focus.spec.ts`, `mechanics.spec.ts` |
+| Reality Tracking: lane, breakdown card, idle fill dialog, Settings → Desktop privacy blocklist/permissions/delete, Focus summary breakdown | `reality-tracking.spec.ts`, `RealityTracking.test.tsx` |
 | Spotlight: task, journal, coach | `focus.spec.ts`, `shortcuts.spec.ts` |
 | Reminder window: block reminder, notice, priming, budget heads-up, report notice CTA | `focus.spec.ts`, `mechanics.spec.ts`, `coach-depth.spec.ts` |
 | Shield window: lock, reason, timed unlock, hold, budget, focus, Top Thing | `blocking.spec.ts`, `mechanics.spec.ts` |
@@ -380,7 +381,7 @@ Every product screen, route, modal, popover and overlay window has at least one 
 
 Gap tickets filed from this verification (Linear project Hyperfocus, state Someday):
 
-- **GTD-328** — Reality Tracking: screen-capture pipeline, privacy blocklist and reality lane data.
+- **GTD-328** — Reality Tracking: screen-capture pipeline, privacy blocklist and reality lane data. **Implemented in GTD-328** (see P1-18 and the calendar reality lane row; local-first: chunks are composited and stored on this computer rather than uploaded).
 - **GTD-329** — Integrations and connectors: calendar sync, Slack, meetings, writing coach, MCP and API.
 - **GTD-330** — Journal: photos, voice dictation, rich-text editor and the remaining import sources. **Implemented in GTD-330** (see the P0-8 and mobile Journal/Brain dump rows).
 - **GTD-332** — Subtasks: nesting, detaching and block-scoped subtasks.
