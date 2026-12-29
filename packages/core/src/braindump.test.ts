@@ -111,6 +111,23 @@ describe('braindump', () => {
     }
   });
 
+  it('splits date highlights around a removed goal token so they do not cover it', () => {
+    const input = 'Call Sam by #health friday';
+    const result = parseBraindump(input, { goals: goals(), todayKey: '2026-12-26' });
+    expect(result.drafts[0]?.title).toBe('Call Sam');
+    const goal = result.highlights.find((highlight) => highlight.kind === 'goal');
+    const dates = result.highlights.filter((highlight) => highlight.kind === 'date');
+    expect(goal?.text).toBe('#health');
+    expect(dates.length).toBeGreaterThan(0);
+    for (const highlight of result.highlights) {
+      expect(input.slice(highlight.start, highlight.end)).toBe(highlight.text);
+    }
+    for (const date of dates) {
+      expect(date.start < (goal?.end ?? 0) && date.end > (goal?.start ?? 0)).toBe(false);
+      expect(date.text).not.toContain('#health');
+    }
+  });
+
   it('leaves unknown hashtags in the title without a goal highlight', () => {
     const result = parseBraindump('Ship the beta #mystery tomorrow', { goals: goals(), todayKey: '2026-12-26' });
     expect(result.drafts[0]?.title).toBe('Ship the beta #mystery');

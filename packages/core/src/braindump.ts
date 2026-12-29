@@ -329,16 +329,35 @@ export function parseBraindump(
     const draftHighlights: BraindumpHighlight[] = [];
     const addHighlight = (kind: BraindumpHighlightKind, start: number, end: number) => {
       if (start < 0 || end <= start || end > map.length) return;
-      const sourceStart = map[start];
-      const sourceEnd = map[end - 1];
-      if (sourceStart === undefined || sourceEnd === undefined) return;
-      draftHighlights.push({
-        draftKey,
-        kind,
-        start: sourceStart,
-        end: sourceEnd + 1,
-        text: source.slice(sourceStart, sourceEnd + 1),
-      });
+      let runStart = -1;
+      let runEnd = -1;
+      const flushRun = () => {
+        if (runStart === -1) return;
+        const sourceStart = map[runStart];
+        const sourceEnd = map[runEnd];
+        if (sourceStart !== undefined && sourceEnd !== undefined) {
+          draftHighlights.push({
+            draftKey,
+            kind,
+            start: sourceStart,
+            end: sourceEnd + 1,
+            text: source.slice(sourceStart, sourceEnd + 1),
+          });
+        }
+        runStart = -1;
+        runEnd = -1;
+      };
+      for (let position = start; position < end; position += 1) {
+        const sourceIndex = map[position];
+        if (sourceIndex === undefined) {
+          flushRun();
+          continue;
+        }
+        if (runStart !== -1 && sourceIndex !== (map[runEnd] ?? -10) + 1) flushRun();
+        if (runStart === -1) runStart = position;
+        runEnd = position;
+      }
+      flushRun();
     };
     const removeRange = (start: number, end: number) => {
       working = `${working.slice(0, start)}${working.slice(end)}`;
