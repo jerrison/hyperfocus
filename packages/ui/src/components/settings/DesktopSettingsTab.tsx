@@ -231,11 +231,12 @@ export function DesktopSettingsTab() {
 
   const blocklist: PrivacyBlocklist = trackingPrefs?.blocklist ?? defaultPrivacyBlocklist;
   const blocklistReady = !bridge?.tracking || trackingPrefs !== null;
+  const defaultHints: readonly string[] = TRACKING_DEFAULT_HINTS;
   const visibleBlockedIdentifiers = resolveBlockedIdentifiers(blocklist).filter((identifier) => {
     if (!blocklist.useDefaults) return true;
-    if (TRACKING_DEFAULT_HINTS.includes(identifier)) return true;
+    if (defaultHints.includes(identifier)) return true;
     const custom = blocklist.blockedIdentifiers.some((item) => normalizeIdentifier(item) === identifier);
-    return !custom || !TRACKING_DEFAULT_HINTS.some((hint) => identifier.includes(hint));
+    return !custom || !defaultHints.some((hint) => identifier.includes(hint));
   });
   const screenStatus = trackingPrefs
     ? trackingPrefs.screenGranted
@@ -495,7 +496,7 @@ export function DesktopSettingsTab() {
                     ) &&
                     !(
                       blocklist.useDefaults &&
-                      TRACKING_DEFAULT_HINTS.some((hint) => identifier === hint || identifier.includes(hint))
+                      defaultHints.some((hint) => identifier === hint || identifier.includes(hint))
                     );
                   const app = runningApps.find(
                     (item) =>
