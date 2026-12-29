@@ -108,11 +108,9 @@ export function expandBlock(block: Block, rangeStart: DateKey, rangeEnd: DateKey
   }
 
   const exceptions = new Set(block.recurrenceExceptions);
+  const limit = recurrenceCount(block.recurrence);
   const occurrences: BlockOccurrence[] = [];
-  for (let cursor = rangeStart; cursor <= rangeEnd; cursor = addDays(cursor, 1)) {
-    if (cursor < seriesStartKey) continue;
-    if (exceptions.has(cursor)) continue;
-    if (!matchesRecurrence(rule, cursor, seriesStartKey)) continue;
+  const pushOccurrence = (cursor: DateKey) => {
     occurrences.push({
       block,
       dateKey: cursor,
@@ -122,6 +120,24 @@ export function expandBlock(block: Block, rangeStart: DateKey, rangeEnd: DateKey
       endMinutes: startMinutes + duration,
       isRecurring: true,
     });
+  };
+  if (limit === null) {
+    const first = rangeStart < seriesStartKey ? seriesStartKey : rangeStart;
+    for (let cursor = first; cursor <= rangeEnd; cursor = addDays(cursor, 1)) {
+      if (exceptions.has(cursor)) continue;
+      if (!matchesRecurrence(rule, cursor, seriesStartKey)) continue;
+      pushOccurrence(cursor);
+    }
+    return occurrences;
+  }
+  let matched = 0;
+  for (let cursor = seriesStartKey; cursor <= rangeEnd; cursor = addDays(cursor, 1)) {
+    if (!matchesRecurrence(rule, cursor, seriesStartKey)) continue;
+    matched += 1;
+    if (matched > limit) break;
+    if (cursor < rangeStart) continue;
+    if (exceptions.has(cursor)) continue;
+    pushOccurrence(cursor);
   }
   return occurrences;
 }

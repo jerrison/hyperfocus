@@ -1,10 +1,11 @@
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { CheckIcon } from '@hugeicons/core-free-icons';
 import type { Block, DateKey } from '@superfocus/core';
 import { formatTimeRange, type SlotLayout } from '../../lib/calendar';
 import { cn } from '../../lib/cn';
 import type { GoalColors } from '../../lib/goalColors';
 import { Icon } from '../../lib/icons';
+import { useUiStore } from '../../state/uiStore';
 
 export interface BlockCardProps {
   block: Block;
@@ -22,12 +23,16 @@ export interface BlockCardProps {
   onPointerDownResizeStart: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onPointerDownResizeEnd: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onToggleComplete: () => void;
+  onPointerEnter?: () => void;
+  onPointerLeave?: () => void;
+  onContextMenu?: (event: ReactMouseEvent<HTMLDivElement>) => void;
   showCompleteButton?: boolean;
   compact?: boolean;
 }
 
 export function BlockCard({
   block,
+  occurrenceDate,
   startHours,
   endHours,
   slot,
@@ -41,9 +46,25 @@ export function BlockCard({
   onPointerDownResizeStart,
   onPointerDownResizeEnd,
   onToggleComplete,
+  onPointerEnter,
+  onPointerLeave,
+  onContextMenu,
   showCompleteButton = true,
   compact: compactLayout = false,
 }: BlockCardProps) {
+  const blockIdRef = useRef(block.id);
+  blockIdRef.current = block.id;
+  const occurrenceDateRef = useRef(occurrenceDate);
+  occurrenceDateRef.current = occurrenceDate;
+  useEffect(
+    () => () => {
+      const hovered = useUiStore.getState().hoveredBlock;
+      if (hovered && hovered.blockId === blockIdRef.current && hovered.occurrenceDate === occurrenceDateRef.current) {
+        useUiStore.getState().setHoveredBlock(null);
+      }
+    },
+    [],
+  );
   const isProtected = block.type === 'protected';
   const durationHours = Math.max(endHours - startHours, 0.25);
   const rawHeight = durationHours * hourHeight;
@@ -84,7 +105,17 @@ export function BlockCard({
     <div
       data-block-id={block.id}
       data-block-type={block.type}
+      data-occurrence-date={occurrenceDate}
+      data-ritual={block.ritual ?? undefined}
       onPointerDown={onPointerDownBody}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onContextMenu={(event) => {
+        if (!onContextMenu) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onContextMenu(event);
+      }}
       className={cn(
         'pointer-events-auto absolute cursor-pointer overflow-hidden rounded-md border text-left transition-colors select-none',
         dragging && 'shadow-lg',

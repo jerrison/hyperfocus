@@ -1,25 +1,39 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import { toast } from 'sonner';
 import {
   addDays,
+  applyBlockAllDayMove,
+  applyBlockEdit,
+  applyBlockMove,
+  applyContainedBlockMoves,
+  blockFromAllDay,
+  blockToAllDay,
   canCompleteTask,
+  createBlock,
   dateKeyOfTimestamp,
-  isTaskCompletedOn,
   defaultCalendarSettings,
   expandBlocks,
-  fromDateKey,
+  isOccurrenceVisible,
+  isTaskBlock,
+  isTaskCompletedOn,
   journalEntryDateKey,
-  newBlockId,
+  mergeBlockMutations,
+  pasteBlockAt,
   timestampFor,
   toDateKey,
   type Block,
+  type BlockId,
+  type BlockMutation,
   type CalendarSettings,
   type DateKey,
   type Goal,
   type GoalId,
   type JournalEntry,
   type Milestone,
+  type RecurrenceScope,
   type Task,
+  type TaskId,
 } from '@superfocus/core';
 import {
   useAppSettings,
@@ -28,21 +42,23 @@ import {
   useGoals,
   useJournalEntries,
   useMilestones,
-  useSaveBlock,
   useSaveCalendarSettings,
   useSaveMilestone,
-  useSaveTask,
   useTasks,
 } from '../../data/queries';
-import { setBlockOccurrenceCompleted, setTaskCompleted } from '../../lib/blockActions';
+import { isMacPlatform, useAppEnvironment } from '../../environment';
+import { useFocus } from '../../focus/FocusContext';
 import { layoutDayBlocks, shiftDate, visibleDates } from '../../lib/calendar';
 import { resolveGoalColors } from '../../lib/goalColors';
+import { useBlockEditing } from '../../lib/useBlockEditing';
 import { useResolvedTheme, useUiStore } from '../../state/uiStore';
 import { CoachBar } from '../shell/CoachBar';
 import { CalendarHeader } from './CalendarHeader';
+import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu';
 import { MonthGrid } from './MonthGrid';
-import { TimeGrid } from './TimeGrid';
-import type { AllDayItem, DayBlock } from './types';
+import { RecurrenceScopeDialog } from './RecurrenceScopeDialog';
+import { TimeGrid, type DragCommitOptions } from './TimeGrid';
+import type { AllDayItem, CalendarContextTarget, DayBlock } from './types';
 
 const EMPTY_BLOCKS: Block[] = [];
 const EMPTY_TASKS: Task[] = [];
@@ -50,14 +66,11 @@ const EMPTY_GOALS: Goal[] = [];
 const EMPTY_MILESTONES: Milestone[] = [];
 const EMPTY_JOURNAL: JournalEntry[] = [];
 
-function dayDelta(from: DateKey, to: DateKey): number {
-  const a = fromDateKey(from);
-  const b = fromDateKey(to);
-  return Math.round(
-    (Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) -
-      Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) /
-      86_400_000,
-  );
+interface ScopePromptState {
+  mode: 'edit' | 'delete' | 'move' | 'allDay';
+  block: Block;
+  occurrenceDate: DateKey;
+  apply: (scope: RecurrenceScope) => Promise<void>;
 }
 
 export function CalendarPanel() {
@@ -72,7 +85,13 @@ export function CalendarPanel() {
   const selectedOccurrenceDate = useUiStore((state) => state.selectedOccurrenceDate);
   const selectBlock = useUiStore((state) => state.selectBlock);
   const clearSelection = useUiStore((state) => state.clearSelection);
+  const selectTask = useUiStore((state) => state.selectTask);
   const setJournalHighlightId = useUiStore((state) => state.setJournalHighlightId);
+  const setHoveredSlot = useUiStore((state) => state.setHoveredSlot);
+  const setHoveredBlock = useUiStore((state) => state.setHoveredBlock);
+  const setHoveredStackTaskId = useUiStore((state) => state.setHoveredStackTaskId);
+  const blockClipboard = useUiStore((state) => state.blockClipboard);
+  const copyBlock = useUiStore((state) => state.copyBlock);
 
   const blocksQuery = useBlocks();
   const tasksQuery = useTasks();
@@ -81,10 +100,17 @@ export function CalendarPanel() {
   const journalQuery = useJournalEntries();
   const settingsQuery = useCalendarSettings();
   const appSettings = useAppSettings().data;
-  const saveBlock = useSaveBlock();
-  const saveTask = useSaveTask();
   const saveMilestone = useSaveMilestone();
   const saveSettings = useSaveCalendarSettings();
+  const editing = useBlockEditing();
+  const { command } = useFocus();
+  const { platform } = useAppEnvironment();
+  const isMac = isMacPlatform(platform);
+  const modLabel = isMac ? '⌘' : 'Ctrl+';
+  const deleteLabel = isMac ? '⌫' : 'Del';
+
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  const [scopePrompt, setScopePrompt] = useState<ScopePromptState | null>(null);
 
   const settings = settingsQuery.data ?? defaultCalendarSettings;
   const blocks = blocksQuery.data ?? EMPTY_BLOCKS;
@@ -100,6 +126,12 @@ export function CalendarPanel() {
   const rangeStart = dates[0] ?? currentDate;
   const rangeEnd = dates[dates.length - 1] ?? currentDate;
 
+  useEffect(() => {
+    setHoveredBlock(null);
+    setHoveredSlot(null);
+    setHoveredStackTaskId(null);
+  }, [currentDate, view, setHoveredBlock, setHoveredSlot, setHoveredStackTaskId]);
+
   const goalColors = useCallback(
     (goalId: GoalId | null) => {
       const goal = goalId ? goals.find((item) => item.id === goalId) : undefined;
@@ -113,17 +145,30 @@ export function CalendarPanel() {
     [goals],
   );
 
+  const taskById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
+  const taskIdByBlockId = useMemo(() => new Map(blocks.map((block) => [block.id, block.taskId])), [blocks]);
+  const taskIdForBlockId = useCallback(
+    (blockId: BlockId): TaskId | null => taskIdByBlockId.get(blockId) ?? null,
+    [taskIdByBlockId],
+  );
+
   const occurrences = useMemo(() => expandBlocks(blocks, rangeStart, rangeEnd), [blocks, rangeStart, rangeEnd]);
 
   const filtered = useMemo(
     () =>
       occurrences.filter((occurrence) => {
-        if (!settings.protectedTimeVisible && occurrence.block.type === 'protected') return false;
         if (occurrence.block.goalId && archivedGoalIds.has(occurrence.block.goalId)) return false;
         if (selectedGoalId && occurrence.block.goalId !== selectedGoalId) return false;
-        return true;
+        const task = occurrence.block.taskId ? (taskById.get(occurrence.block.taskId) ?? null) : null;
+        return isOccurrenceVisible({
+          block: occurrence.block,
+          occurrenceDate: occurrence.dateKey,
+          todayKey,
+          settings: { ...settings, weekStartsOn },
+          task,
+        });
       }),
-    [occurrences, settings.protectedTimeVisible, selectedGoalId, archivedGoalIds],
+    [occurrences, settings, selectedGoalId, archivedGoalIds, todayKey, taskById, weekStartsOn],
   );
 
   const blocksByDate = useMemo(() => {
@@ -174,20 +219,23 @@ export function CalendarPanel() {
         }
       }
       for (const task of tasks) {
-        if (
-          task.deadline === dateKey &&
-          (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, todayKey))) &&
-          (!task.goalId || !archivedGoalIds.has(task.goalId)) &&
-          (!selectedGoalId || task.goalId === selectedGoalId)
-        ) {
-          items.push({
-            id: `deadline:${task.id}`,
-            kind: 'deadline',
-            title: task.title,
-            goalId: task.goalId,
-            task,
-          });
-        }
+        if (task.deadline !== dateKey) continue;
+        if (task.goalId && archivedGoalIds.has(task.goalId)) continue;
+        if (selectedGoalId && task.goalId !== selectedGoalId) continue;
+        const completedOnDate = task.isHabit ? isTaskCompletedOn(task, dateKey) : task.completedAt !== null;
+        const habitCompletedToday = task.isHabit && isTaskCompletedOn(task, todayKey);
+        const finished = task.isHabit ? completedOnDate || habitCompletedToday : task.completedAt !== null;
+        const completedToday = task.isHabit
+          ? dateKey === todayKey && completedOnDate
+          : task.completedAt !== null && dateKeyOfTimestamp(task.completedAt) === todayKey;
+        if (finished && !settings.showAllFinishedTasks && !(completedToday && settings.showTasksFinishedToday)) continue;
+        items.push({
+          id: `deadline:${task.id}`,
+          kind: 'deadline',
+          title: task.title,
+          goalId: task.goalId,
+          task,
+        });
       }
       for (const milestone of milestones) {
         if (
@@ -219,30 +267,64 @@ export function CalendarPanel() {
       if (items.length > 0) map.set(dateKey, items);
     }
     return map;
-  }, [dates, filtered, tasks, milestones, journalEntries, selectedGoalId, archivedGoalIds, todayKey]);
+  }, [
+    dates,
+    filtered,
+    tasks,
+    milestones,
+    journalEntries,
+    selectedGoalId,
+    archivedGoalIds,
+    todayKey,
+    settings.showAllFinishedTasks,
+    settings.showTasksFinishedToday,
+  ]);
 
   const stackByDate = useMemo(() => {
     const map = new Map<DateKey, Task[]>();
     for (const dateKey of dates) {
-      const scheduledTaskIds = new Set(
-        expandBlocks(blocks, dateKey, addDays(dateKey, 60))
-          .filter((occurrence) => !occurrence.block.isAllDay && occurrence.block.taskId !== null)
-          .map((occurrence) => occurrence.block.taskId),
-      );
+      const scheduledTaskIds = settings.showScheduledTasks
+        ? new Set(
+            expandBlocks(blocks, dateKey, addDays(dateKey, 60))
+              .filter((occurrence) => !occurrence.block.isAllDay && occurrence.block.taskId !== null)
+              .map((occurrence) => occurrence.block.taskId),
+          )
+        : new Set<TaskId>();
       const items = tasks
-        .filter(
-          (task) =>
-            task.plannedFor === dateKey &&
-            (task.completedAt === null || (task.isHabit && !isTaskCompletedOn(task, todayKey))) &&
+        .filter((task) => {
+          if (task.plannedFor !== dateKey) return false;
+          const completedToday =
+            task.completedAt !== null &&
+            (task.isHabit
+              ? dateKey === todayKey && isTaskCompletedOn(task, todayKey)
+              : dateKeyOfTimestamp(task.completedAt) === todayKey);
+          const visibleCompletion =
+            task.completedAt === null ||
+            (task.isHabit && !isTaskCompletedOn(task, todayKey)) ||
+            settings.showAllFinishedTasks ||
+            (completedToday && settings.showTasksFinishedToday);
+          return (
+            visibleCompletion &&
             !scheduledTaskIds.has(task.id) &&
             (!task.goalId || !archivedGoalIds.has(task.goalId)) &&
-            (!selectedGoalId || task.goalId === selectedGoalId),
-        )
+            (!selectedGoalId || task.goalId === selectedGoalId)
+          );
+        })
         .sort((a, b) => (a.plannedOrder ?? 0) - (b.plannedOrder ?? 0));
       if (items.length > 0) map.set(dateKey, items);
     }
     return map;
-  }, [dates, tasks, blocks, selectedGoalId, archivedGoalIds, todayKey]);
+  }, [
+    dates,
+    tasks,
+    blocks,
+    selectedGoalId,
+    archivedGoalIds,
+    todayKey,
+    settings.showAllFinishedTasks,
+    settings.showTasksFinishedToday,
+    settings.showScheduledTasks,
+  ]);
 
   const monthCounts = useMemo(() => {
     const map = new Map<DateKey, number>();
@@ -277,106 +359,222 @@ export function CalendarPanel() {
     clearSelection();
   };
 
-  const createBlock = (dateKey: DateKey, startMinutes: number) => {
+  const requestScope = (
+    mode: ScopePromptState['mode'],
+    block: Block,
+    occurrenceDate: DateKey,
+    apply: (scope: RecurrenceScope) => Promise<void>,
+  ): Promise<void> => {
+    if (block.recurrence) {
+      setScopePrompt({ mode, block, occurrenceDate, apply });
+      return Promise.resolve();
+    }
+    return apply('occurrence');
+  };
+
+  const createBlockAt = async (dateKey: DateKey, startMinutes: number, allDay = false) => {
     const start = Math.max(0, Math.min(1440 - 15, startMinutes));
     const end = Math.min(1440, start + 60);
-    const block: Block = {
-      id: newBlockId(),
+    const block = createBlock({
       title: 'New block',
-      notes: '',
-      type: 'task',
-      startTime: timestampFor(dateKey, start),
-      endTime: timestampFor(dateKey, end),
+      dateKey,
+      startMinutes: allDay ? 0 : start,
+      endMinutes: allDay ? 1440 : end,
       goalId: selectedGoalId,
-      taskId: null,
-      isCompleted: false,
-      isAllDay: false,
-      ritual: null,
-      recurrence: null,
-      recurrenceExceptions: [],
-      excludedFromFocusScore: false,
-      energyRating: null,
-      reflection: null,
-      source: 'local',
-      externalId: null,
-    };
-    saveBlock.mutate(block);
+      isAllDay: allDay,
+    });
+    const created = await editing.createBlock(block);
+    selectBlock(created.id, dateKey);
+  };
+
+  const createRitual = async (kind: 'dailySync' | 'weeklySync', dateKey: DateKey, startMinutes: number) => {
+    const block = await editing.createRitual(kind, dateKey, startMinutes);
     selectBlock(block.id, dateKey);
   };
 
-  const moveOccurrence = async (
-    source: Block,
-    sourceDate: DateKey,
-    target: { dateKey: DateKey; startMinutes: number; endMinutes: number },
-  ): Promise<Block> => {
-    if (source.recurrence) {
-      const series: Block = {
-        ...source,
-        recurrenceExceptions: [...new Set([...source.recurrenceExceptions, sourceDate])],
-      };
-      const single: Block = {
-        ...source,
-        id: newBlockId(),
-        startTime: timestampFor(target.dateKey, target.startMinutes),
-        endTime: timestampFor(target.dateKey, target.endMinutes),
-        recurrence: null,
-        recurrenceExceptions: [],
-      };
-      await saveBlock.mutateAsync(series);
-      await saveBlock.mutateAsync(single);
-      return single;
+  const createTaskWithDeadline = async (dateKey: DateKey) => {
+    const task = await editing.createTaskWithDeadline(dateKey, { goalId: selectedGoalId });
+    selectTask(task.id);
+    void navigate({ to: '/tasks' });
+  };
+
+  const copySelected = (block: Block) => {
+    copyBlock(block);
+    toast(`Copied “${block.title}”`);
+  };
+
+  const pasteAt = async (dateKey: DateKey, startMinutes: number, allDay = false) => {
+    if (!blockClipboard) return;
+    if (allDay && !blockClipboard.isAllDay) {
+      const copy = blockToAllDay(pasteBlockAt(blockClipboard, dateKey, 0), dateKey);
+      await editing.applyMutations({ save: [copy], delete: [] }, 'Pasted block');
+      selectBlock(copy.id, dateKey);
+      return;
     }
-    const updated: Block = {
-      ...source,
-      startTime: timestampFor(target.dateKey, target.startMinutes),
-      endTime: timestampFor(target.dateKey, target.endMinutes),
-    };
-    await saveBlock.mutateAsync(updated);
-    return updated;
+    const pasted = await editing.pasteBlock(blockClipboard, dateKey, startMinutes);
+    selectBlock(pasted.id, dateKey);
+  };
+
+  const duplicateNextDay = async (block: Block, occurrenceDate: DateKey) => {
+    const copy = await editing.duplicateToNextDay(block, occurrenceDate);
+    selectBlock(copy.id, addDays(occurrenceDate, 1));
+  };
+
+  const duplicateHere = async (block: Block, occurrenceDate: DateKey) => {
+    const occurrence = expandBlocks([block], occurrenceDate, occurrenceDate).find(
+      (item) => item.block.id === block.id,
+    );
+    const copy = await editing.duplicateBlockAt(block, {
+      dateKey: occurrenceDate,
+      startMinutes: occurrence?.startMinutes ?? 0,
+      endMinutes: occurrence?.endMinutes ?? 60,
+    });
+    selectBlock(copy.id, occurrenceDate);
+  };
+
+  const pinTask = async (task: Task, dateKey: DateKey) => {
+    const block = await editing.pinTask(task, dateKey);
+    selectBlock(block.id, dateKey);
+  };
+
+  const unpin = async (block: Block, occurrenceDate: DateKey) => {
+    clearSelection();
+    await editing.unpinBlock(block, occurrenceDate);
+  };
+
+  const removeFromStack = async (task: Task) => {
+    await editing.saveTask(task, { ...task, plannedFor: null, plannedOrder: null }, 'Removed task from the Stack');
+  };
+
+  const requestDelete = (block: Block, occurrenceDate: DateKey): Promise<void> => {
+    return requestScope('delete', block, occurrenceDate, async (scope) => {
+      const description =
+        !block.recurrence || scope === 'series'
+          ? 'Deleted block.'
+          : scope === 'occurrence'
+            ? 'Removed this occurrence.'
+            : 'Removed this & following.';
+      clearSelection();
+      await editing.deleteBlock(block, occurrenceDate, scope, description);
+    });
+  };
+
+  const allDayMutation = (
+    block: Block,
+    occurrenceDate: DateKey,
+    targetDate: DateKey,
+    scope: RecurrenceScope,
+  ): BlockMutation => {
+    if (!block.recurrence) {
+      return { save: [blockToAllDay(block, targetDate)], delete: [] };
+    }
+    return applyBlockAllDayMove(block, occurrenceDate, targetDate, scope);
   };
 
   const commitDrag = async (
     block: Block,
     occurrenceDate: DateKey,
     next: { dateKey: DateKey; startMinutes: number; endMinutes: number },
+    options?: DragCommitOptions,
   ) => {
     const original = expandBlocks([block], occurrenceDate, occurrenceDate).find(
       (occurrence) => occurrence.block.id === block.id,
     );
     if (!original) return;
 
-    if (block.type === 'protected' && settings.protectedTimeMovesBlocks) {
-      const deltaMinutes = next.startMinutes - original.startMinutes;
-      const deltaDays = dayDelta(occurrenceDate, next.dateKey);
-      const contained = expandBlocks(blocks, occurrenceDate, occurrenceDate).filter(
-        (occurrence) =>
-          occurrence.block.id !== block.id &&
-          occurrence.block.type !== 'protected' &&
-          !occurrence.block.isAllDay &&
-          occurrence.startMinutes >= original.startMinutes &&
-          occurrence.endMinutes <= original.endMinutes,
-      );
-      for (const occurrence of contained) {
-        await moveOccurrence(occurrence.block, occurrence.dateKey, {
-          dateKey: addDays(occurrence.dateKey, deltaDays),
-          startMinutes: occurrence.startMinutes + deltaMinutes,
-          endMinutes: occurrence.endMinutes + deltaMinutes,
-        });
-      }
+    if (options?.subtaskTargetTaskId) {
+      await editing.addAsSubtask(block, occurrenceDate, options.subtaskTargetTaskId);
+      return;
+    }
+    if (options?.duplicate) {
+      const copy = await editing.duplicateBlockAt(block, next);
+      selectBlock(copy.id, next.dateKey);
+      return;
     }
 
-    const moved = await moveOccurrence(block, occurrenceDate, next);
-    selectBlock(moved.id, next.dateKey);
+    requestScope('move', block, occurrenceDate, async (scope) => {
+      const mutations: BlockMutation[] = [];
+      if (block.type === 'protected' && settings.protectedTimeMovesBlocks) {
+        mutations.push(applyContainedBlockMoves(blocks, block, occurrenceDate, next, scope));
+      }
+      const movedMutation = applyBlockMove(block, occurrenceDate, next, scope);
+      const movedBlock = movedMutation.save.find((item) => item.id !== block.id) ?? movedMutation.save[0];
+      mutations.push(movedMutation);
+      const merged = mergeBlockMutations(...mutations);
+      if (merged.save.length === 0 && merged.delete.length === 0) return;
+      await editing.applyMutations(merged, 'Moved block');
+      if (movedBlock) selectBlock(movedBlock.id, next.dateKey);
+    });
+  };
+
+  const commitAllDay = async (
+    block: Block,
+    occurrenceDate: DateKey,
+    targetDate: DateKey,
+    options: DragCommitOptions,
+  ) => {
+    if (options.subtaskTargetTaskId) {
+      await editing.addAsSubtask(block, occurrenceDate, options.subtaskTargetTaskId);
+      return;
+    }
+    if (options.duplicate) {
+      const copy = blockToAllDay(pasteBlockAt(block, targetDate, 0), targetDate);
+      await editing.applyMutations({ save: [copy], delete: [] }, 'Duplicated block');
+      selectBlock(copy.id, targetDate);
+      return;
+    }
+    requestScope('allDay', block, occurrenceDate, async (scope) => {
+      const mutation = allDayMutation(block, occurrenceDate, targetDate, scope);
+      if (mutation.save.length === 0 && mutation.delete.length === 0) return;
+      const moved = mutation.save.find((item) => item.id !== block.id) ?? mutation.save[0];
+      await editing.applyMutations(mutation, 'Moved block to all-day');
+      if (moved) selectBlock(moved.id, targetDate);
+    });
+  };
+
+  const commitFromAllDay = async (
+    block: Block,
+    occurrenceDate: DateKey,
+    targetDate: DateKey,
+    startMinutes: number,
+    durationMinutes: number,
+    options: DragCommitOptions,
+  ) => {
+    if (options.subtaskTargetTaskId) {
+      await editing.addAsSubtask(block, occurrenceDate, options.subtaskTargetTaskId);
+      return;
+    }
+    if (options.duplicate) {
+      const copy = blockFromAllDay(pasteBlockAt(block, targetDate, startMinutes), targetDate, startMinutes, durationMinutes);
+      await editing.applyMutations({ save: [copy], delete: [] }, 'Duplicated block');
+      selectBlock(copy.id, targetDate);
+      return;
+    }
+    requestScope('allDay', block, occurrenceDate, async (scope) => {
+      const start = Math.max(0, Math.min(1440 - 15, Math.round(startMinutes)));
+      const end = Math.min(1440, start + Math.max(15, Math.round(durationMinutes)));
+      const mutation = applyBlockEdit(
+        block,
+        occurrenceDate,
+        {
+          isAllDay: false,
+          startTime: timestampFor(targetDate, start),
+          endTime: timestampFor(targetDate, end),
+        },
+        scope,
+      );
+      if (mutation.save.length === 0 && mutation.delete.length === 0) return;
+      const moved = mutation.save.find((item) => item.id !== block.id) ?? mutation.save[0];
+      await editing.applyMutations(mutation, 'Moved block to calendar');
+      if (moved) selectBlock(moved.id, targetDate);
+    });
   };
 
   const toggleBlockComplete = async (block: Block, occurrenceDate: DateKey) => {
     const completed = !block.isCompleted;
-    const updated = await setBlockOccurrenceCompleted(block, occurrenceDate, completed, saveBlock);
+    const task = block.taskId ? (taskById.get(block.taskId) ?? null) : null;
+    const updated = await editing.completeBlock(block, occurrenceDate, completed, task);
     if (updated.id !== block.id) selectBlock(updated.id, occurrenceDate);
-    if (block.taskId) {
-      const task = tasks.find((item) => item.id === block.taskId);
-      if (task && canCompleteTask(task)) await setTaskCompleted(task, completed, saveTask);
-    }
   };
 
   const toggleMilestoneComplete = (milestone: Milestone) => {
@@ -386,18 +584,10 @@ export function CalendarPanel() {
     });
   };
 
-  const toggleTaskComplete = (task: Task) => {
+  const toggleTaskComplete = async (task: Task, dateKey: DateKey = todayKey) => {
     if (!canCompleteTask(task)) return;
-    const completed = task.isHabit ? !isTaskCompletedOn(task, todayKey) : task.completedAt === null;
-    void setTaskCompleted(task, completed, saveTask);
-    for (const block of blocks) {
-      if (block.taskId !== task.id) continue;
-      if (block.recurrence) {
-        void setBlockOccurrenceCompleted(block, dateKeyOfTimestamp(block.startTime), completed, saveBlock);
-      } else {
-        saveBlock.mutate({ ...block, isCompleted: completed });
-      }
-    }
+    const completed = task.isHabit ? !isTaskCompletedOn(task, dateKey) : task.completedAt === null;
+    await editing.toggleTaskComplete(task, completed, dateKey, blocks);
   };
 
   const updateSettings = (next: CalendarSettings) => {
@@ -415,8 +605,191 @@ export function CalendarPanel() {
     void navigate({ to: '/journal' });
   };
 
+  const openMenu = (event: ReactMouseEvent, target: CalendarContextTarget) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const x = event.clientX;
+    const y = event.clientY;
+    let items: ContextMenuItem[] = [];
+    if (target.kind === 'slot') {
+      const startMinutes = target.allDay ? 9 * 60 : target.minutes;
+      items = [
+        {
+          id: 'new-block',
+          label: target.allDay ? 'New all-day block' : 'New block',
+          onSelect: () => void createBlockAt(target.dateKey, startMinutes, target.allDay),
+        },
+        {
+          id: 'new-task-deadline',
+          label: 'New task with deadline',
+          onSelect: () => void createTaskWithDeadline(target.dateKey),
+        },
+        {
+          id: 'new-daily-sync',
+          label: 'New daily sync',
+          onSelect: () => void createRitual('dailySync', target.dateKey, startMinutes),
+        },
+        {
+          id: 'new-weekly-sync',
+          label: 'New weekly sync',
+          onSelect: () => void createRitual('weeklySync', target.dateKey, startMinutes),
+        },
+      ];
+      if (blockClipboard) {
+        items.push({
+          id: 'paste-block',
+          label: 'Paste block',
+          shortcut: `${modLabel}V`,
+          onSelect: () =>
+            void pasteAt(
+              target.dateKey,
+              target.allDay ? (blockClipboard.isAllDay ? 0 : 9 * 60) : target.minutes,
+              target.allDay,
+            ),
+        });
+      }
+    } else if (target.kind === 'block') {
+      const { block, occurrenceDate } = target;
+      items = [
+        { id: 'edit-block', label: 'Edit block', onSelect: () => selectBlock(block.id, occurrenceDate) },
+        {
+          id: 'duplicate-next-day',
+          label: 'Duplicate to next day',
+          shortcut: `${modLabel}D`,
+          onSelect: () => void duplicateNextDay(block, occurrenceDate),
+        },
+        { id: 'copy-block', label: 'Copy block', shortcut: `${modLabel}C`, onSelect: () => copySelected(block) },
+        { id: 'duplicate-block', label: 'Duplicate', onSelect: () => void duplicateHere(block, occurrenceDate) },
+      ];
+      if (isTaskBlock(block)) {
+        items.push({
+          id: 'unpin-block',
+          label: 'Unpin to Stack',
+          shortcut: 'U',
+          onSelect: () => void unpin(block, occurrenceDate),
+        });
+      }
+      items.push({
+        id: 'delete-block',
+        label: block.recurrence ? 'Delete repeating block…' : 'Delete block',
+        shortcut: deleteLabel,
+        destructive: true,
+        onSelect: () => void requestDelete(block, occurrenceDate),
+      });
+    } else if (target.kind === 'deadline') {
+      const { task, dateKey } = target;
+      const completed = task.isHabit ? isTaskCompletedOn(task, dateKey) : task.completedAt !== null;
+      items = [
+        {
+          id: 'complete-task',
+          label: completed ? 'Reopen task' : 'Mark task done',
+          shortcut: 'Enter',
+          onSelect: () => void toggleTaskComplete(task, dateKey),
+        },
+        {
+          id: 'open-task',
+          label: 'Open task',
+          onSelect: () => {
+            selectTask(task.id);
+            void navigate({ to: '/tasks' });
+          },
+        },
+        { id: 'pin-task', label: 'Pin to calendar', shortcut: 'P', onSelect: () => void pinTask(task, dateKey) },
+      ];
+    } else {
+      const task = target.task;
+      const taskDate = task.plannedFor ?? todayKey;
+      const completed = task.isHabit ? isTaskCompletedOn(task, taskDate) : task.completedAt !== null;
+      items = [
+        {
+          id: 'pin-task',
+          label: 'Pin to calendar',
+          shortcut: 'P',
+          disabled: completed,
+          onSelect: () => void pinTask(task, task.plannedFor ?? currentDate),
+        },
+        {
+          id: 'start-task',
+          label: 'Start focus',
+          shortcut: 'F',
+          disabled: completed,
+          onSelect: () => void command({ type: 'startTask', taskId: task.id }),
+        },
+        {
+          id: 'complete-task',
+          label: completed ? 'Reopen task' : 'Mark done',
+          shortcut: 'Enter',
+          onSelect: () => void toggleTaskComplete(task, task.plannedFor ?? todayKey),
+        },
+        {
+          id: 'open-task',
+          label: 'Open task',
+          onSelect: () => {
+            selectTask(task.id);
+            void navigate({ to: '/tasks' });
+          },
+        },
+        {
+          id: 'remove-stack',
+          label: 'Remove from Stack',
+          shortcut: deleteLabel,
+          destructive: true,
+          onSelect: () => void removeFromStack(task),
+        },
+      ];
+    }
+    setMenu({ x, y, items });
+  };
+
+  const actionBusyRef = useRef(false);
+  const runAction = (action: () => void | Promise<unknown>) => {
+    if (actionBusyRef.current) return;
+    const result = action();
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      actionBusyRef.current = true;
+      void (result as Promise<unknown>)
+        .catch(() => undefined)
+        .finally(() => {
+          actionBusyRef.current = false;
+        });
+    }
+  };
+
+  const actionsRef = useRef({
+    copySelected,
+    duplicateNextDay,
+    pasteAt,
+    pinTask,
+    removeFromStack,
+    requestDelete,
+    toggleBlockComplete,
+    toggleTaskComplete,
+    unpin,
+    runAction,
+  });
+  actionsRef.current = {
+    copySelected,
+    duplicateNextDay,
+    pasteAt,
+    pinTask,
+    removeFromStack,
+    requestDelete,
+    toggleBlockComplete,
+    toggleTaskComplete,
+    unpin,
+    runAction,
+  };
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const actions = actionsRef.current;
+      const uiState = useUiStore.getState();
+      const selectedBlockId = uiState.selectedBlockId;
+      const selectedOccurrenceDate = uiState.selectedOccurrenceDate;
+      const hoveredBlock = uiState.hoveredBlock;
+      const hoveredStackTaskId = uiState.hoveredStackTaskId;
+      const hoveredSlot = uiState.hoveredSlot;
+      const blockClipboard = uiState.blockClipboard;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -427,8 +800,110 @@ export function CalendarPanel() {
       ) {
         return;
       }
+      const targetElement = target && typeof target.closest === 'function' ? target : null;
+      const interactive = targetElement?.closest(
+        'button, a, [role="button"], [role="switch"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="option"]',
+      ) as HTMLElement | null;
+      const calendarControl = !!targetElement?.closest('[data-stack-task-id]');
+      const blockActivation = !!interactive && !calendarControl;
+      if (event.repeat) return;
       if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (document.querySelector('[data-testid="context-menu"]')) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && !event.altKey) {
+        const key = event.key.toLowerCase();
+        if (event.shiftKey) return;
+        const selectedBlock = selectedBlockId ? (blocks.find((block) => block.id === selectedBlockId) ?? null) : null;
+        if (key === 'c') {
+          if (!selectedBlock) return;
+          event.preventDefault();
+          actions.copySelected(selectedBlock);
+          return;
+        }
+        if (key === 'v') {
+          if (!blockClipboard) return;
+          event.preventDefault();
+          const slot = hoveredSlot ?? { dateKey: currentDate, minutes: 9 * 60 };
+          actions.runAction(() => actions.pasteAt(slot.dateKey, slot.minutes));
+          return;
+        }
+        if (key === 'd') {
+          if (!selectedBlock) return;
+          event.preventDefault();
+          const occurrenceDate = selectedOccurrenceDate ?? dateKeyOfTimestamp(selectedBlock.startTime);
+          actions.runAction(() => actions.duplicateNextDay(selectedBlock, occurrenceDate));
+          return;
+        }
+        return;
+      }
+      if (mod || event.altKey) return;
+
+      const hoveredTask = hoveredStackTaskId ? (taskById.get(hoveredStackTaskId) ?? null) : null;
+      if (hoveredTask) {
+        const key = event.key.toLowerCase();
+        const taskDate = hoveredTask.plannedFor ?? todayKey;
+        const taskCompleted = hoveredTask.isHabit
+          ? isTaskCompletedOn(hoveredTask, taskDate)
+          : hoveredTask.completedAt !== null;
+        if (key === 'p') {
+          if (taskCompleted) return;
+          event.preventDefault();
+          actions.runAction(() => actions.pinTask(hoveredTask, hoveredTask.plannedFor ?? currentDate));
+          return;
+        }
+        if (key === 'f') {
+          if (taskCompleted) return;
+          event.preventDefault();
+          void command({ type: 'startTask', taskId: hoveredTask.id });
+          return;
+        }
+        if (event.key === 'Enter') {
+          if (blockActivation) return;
+          event.preventDefault();
+          actions.runAction(() => actions.toggleTaskComplete(hoveredTask, hoveredTask.plannedFor ?? todayKey));
+          return;
+        }
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+          if (blockActivation) return;
+          event.preventDefault();
+          actions.runAction(() => actions.removeFromStack(hoveredTask));
+          return;
+        }
+      }
+
+      const hovered = hoveredBlock ? (blocks.find((block) => block.id === hoveredBlock.blockId) ?? null) : null;
+      if (hovered && isTaskBlock(hovered) && event.key.toLowerCase() === 'u') {
+        event.preventDefault();
+        actions.runAction(() =>
+          actions.unpin(hovered, hoveredBlock?.occurrenceDate ?? dateKeyOfTimestamp(hovered.startTime)),
+        );
+        return;
+      }
+
+      const selectedBlock = selectedBlockId ? (blocks.find((block) => block.id === selectedBlockId) ?? null) : null;
+      if (selectedBlock) {
+        const occurrenceDate = selectedOccurrenceDate ?? dateKeyOfTimestamp(selectedBlock.startTime);
+        if (event.key === 'Enter') {
+          if (blockActivation) return;
+          event.preventDefault();
+          actions.runAction(() => actions.toggleBlockComplete(selectedBlock, occurrenceDate));
+          return;
+        }
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+          if (blockActivation) return;
+          event.preventDefault();
+          if (isTaskBlock(selectedBlock)) actions.runAction(() => actions.unpin(selectedBlock, occurrenceDate));
+          else actions.runAction(() => actions.requestDelete(selectedBlock, occurrenceDate));
+          return;
+        }
+        if (event.key.toLowerCase() === 'u' && isTaskBlock(selectedBlock)) {
+          event.preventDefault();
+          actions.runAction(() => actions.unpin(selectedBlock, occurrenceDate));
+          return;
+        }
+      }
+
       switch (event.key.toLowerCase()) {
         case 'd':
           setView('day');
@@ -457,7 +932,18 @@ export function CalendarPanel() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [view, currentDate, todayKey, setView, setCurrentDate, clearSelection]);
+  }, [
+    view,
+    currentDate,
+    todayKey,
+    setView,
+    setCurrentDate,
+    clearSelection,
+    blocks,
+    tasks,
+    taskById,
+    command,
+  ]);
 
   const selectedGoal = selectedGoalId ? goals.find((goal) => goal.id === selectedGoalId) : undefined;
 
@@ -515,19 +1001,49 @@ export function CalendarPanel() {
           goalColors={goalColors}
           onSelectBlock={selectBlock}
           onClearSelection={clearSelection}
-          onCreateBlock={createBlock}
-          onCommitDrag={(block, occurrenceDate, next) => {
-            void commitDrag(block, occurrenceDate, next);
+          onCreateBlock={(dateKey, startMinutes) => void createBlockAt(dateKey, startMinutes)}
+          onCommitDrag={(block, occurrenceDate, next, options) => {
+            void commitDrag(block, occurrenceDate, next, options);
           }}
+          onCommitAllDay={(block, occurrenceDate, targetDate, options) => {
+            void commitAllDay(block, occurrenceDate, targetDate, options);
+          }}
+          onCommitFromAllDay={(block, occurrenceDate, targetDate, startMinutes, durationMinutes, options) => {
+            void commitFromAllDay(block, occurrenceDate, targetDate, startMinutes, durationMinutes, options);
+          }}
+          onHoverSlot={setHoveredSlot}
+          onHoverBlock={setHoveredBlock}
+          onOpenContextMenu={openMenu}
+          onSelectStackTask={(task) => {
+            selectTask(task.id);
+            void navigate({ to: '/tasks' });
+          }}
+          onStackTaskContextMenu={(event, task) => openMenu(event, { kind: 'stack', task })}
+          taskIdForBlockId={taskIdForBlockId}
           onToggleBlockComplete={(block, occurrenceDate) => {
             void toggleBlockComplete(block, occurrenceDate);
           }}
-          onToggleTaskComplete={toggleTaskComplete}
+          onToggleTaskComplete={(task, dateKey) => {
+            void toggleTaskComplete(task, dateKey);
+          }}
           onToggleMilestoneComplete={toggleMilestoneComplete}
           onSelectJournal={openJournalEntry}
         />
       )}
       <CoachBar />
+      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
+      <RecurrenceScopeDialog
+        open={scopePrompt !== null}
+        mode={scopePrompt?.mode ?? 'edit'}
+        blockTitle={scopePrompt?.block.title ?? ''}
+        occurrenceDate={scopePrompt?.occurrenceDate ?? ''}
+        onChoose={(scope) => {
+          const prompt = scopePrompt;
+          setScopePrompt(null);
+          if (prompt) void prompt.apply(scope);
+        }}
+        onCancel={() => setScopePrompt(null)}
+      />
     </section>
   );
 }

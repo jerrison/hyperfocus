@@ -31,6 +31,24 @@ function generalRows(isMac: boolean): ShortcutRow[] {
   ];
 }
 
+function calendarRows(isMac: boolean): ShortcutRow[] {
+  const mod = (key: string) => formatAccelerator(`CommandOrControl+${key}`, isMac);
+  return [
+    { keys: mod('C'), label: 'Copy block' },
+    { keys: mod('V'), label: 'Paste block at hovered hour' },
+    { keys: mod('D'), label: 'Duplicate block to next day' },
+    { keys: mod('Z'), label: 'Undo' },
+    { keys: formatAccelerator('CommandOrControl+Shift+Z', isMac), label: 'Redo' },
+    { keys: 'Enter', label: 'Mark selected block or hovered Stack task done' },
+    { keys: 'Backspace', label: 'Unschedule block / remove hovered Stack task' },
+    { keys: 'p', label: 'Pin hovered Stack task to calendar' },
+    { keys: 'f', label: 'Start focus on hovered Stack task' },
+    { keys: 'u', label: 'Unpin hovered block to Stack' },
+    { keys: isMac ? '⌥ + drag' : 'Alt + drag', label: 'Duplicate block while dragging' },
+    { keys: isMac ? '⌘ + drag' : 'Ctrl + drag', label: 'Add block as subtask while dragging' },
+  ];
+}
+
 export function ShortcutsHelp() {
   const open = useUiStore((state) => state.shortcutsHelpOpen);
   const closeShortcutsHelp = useUiStore((state) => state.closeShortcutsHelp);
@@ -41,6 +59,7 @@ export function ShortcutsHelp() {
   const shortcuts = appSettings ? effectiveShortcuts(appSettings, isMac) : null;
   const navigation = navigationRows(isMac);
   const general = generalRows(isMac);
+  const calendar = calendarRows(isMac);
 
   return (
     <Modal open={open} onClose={closeShortcutsHelp} label="Keyboard shortcuts" className="max-w-lg">
@@ -65,6 +84,18 @@ export function ShortcutsHelp() {
         <section aria-label="General shortcuts" className="flex flex-col gap-1.5">
           <h3 className="text-caption font-medium text-muted-foreground">General</h3>
           {general.map((row) => (
+            <div key={row.label} className="flex items-center justify-between gap-3 text-body">
+              <span className="text-foreground">{row.label}</span>
+              <kbd className="rounded-md border border-border bg-surface-1 px-2 py-0.5 font-mono text-caption text-foreground">
+                {row.keys}
+              </kbd>
+            </div>
+          ))}
+        </section>
+
+        <section aria-label="Calendar shortcuts" className="flex flex-col gap-1.5">
+          <h3 className="text-caption font-medium text-muted-foreground">Calendar</h3>
+          {calendar.map((row) => (
             <div key={row.label} className="flex items-center justify-between gap-3 text-body">
               <span className="text-foreground">{row.label}</span>
               <kbd className="rounded-md border border-border bg-surface-1 px-2 py-0.5 font-mono text-caption text-foreground">

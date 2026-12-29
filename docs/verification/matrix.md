@@ -1,6 +1,6 @@
 # Feature and interaction verification matrix (GTD-279)
 
-Scope: every feature and interaction in HYPE-2 §8 (P0/P1/P2) and HYPE-3 §2 (mobile companion scope), mapped to automated tests (unit, component, E2E) and a visual check. Verified on 2026-12-27 against `main` at `fe29ed0` plus the GTD-279 PR (mechanics fixes, E2E harness, docs).
+Scope: every feature and interaction in HYPE-2 §8 (P0/P1/P2) and HYPE-3 §2 (mobile companion scope), mapped to automated tests (unit, component, E2E) and a visual check. Verified on 2026-12-27 against `main` at `fe29ed0` plus the GTD-279 PR (mechanics fixes, E2E harness, docs); calendar editing rows updated 2026-12-28 with GTD-335.
 
 Legend:
 
@@ -22,13 +22,13 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 | Drag / resize with live snap, saved on release | ✅ | `e2e/calendar.spec.ts` move/resize; `e2e/mechanics.spec.ts` 20 px → 16:15 | — |
 | Double-click creates a 1 h block | ✅ | `e2e/calendar.spec.ts` 16:00–17:00; `e2e/mechanics.spec.ts` | — |
 | All-day row: unfinished deadlines/milestones, collapse, finished hidden | ✅ | `e2e/calendar.spec.ts` all-day row; `e2e/tasks.spec.ts` milestones; `core/calendar.test.ts` | — |
-| Stack row: planned tasks, reorder, remove, start focus | ✅ | `e2e/tasks.spec.ts` Stack; `e2e/focus.spec.ts`; `core/mechanics.test.ts` plan-my-day | — |
-| Protected time: full width behind blocks, hatching, visible/moves blocks, sleep shading 3 % light / 25 % dark | ✅ | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts`; `e2e/calendar.spec.ts` protected drag and popover | Scope selector (full week) not exposed — accepted difference |
-| Block types: task, event, protected; habit tasks | ✅ | `e2e/calendar.spec.ts` type group; `e2e/tasks.spec.ts` habit; `core/domain.ts` | Ritual blocks (`dailySync`/`weeklySync`) exist in the schema but no UI creates them — GTD-335 |
-| Recurrence: presets and custom rule, complete/move/resize/delete this occurrence, series delete | ✅ | `e2e/tasks.spec.ts` recurrence editor; `e2e/calendar.spec.ts` recurring occurrence; `e2e/focus.spec.ts` recurring block focus | Edit scopes "this & following" / "all instances" — GTD-335 |
-| Copy/paste block, duplicate to next day, undo/redo | ⬜ | — | GTD-335 |
-| Drag modifiers (⌥ duplicate, ⌘ subtask), drag to all-day, Stack keyboard shortcuts, right-click context menu | ⬜ | — | GTD-335 |
-| Display density, 12/24-hour clock, week start, goal filter | ✅ | `e2e/calendar.spec.ts` density/clock; `e2e/shell.spec.ts` goal filter; `e2e/settings.spec.ts` week start | Display toggles (show scheduled tasks / finished today / all finished) not exposed — default behaviour matches — GTD-335 |
+| Stack row: planned tasks, start focus, keyboard shortcuts (p/f/Enter/Backspace), context menu; reorder/remove on Tasks page; u unpins the hovered or selected block | ✅ | `e2e/tasks.spec.ts` Stack; `e2e/focus.spec.ts`; `e2e/calendar-editing.spec.ts` Stack shortcuts; `ui/CalendarEditing.test.tsx`; `core/mechanics.test.ts` plan-my-day | — |
+| Protected time: full width behind blocks, hatching, visible/moves blocks, sleep shading 3 % light / 25 % dark, scope selector (full week / remaining week / today) | ✅ | `ui/mechanics.test.tsx`; `e2e/mechanics.spec.ts`; `e2e/calendar.spec.ts` protected drag and popover; `e2e/calendar-editing.spec.ts` scope selector and contained moves; `core/blockEditing.test.ts` visibility and contained moves | — |
+| Block types: task, event, protected, ritual (`dailySync`/`weeklySync`); habit tasks | ✅ | `e2e/calendar.spec.ts` type group; `e2e/tasks.spec.ts` habit; `e2e/calendar-editing.spec.ts` ritual blocks; `core/blockEditing.test.ts`; `core/domain.ts` | — |
+| Recurrence: presets and custom rule, complete/move/resize/delete this occurrence, this & following, all instances, series delete | ✅ | `e2e/tasks.spec.ts` recurrence editor; `e2e/calendar.spec.ts` recurring occurrence; `e2e/calendar-editing.spec.ts` scopes; `ui/CalendarEditing.test.tsx`; `core/blockEditing.test.ts` | — |
+| Copy/paste block (`mod+c`/`mod+v`), duplicate to next day (`mod+d`), undo/redo (`mod+z`/`mod+shift+z`) | ✅ | `core/blockEditing.test.ts`; `core/undo.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` | — |
+| Drag modifiers (⌥ duplicate, ⌘ subtask), drag to all-day and back, right-click context menu (new block, new task with deadline, new daily/weekly sync, copy/duplicate/delete, pin/start/complete/remove) | ✅ | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx` context menu; `e2e/calendar-editing.spec.ts` drag modifiers and all-day | — |
+| Display density, 12/24-hour clock, week start, goal filter, display toggles (show scheduled tasks / tasks finished today / all finished tasks) | ✅ | `e2e/calendar.spec.ts` density/clock; `e2e/shell.spec.ts` goal filter; `e2e/settings.spec.ts` week start; `e2e/calendar-editing.spec.ts` display toggles; `ui/CalendarEditing.test.tsx`; `core/blockEditing.test.ts` | — |
 | Calendar imports: `.ics` read-only import, `treatAllImportsAsEvents` setting | ✅ | `e2e/toolkit.spec.ts` `.ics`; `e2e/settings.spec.ts`; `core/toolkit.test.ts` | Two-way calendar sync — GTD-329 |
 | Focus score: finished / planned minutes, excludes protected/all-day/excluded, planned tasks count, 4 px gauge | ✅ | `core/mechanics.test.ts`; `e2e/calendar.spec.ts`; `e2e/mechanics.spec.ts` ring stroke 4 | — |
 | Reality lane placeholder and toggle | 🟡 | `e2e/calendar.spec.ts` popover toggle | No tracked segments — GTD-328 |
@@ -208,10 +208,10 @@ Evidence paths are relative to the repo root. `core` = `packages/core/src`, `ui`
 | Feature / interaction | Status | Evidence | Gap |
 | --- | --- | --- | --- |
 | Daily sync and weekly sync conversations | ✅ | `e2e/coach.spec.ts`; `e2e/web.spec.ts` | — |
-| Plan my day | ✅ | `core/coach.test.ts`; `ui/CoachPage.test.tsx`; `core/mechanics.test.ts` | 6-task cap not implemented — accepted difference |
+| Plan my day | ✅ | `core/mechanics.test.ts`; `core/blockEditing.test.ts`; `ui/CoachPage.test.tsx` | — |
 | Wrap your day loop template | ✅ | `core/loops.test.ts`; `e2e/toolkit.spec.ts` | — |
 | Prepare for tomorrow, Plan next week, weekly review CTA cutoff | ⬜ | — | GTD-334 / GTD-335 |
-| Ritual calendar blocks (`dailySync`/`weeklySync`) | ⬜ | — | GTD-335 |
+| Ritual calendar blocks (`dailySync`/`weeklySync`) | ✅ | `core/blockEditing.test.ts`; `ui/CalendarEditing.test.tsx`; `e2e/calendar-editing.spec.ts` | — |
 
 ### P1-16 Toolkit
 
@@ -397,9 +397,8 @@ Platform tickets (not built yet):
 Accepted differences (documented in `docs/verification/mechanics.md`):
 
 - Music stations are 7 generative WebAudio stations (no copied mp3 drums or office loop).
-- Coach 70 % / 40 % thresholds and the 6-task plan-my-day cap are local rules (the original computes them server-side).
+- Coach 70 % / 40 % thresholds are local rules (the original computes them server-side); the 6-task plan-my-day cap is implemented locally.
 - Five-minute budget heads-up is an in-app reminder notice, not an OS notification.
-- Protected-time scope is full week (no scope selector); display toggles are not exposed (default behaviour matches).
 - Allowlist presets do not block websites (only blocklist presets and budgets are written to hosts/extension rules).
 - `.ics` `RRULE` is read as its first occurrence; timezone preference is stored but scheduling uses the system timezone; same-day exports share a date-only filename.
 - Tasks and Journal are full pages in the clone; the original shows them as side panels beside the calendar.
