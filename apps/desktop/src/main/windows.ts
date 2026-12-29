@@ -31,9 +31,46 @@ export interface OverlayWindowOptions {
   height: number;
   x?: number;
   y?: number;
+  minWidth?: number;
+  minHeight?: number;
   resizable?: boolean;
   movable?: boolean;
   focusable?: boolean;
+}
+
+export interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function setBoundsIfChanged(window: BrowserWindow, bounds: WindowBounds, animate = false): boolean {
+  const current = window.getBounds();
+  if (
+    current.x === bounds.x &&
+    current.y === bounds.y &&
+    current.width === bounds.width &&
+    current.height === bounds.height
+  ) {
+    return false;
+  }
+  window.setBounds(bounds, animate);
+  return true;
+}
+
+export function setContentSizeIfChanged(window: BrowserWindow, width: number, height: number): boolean {
+  const [currentWidth, currentHeight] = window.getContentSize();
+  if (currentWidth === width && currentHeight === height) return false;
+  window.setContentSize(width, height);
+  return true;
+}
+
+export function setPositionIfChanged(window: BrowserWindow, x: number, y: number): boolean {
+  const [currentX, currentY] = window.getPosition();
+  if (currentX === x && currentY === y) return false;
+  window.setPosition(x, y, false);
+  return true;
 }
 
 export function createOverlayWindow(entry: string, options: OverlayWindowOptions): BrowserWindow {
@@ -42,6 +79,8 @@ export function createOverlayWindow(entry: string, options: OverlayWindowOptions
     height: options.height,
     ...(options.x !== undefined ? { x: options.x } : {}),
     ...(options.y !== undefined ? { y: options.y } : {}),
+    ...(options.minWidth !== undefined ? { minWidth: options.minWidth } : {}),
+    ...(options.minHeight !== undefined ? { minHeight: options.minHeight } : {}),
     show: false,
     frame: false,
     transparent: true,

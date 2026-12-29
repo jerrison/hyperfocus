@@ -8,7 +8,7 @@ import {
   type ShieldWindowData,
 } from '@superfocus/core';
 import { IPC } from '../shared/ipc';
-import { createOverlayWindow } from './windows';
+import { createOverlayWindow, setContentSizeIfChanged, setPositionIfChanged } from './windows';
 
 export interface ShieldWindowOptions {
   width: number;
@@ -34,6 +34,7 @@ export class ShieldWindowController {
   #window: BrowserWindow | null = null;
   #latestData: ShieldWindowData | null = null;
   #pendingShow = false;
+  #pendingHeight: number | null = null;
   #revealTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #deps: ShieldWindowDeps;
 
@@ -98,9 +99,13 @@ export class ShieldWindowController {
     const window = this.getWindow();
     if (!window) return;
     const clamped = clampShieldHeight(height);
-    window.setContentSize(SHIELD_WIDTH, clamped);
-    const position = shieldPosition(this.#workArea(), { width: SHIELD_WIDTH, height: clamped });
-    window.setPosition(position.x, position.y, false);
+    if (window.isVisible()) {
+      setContentSizeIfChanged(window, SHIELD_WIDTH, clamped);
+      const position = shieldPosition(this.#workArea(), { width: SHIELD_WIDTH, height: clamped });
+      setPositionIfChanged(window, position.x, position.y);
+    } else {
+      this.#pendingHeight = clamped;
+    }
     this.#revealIfPending();
   }
 
@@ -154,12 +159,15 @@ export class ShieldWindowController {
     this.#pendingShow = false;
     if (this.#revealTimer) clearTimeout(this.#revealTimer);
     this.#revealTimer = null;
-    const size = window.getSize();
-    const width = size[0] ?? SHIELD_WIDTH;
-    const height = size[1] ?? SHIELD_INITIAL_HEIGHT;
-    const position = shieldPosition(this.#workArea(), { width, height });
-    window.setPosition(position.x, position.y, false);
     window.show();
+    const pendingHeight = this.#pendingHeight;
+    this.#pendingHeight = null;
+    const size = window.getContentSize();
+    const width = size[0] ?? SHIELD_WIDTH;
+    const height = pendingHeight ?? size[1] ?? SHIELD_INITIAL_HEIGHT;
+    if (pendingHeight !== null) setContentSizeIfChanged(window, SHIELD_WIDTH, pendingHeight);
+    const position = shieldPosition(this.#workArea(), { width, height });
+    setPositionIfChanged(window, position.x, position.y);
     window.focus();
   }
 }

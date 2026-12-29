@@ -13,7 +13,7 @@ import {
   type SpotlightOpenedRequest,
 } from '@superfocus/core';
 import { IPC } from '../shared/ipc';
-import { createOverlayWindow } from './windows';
+import { createOverlayWindow, setBoundsIfChanged, type WindowBounds } from './windows';
 
 export class SpotlightController {
   #window: BrowserWindow | null = null;
@@ -21,15 +21,23 @@ export class SpotlightController {
   #openId = 0;
   #pinned = false;
   #awaitingReveal = false;
+  #pendingBounds: WindowBounds | null = null;
+  #pendingResize: { height: number; width: number } | null = null;
   #revealTimeout: ReturnType<typeof setTimeout> | null = null;
   #loadListener: (() => void) | null = null;
   #latestData: { goals: SpotlightGoalData[] } | null = null;
 
   ensure(): BrowserWindow {
     if (this.#window && !this.#window.isDestroyed()) return this.#window;
+    const position = spotlightPosition(
+      screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+      SPOTLIGHT_WIDTH,
+    );
     const window = createOverlayWindow('spotlight/index.html', {
       width: SPOTLIGHT_WIDTH,
       height: SPOTLIGHT_INITIAL_HEIGHT,
+      x: position.x,
+      y: position.y,
     });
     window.on('blur', () => {
       if (this.#pinned) return;
@@ -54,12 +62,12 @@ export class SpotlightController {
     if (!visible) {
       const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
       const position = spotlightPosition(display.workArea, SPOTLIGHT_WIDTH);
-      window.setBounds({
+      this.#pendingBounds = {
         x: position.x,
         y: position.y,
         width: SPOTLIGHT_WIDTH,
         height: SPOTLIGHT_INITIAL_HEIGHT,
-      });
+      };
     }
     this.#openMode = mode;
     this.#pinned = false;
@@ -85,6 +93,8 @@ export class SpotlightController {
 
   hide(): void {
     this.#awaitingReveal = false;
+    this.#pendingBounds = null;
+    this.#pendingResize = null;
     this.#clearRevealTimeout();
     this.#pinned = false;
     this.#openMode = null;
@@ -104,17 +114,11 @@ export class SpotlightController {
   resize(height: number, width: number = SPOTLIGHT_WIDTH): void {
     const window = this.getWindow();
     if (!window) return;
-    const maxHeight = spotlightMaxHeight(screen.getDisplayMatching(window.getBounds()).workArea);
-    const h = clampSpotlightHeight(height, maxHeight);
-    const bounds = window.getBounds();
-    const w = clampSpotlightWidth(width, this.#openMode);
-    window.setBounds({
-      x: Math.round(bounds.x + (bounds.width - w) / 2),
-      y: bounds.y,
-      width: w,
-      height: h,
-    });
-    if (process.platform === 'darwin') window.invalidateShadow();
+    if (!window.isVisible()) {
+      if (this.#awaitingReveal) this.#pendingResize = { height, width };
+      return;
+    }
+    this.#applyResize(window, height, width);
   }
 
   setData(data: { goals: SpotlightGoalData[] }): void {
@@ -133,6 +137,8 @@ export class SpotlightController {
 
   destroy(): void {
     this.#awaitingReveal = false;
+    this.#pendingBounds = null;
+    this.#pendingResize = null;
     this.#clearRevealTimeout();
     const window = this.getWindow();
     if (window && this.#loadListener) window.webContents.removeListener('did-finish-load', this.#loadListener);
@@ -144,6 +150,14 @@ export class SpotlightController {
   #dispatchOpened(): void {
     const window = this.getWindow();
     if (!this.#awaitingReveal || !window || !this.#openMode) return;
+    window.show();
+    window.focus();
+    const pendingBounds = this.#pendingBounds;
+    this.#pendingBounds = null;
+    if (pendingBounds) setBoundsIfChanged(window, pendingBounds);
+    const pendingResize = this.#pendingResize;
+    this.#pendingResize = null;
+    if (pendingResize) this.#applyResize(window, pendingResize.height, pendingResize.width);
     if (this.#latestData) window.webContents.send(IPC.spotlightData, this.#latestData);
     const request: SpotlightOpenedRequest = {
       mode: this.#openMode,
@@ -151,10 +165,22 @@ export class SpotlightController {
       maxHeight: spotlightMaxHeight(screen.getDisplayMatching(window.getBounds()).workArea),
     };
     window.webContents.send(IPC.spotlightOpened, request);
-    window.show();
-    window.focus();
     this.#clearRevealTimeout();
     this.#revealTimeout = setTimeout(() => this.#reveal(), REVEAL_TIMEOUT_MS);
+  }
+
+  #applyResize(window: BrowserWindow, height: number, width: number): void {
+    const maxHeight = spotlightMaxHeight(screen.getDisplayMatching(window.getBounds()).workArea);
+    const h = clampSpotlightHeight(height, maxHeight);
+    const bounds = window.getBounds();
+    const w = clampSpotlightWidth(width, this.#openMode);
+    setBoundsIfChanged(window, {
+      x: Math.round(bounds.x + (bounds.width - w) / 2),
+      y: bounds.y,
+      width: w,
+      height: h,
+    });
+    if (process.platform === 'darwin') window.invalidateShadow();
   }
 
   #reveal(): void {
