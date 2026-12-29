@@ -49,6 +49,7 @@ import {
   type SyncSession,
   type Task,
   type ToolkitSettings,
+  type TrackingCard,
 } from '@superfocus/core';
 import { useLocalStore } from './LocalStoreContext';
 
@@ -91,6 +92,9 @@ export const queryKeys = {
   topThingSettings: ['topThingSettings'] as const,
   topThingDays: ['topThingDays'] as const,
   mobileSettings: ['mobileSettings'] as const,
+  trackingChunks: ['trackingChunks'] as const,
+  trackingIdleSpans: ['trackingIdleSpans'] as const,
+  trackingCards: ['trackingCards'] as const,
 };
 
 export function useSeasons() {
@@ -683,4 +687,29 @@ export function useSaveMobileSettings() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.mobileSettings });
     },
   });
+}
+
+export function useTrackingChunks() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.trackingChunks, queryFn: () => store.trackingChunks.list() });
+}
+
+export function useTrackingIdleSpans() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.trackingIdleSpans, queryFn: () => store.trackingIdleSpans.list() });
+}
+
+export function useTrackingCards() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.trackingCards, queryFn: () => store.trackingCards.list() });
+}
+
+export function useSaveTrackingCard() {
+  const store = useLocalStore();
+  return useSaveEntity<TrackingCard>(queryKeys.trackingCards, (card) => store.trackingCards.save(card));
+}
+
+export function useDeleteTrackingCard() {
+  const store = useLocalStore();
+  return useDeleteEntity<TrackingCard>(queryKeys.trackingCards, (id) => store.trackingCards.delete(id));
 }

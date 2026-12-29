@@ -1,4 +1,12 @@
-import { MUSIC_STATIONS, REASON_MAX_LENGTH, type DesktopCommand, type ShieldCommand, type SpotlightMode } from '@superfocus/core';
+import {
+  MUSIC_STATIONS,
+  REASON_MAX_LENGTH,
+  privacyBlocklistSchema,
+  type DesktopCommand,
+  type PrivacyBlocklist,
+  type ShieldCommand,
+  type SpotlightMode,
+} from '@superfocus/core';
 import type { ReminderCommand } from '../shared/bridge';
 
 const CHIME_STYLES = new Set(['off', 'chime', 'bowl', 'wood', 'kalimba', 'glass', 'digital']);
@@ -109,6 +117,24 @@ export function assertShortcutMap(value: unknown): Record<string, string> {
     result[key] = raw.trim();
   }
   return result;
+}
+
+export function assertPrivacyBlocklist(value: unknown): PrivacyBlocklist {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid privacy blocklist');
+  const input = value as Record<string, unknown>;
+  const readList = (raw: unknown, name: string): string[] => {
+    if (raw === undefined) return [];
+    if (!Array.isArray(raw) || raw.length > 500) throw new Error(`Invalid ${name}`);
+    return raw.map((item) => {
+      if (typeof item !== 'string' || item.length > 200) throw new Error(`Invalid ${name}`);
+      return item.trim();
+    }).filter((item) => item.length > 0);
+  };
+  return privacyBlocklistSchema.parse({
+    blockedIdentifiers: readList(input.blockedIdentifiers, 'blockedIdentifiers'),
+    urlPatterns: readList(input.urlPatterns, 'urlPatterns'),
+    useDefaults: input.useDefaults === undefined ? true : assertBoolean(input.useDefaults, 'useDefaults'),
+  });
 }
 
 export function assertExportFileName(value: unknown): string {

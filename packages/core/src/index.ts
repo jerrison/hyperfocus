@@ -35,6 +35,7 @@ export * from './store';
 export * from './tasks';
 export * from './toolkit';
 export * from './topThing';
+export * from './tracking';
 export * from './transcription';
 export * from './undo';
 export * from './websites';

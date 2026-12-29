@@ -5,6 +5,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { TRACKING_HELPER_SCRIPT } from './trackingHelper';
 
 const desktopDir = process.cwd();
 const require = createRequire(join(desktopDir, 'package.json'));
@@ -68,6 +69,8 @@ export interface AppSession {
   storePath: string;
   hostsFilePath: string;
   helperPath: string;
+  helperLogPath: string;
+  scenarioPath: string;
   close: () => Promise<void>;
   cleanup: () => Promise<void>;
 }
@@ -123,14 +126,24 @@ export async function launchApp(
     skipOnboarding?: boolean;
     env?: Record<string, string>;
     extraArgs?: string[];
+    /** `tracking` swaps the shell helper for the Node helper that emits synthetic frames and heartbeats. */
+    fakeHelper?: 'default' | 'tracking';
+    /** Scenario JSON for the tracking helper (apps, phases, beatMs, frameMs). */
+    scenario?: unknown;
     /** Runs after Electron launches and before the harness reads the first window, so tests can instrument the main process. */
     onLaunched?: (app: ElectronApplication) => Promise<void>;
   } = {},
 ): Promise<AppSession> {
   const userDataDir = options.userDataDir ?? (await mkdtemp(join(tmpdir(), 'superfocus-e2e-')));
-  const helperPath = join(userDataDir, 'fake-sffocuswatch.sh');
-  await writeFile(helperPath, FAKE_HELPER_SCRIPT, 'utf8');
+  const trackingHelper = options.fakeHelper === 'tracking';
+  const helperPath = join(userDataDir, trackingHelper ? 'fake-sffocuswatch.cjs' : 'fake-sffocuswatch.sh');
+  await writeFile(helperPath, trackingHelper ? TRACKING_HELPER_SCRIPT : FAKE_HELPER_SCRIPT, 'utf8');
   await chmod(helperPath, 0o755);
+  const helperLogPath = join(userDataDir, 'fake-helper.log');
+  const scenarioPath = join(userDataDir, 'fake-helper-scenario.json');
+  if (options.scenario !== undefined) {
+    await writeFile(scenarioPath, JSON.stringify(options.scenario), 'utf8');
+  }
   const hostsFilePath = join(userDataDir, 'hosts');
   await writeFile(hostsFilePath, '127.0.0.1 localhost\n', 'utf8');
   const app = await electron.launch({
@@ -145,6 +158,9 @@ export async function launchApp(
       SUPERFOCUS_BUDGET_TICK_MS: '200',
       SUPERFOCUS_BUDGET_IDLE_SECONDS: '999999',
       SUPERFOCUS_BLOCKING_TICK_MS: '200',
+      SUPERFOCUS_TRACKING_FORCE_PERMISSIONS: 'denied',
+      FAKE_HELPER_LOG: helperLogPath,
+      ...(options.scenario !== undefined ? { FAKE_HELPER_SCENARIO: scenarioPath } : {}),
       ...options.env,
     },
   });
@@ -214,6 +230,8 @@ export async function launchApp(
     storePath,
     hostsFilePath,
     helperPath,
+    helperLogPath,
+    scenarioPath,
     close,
     cleanup: async () => {
       await rm(userDataDir, { recursive: true, force: true });

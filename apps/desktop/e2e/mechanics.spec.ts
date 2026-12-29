@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { reminderWindowPosition } from '@superfocus/core';
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import {
@@ -27,6 +30,8 @@ import {
 const execFileAsync = promisify(execFile);
 const desktopDir = process.cwd();
 const helperPath = join(desktopDir, 'resources', 'sffocuswatch');
+const TINY_JPEG_BASE64 =
+  '/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAAqADAAQAAAABAAAAAgAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgAAgACAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAf/aAAwDAQACEQMRAD8A+L6KKK/lM/38P//Z';
 
 function runHelper(args: string[]) {
   return execFileAsync(helperPath, args, { maxBuffer: 64 * 1024 * 1024 });
@@ -302,7 +307,7 @@ test('matches the overlay window geometry', async () => {
 
 test('native helper dry-run matches the mechanics', async () => {
   const version = await runHelper(['--version']);
-  expect(version.stdout.trim()).toBe('sffocuswatch 1.0.0');
+  expect(version.stdout.trim()).toBe('sffocuswatch 1.1.0');
 
   const installed = JSON.parse((await runHelper(['installed-apps'])).stdout) as Array<{
     name?: string;
@@ -371,5 +376,116 @@ test('native helper dry-run matches the mechanics', async () => {
       (await runHelper(['shield', '--apps', id, '--allow', id, '--dry-run'])).stdout,
     ) as { targets?: Array<{ bundleId: string }> };
     expect(allowSelf.targets?.some((target) => target.bundleId.toLowerCase() === id.toLowerCase())).toBe(false);
+  }
+});
+
+test('native helper screenshots dry-run, composite and request-screen match reality tracking', async () => {
+  const scratch = await mkdtemp(join(tmpdir(), 'superfocus-helper-tracking-'));
+  try {
+    const rulesPath = join(scratch, 'privacy-rules.json');
+    await writeFile(
+      rulesPath,
+      JSON.stringify({ blockedIdentifiers: ['com.example.secret'], urlPatterns: [], useDefaults: true }),
+      'utf8',
+    );
+    const screenshotsDir = join(scratch, 'frames');
+    const shotsDry = JSON.parse(
+      (await runHelper(['--screenshots', screenshotsDir, '--privacy-rules', rulesPath, '--dry-run'])).stdout,
+    ) as {
+      dryRun?: boolean;
+      mode?: string;
+      dir?: string;
+      privacyRules?: string;
+      blockedIdentifiers?: string[];
+      useDefaults?: boolean;
+      screenshotIntervalSec?: number;
+      heartbeatIntervalSec?: number;
+      afkThresholdSec?: number;
+      wouldCapture?: boolean;
+      heartbeat?: { title?: unknown; afk?: boolean };
+    };
+    expect(shotsDry).toMatchObject({
+      dryRun: true,
+      mode: 'screenshots',
+      dir: screenshotsDir,
+      privacyRules: rulesPath,
+      useDefaults: true,
+      screenshotIntervalSec: 10,
+      heartbeatIntervalSec: 5,
+      afkThresholdSec: 180,
+      wouldCapture: false,
+    });
+    expect(shotsDry.blockedIdentifiers).toEqual(
+      expect.arrayContaining(['1password', 'com.example.secret', 'yubico']),
+    );
+    expect(shotsDry.heartbeat).toBeTruthy();
+    expect(typeof shotsDry.heartbeat?.afk).toBe('boolean');
+    expect([null, 'hidden by your privacy settings']).toContain(shotsDry.heartbeat?.title);
+    expect(existsSync(screenshotsDir)).toBe(false);
+
+    const requestDry = JSON.parse((await runHelper(['request-screen', '--dry-run'])).stdout) as {
+      dryRun?: boolean;
+      mode?: string;
+      wouldPrompt?: boolean;
+    };
+    expect(requestDry).toEqual({ dryRun: true, mode: 'request-screen', wouldPrompt: true });
+
+    const framesDir = join(scratch, 'composite-frames');
+    await mkdir(framesDir, { recursive: true });
+    const tiny = join(scratch, 'tiny.jpg');
+    await writeFile(tiny, Buffer.from(TINY_JPEG_BASE64, 'base64'));
+    for (const stamp of ['1000', '2000', '3000']) {
+      await execFileAsync('/usr/bin/sips', [
+        '-z',
+        '64',
+        '64',
+        '-s',
+        'format',
+        'jpeg',
+        tiny,
+        '--out',
+        join(framesDir, `${stamp}.jpg`),
+      ]);
+    }
+    const outPath = join(scratch, 'out', 'chunk.mp4');
+    const compositeDry = JSON.parse(
+      (await runHelper(['composite', '--dir', framesDir, '--out', outPath, '--dry-run'])).stdout,
+    ) as {
+      dryRun?: boolean;
+      mode?: string;
+      frames?: number;
+      frameTimestampsMs?: number[];
+      durationSec?: number;
+      wouldWrite?: boolean;
+    };
+    expect(compositeDry).toMatchObject({
+      dryRun: true,
+      mode: 'composite',
+      frames: 3,
+      frameTimestampsMs: [1000, 2000, 3000],
+      durationSec: 3,
+      wouldWrite: false,
+    });
+    expect(existsSync(outPath)).toBe(false);
+
+    const composite = JSON.parse(
+      (await runHelper(['composite', '--dir', framesDir, '--out', outPath])).stdout,
+    ) as {
+      frames?: number;
+      frameTimestampsMs?: number[];
+      durationSec?: number;
+      out?: string;
+    };
+    expect(composite).toMatchObject({
+      frames: 3,
+      frameTimestampsMs: [1000, 2000, 3000],
+      durationSec: 3,
+      out: outPath,
+    });
+    const video = await readFile(outPath);
+    expect(video.length).toBeGreaterThan(100);
+    expect(video.subarray(4, 8).toString('utf8')).toBe('ftyp');
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
   }
 });

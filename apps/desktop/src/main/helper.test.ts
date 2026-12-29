@@ -32,6 +32,14 @@ describe('NativeHelperRunner', () => {
     });
   });
 
+  it('reports the exit code of a helper command with runExit', async () => {
+    const ok = await writeScript('#!/bin/sh\nexit 0\n');
+    expect(await new NativeHelperRunner(() => ok).runExit(['request-screen'])).toBe(true);
+    const failed = await writeScript('#!/bin/sh\nexit 1\n');
+    expect(await new NativeHelperRunner(() => failed).runExit(['request-screen'])).toBe(false);
+    expect(await new NativeHelperRunner(() => null).runExit(['request-screen'])).toBe(false);
+  });
+
   it('returns null when the helper is missing or prints invalid JSON', async () => {
     const missing = new NativeHelperRunner(() => null);
     expect(missing.available()).toBe(false);
@@ -67,6 +75,24 @@ describe('NativeHelperRunner', () => {
     expect(events).toEqual([{ blocked: 'com.a', name: 'A' }, { blocked: 'com.b' }]);
     process?.stop();
     expect(process?.stopped).toBe(true);
+  });
+
+  it('ignores helper events that arrive after stop', async () => {
+    const path = await writeScript(
+      '#!/bin/sh\ntrap \'\' TERM\necho \'{"blocked":"com.a"}\'\nsleep 0.2\necho \'{"blocked":"com.b"}\'\nsleep 0.3\n',
+    );
+    const runner = new NativeHelperRunner(() => path);
+    const events: HelperEvent[] = [];
+    const process = runner.spawnStream(['watch', '--apps', 'com.a,com.b'], (event) => events.push(event));
+    expect(process).not.toBeNull();
+    const started = Date.now();
+    while (events.length === 0 && Date.now() - started < 3000) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(events).toEqual([{ blocked: 'com.a' }]);
+    process?.stop();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(events).toEqual([{ blocked: 'com.a' }]);
   });
 
   it('reports an unexpected exit once', async () => {

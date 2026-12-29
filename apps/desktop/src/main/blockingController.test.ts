@@ -57,6 +57,11 @@ class FakeHelper implements HelperRunner {
     return (this.jsonResults.get(args[0] ?? '') as T) ?? null;
   }
 
+  async runExit(args: string[]): Promise<boolean> {
+    this.jsonCalls.push(args);
+    return true;
+  }
+
   spawnStream(
     args: string[],
     onEvent: (event: HelperEvent) => void,

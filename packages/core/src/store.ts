@@ -38,6 +38,7 @@ import {
   topThingDaySchema,
   topThingSettingsSchema,
 } from './domain';
+import { trackingCardSchema, trackingChunkSchema, trackingIdleSpanSchema } from './tracking';
 import type { CollectionName, StorageAdapter } from './storage';
 
 export const collectionSchemas = {
@@ -77,6 +78,9 @@ export const collectionSchemas = {
   topThingSettings: topThingSettingsSchema,
   topThingDays: topThingDaySchema,
   mobileSettings: mobileSettingsSchema,
+  trackingChunks: trackingChunkSchema,
+  trackingIdleSpans: trackingIdleSpanSchema,
+  trackingCards: trackingCardSchema,
 } satisfies Record<CollectionName, z.ZodType<{ id: string }>>;
 
 export function createLocalStore(adapter: StorageAdapter) {
@@ -129,6 +133,13 @@ export function createLocalStore(adapter: StorageAdapter) {
     topThingSettings: createCollection({ adapter, name: 'topThingSettings', schema: collectionSchemas.topThingSettings }),
     topThingDays: createCollection({ adapter, name: 'topThingDays', schema: collectionSchemas.topThingDays }),
     mobileSettings: createCollection({ adapter, name: 'mobileSettings', schema: collectionSchemas.mobileSettings }),
+    trackingChunks: createCollection({ adapter, name: 'trackingChunks', schema: collectionSchemas.trackingChunks }),
+    trackingIdleSpans: createCollection({
+      adapter,
+      name: 'trackingIdleSpans',
+      schema: collectionSchemas.trackingIdleSpans,
+    }),
+    trackingCards: createCollection({ adapter, name: 'trackingCards', schema: collectionSchemas.trackingCards }),
   };
 }
 

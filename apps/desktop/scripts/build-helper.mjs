@@ -25,7 +25,28 @@ export function buildHelper({ platform = process.platform, log = console.log } =
   mkdirSync(outputDir, { recursive: true });
   const result = spawnSync(
     'swiftc',
-    ['-O', '-swift-version', '5', '-framework', 'AppKit', '-framework', 'Foundation', '-o', output, source],
+    [
+      '-O',
+      '-swift-version',
+      '5',
+      '-framework',
+      'AppKit',
+      '-framework',
+      'Foundation',
+      '-framework',
+      'AVFoundation',
+      '-framework',
+      'CoreMedia',
+      '-framework',
+      'CoreVideo',
+      '-framework',
+      'CoreGraphics',
+      '-framework',
+      'ScreenCaptureKit',
+      '-o',
+      output,
+      source,
+    ],
     { stdio: 'inherit' },
   );
   if (result.error) {

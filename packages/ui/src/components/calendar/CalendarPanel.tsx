@@ -31,6 +31,7 @@ import {
   type GoalId,
   type JournalEntry,
   type Milestone,
+  type RealitySegment,
   type RecurrenceScope,
   type Task,
   type TaskId,
@@ -51,6 +52,7 @@ import { useFocus } from '../../focus/FocusContext';
 import { layoutDayBlocks, shiftDate, visibleDates } from '../../lib/calendar';
 import { resolveGoalColors } from '../../lib/goalColors';
 import { useBlockEditing } from '../../lib/useBlockEditing';
+import { realityLaneFor, trackingSinceFor, useTrackingInputs } from '../../lib/useRealityLane';
 import { useResolvedTheme, useUiStore } from '../../state/uiStore';
 import { CoachBar } from '../shell/CoachBar';
 import { CalendarHeader } from './CalendarHeader';
@@ -113,6 +115,7 @@ export function CalendarPanel() {
   const [scopePrompt, setScopePrompt] = useState<ScopePromptState | null>(null);
 
   const settings = settingsQuery.data ?? defaultCalendarSettings;
+  const trackingInputs = useTrackingInputs();
   const blocks = blocksQuery.data ?? EMPTY_BLOCKS;
   const tasks = tasksQuery.data ?? EMPTY_TASKS;
   const goals = goalsQuery.data ?? EMPTY_GOALS;
@@ -125,6 +128,20 @@ export function CalendarPanel() {
   const dates = useMemo(() => visibleDates(view, currentDate, weekStartsOn), [view, currentDate, weekStartsOn]);
   const rangeStart = dates[0] ?? currentDate;
   const rangeEnd = dates[dates.length - 1] ?? currentDate;
+
+  const realityByDate = useMemo(() => {
+    const map = new Map<DateKey, RealitySegment[]>();
+    if (view !== 'day' || !settings.showRealityLane) return map;
+    for (const dateKey of dates) {
+      map.set(dateKey, realityLaneFor(trackingInputs, dateKey).segments);
+    }
+    return map;
+  }, [view, settings.showRealityLane, dates, trackingInputs]);
+  const realityTrackingSinceMs = useMemo(() => {
+    if (view !== 'day' || !settings.showRealityLane || dates.length === 0) return null;
+    const lane = realityLaneFor(trackingInputs, dates[0]!);
+    return trackingSinceFor(trackingInputs, lane);
+  }, [view, settings.showRealityLane, dates, trackingInputs]);
 
   useEffect(() => {
     setHoveredBlock(null);
@@ -1028,6 +1045,8 @@ export function CalendarPanel() {
           }}
           onToggleMilestoneComplete={toggleMilestoneComplete}
           onSelectJournal={openJournalEntry}
+          realityByDate={realityByDate}
+          realityTrackingSinceMs={realityTrackingSinceMs}
         />
       )}
       <CoachBar />

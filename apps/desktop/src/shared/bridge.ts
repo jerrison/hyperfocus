@@ -20,6 +20,8 @@ import type {
   SpotlightMode,
   SpotlightOpenedRequest,
   TrayMenuItem,
+  PrivacyBlocklist,
+  TrackingPrefs,
   WebsiteBlockerStatus,
 } from '@superfocus/core';
 import type { DesktopWindowKind } from './windows';
@@ -93,6 +95,17 @@ export interface BlockingBridge {
   forceUnlockBudget(): Promise<AttentionBudgetDay>;
 }
 
+export interface TrackingBridge {
+  getPrefs(): Promise<TrackingPrefs>;
+  toggleAutoTracking(): Promise<boolean>;
+  setPrivacyBlocklist(blocklist: PrivacyBlocklist): Promise<PrivacyBlocklist>;
+  listApps(): Promise<RunningAppInfo[]>;
+  requestScreenRecording(): Promise<boolean>;
+  requestAccessibility(): Promise<boolean>;
+  deleteData(): Promise<void>;
+  onUpdated(callback: () => void): () => void;
+}
+
 export interface TrayState {
   title: string;
   tooltip: string;
@@ -147,6 +160,7 @@ export interface SuperfocusBridge {
   readonly reminder: ReminderBridge;
   readonly shield: ShieldBridge;
   readonly blocking: BlockingBridge;
+  readonly tracking: TrackingBridge;
   getTrayState(): Promise<TrayState>;
   invokeTrayItem(id: string): Promise<boolean>;
 }

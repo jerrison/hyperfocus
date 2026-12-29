@@ -35,6 +35,9 @@ export const collectionNames = [
   'topThingSettings',
   'topThingDays',
   'mobileSettings',
+  'trackingChunks',
+  'trackingIdleSpans',
+  'trackingCards',
 ] as const;
 
 export type CollectionName = (typeof collectionNames)[number];

@@ -3,6 +3,7 @@ import {
   MemoryStorageAdapter,
   createLocalStore,
   createTask,
+  defaultTrackingSettings,
   newBlockId,
   newGoalId,
   newTaskId,
@@ -476,6 +477,7 @@ describe('FocusEngine', () => {
       budgetHeadsUp: { day: '1970-01-01', keys: [] },
       summaryOwner: null,
       summaryMigrationDone: false,
+      tracking: defaultTrackingSettings,
     });
 
     const upgraded = createHarness(store);

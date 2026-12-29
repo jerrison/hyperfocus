@@ -12,12 +12,14 @@ import {
   getDesktopSettings,
   getFocusSettings,
   getReminderSettings,
+  getToolkitSettings,
   newNoticeId,
   runDueLoops,
   toDateKey,
   saveAppSettings,
   saveDesktopSettings,
   saveFocusSettings,
+  saveToolkitSettings,
   type AppSettings,
   type AttentionBudgetDay,
   type BlockingStatusInfo,
@@ -58,6 +60,7 @@ import { ReminderWindowController } from './reminderWindow';
 import { registerDesktopShortcuts, unregisterDesktopShortcuts } from './shortcuts';
 import { ShieldWindowController } from './shieldWindow';
 import { SpotlightController } from './spotlight';
+import { TrackingCapture } from './trackingCapture';
 import { TrayController } from './tray';
 import { WebsiteBlocker } from './websiteBlocker';
 import { WidgetController } from './widget';
@@ -94,6 +97,7 @@ export class DesktopRuntime {
   readonly #budget: BudgetTracker;
   readonly #blocking: BlockingController;
   readonly #websiteBlocker: WebsiteBlocker;
+  readonly #tracking: TrackingCapture;
   #powerListeners: Array<() => void> = [];
   #prevSessionId: DesktopSnapshot['sessionId'] = null;
   #focusSettings: FocusSettings = defaultFocusSettings;
@@ -192,6 +196,40 @@ export class DesktopRuntime {
       env: process.env,
       onStoreChanged: (collections) => this.#broadcastStoreChanged(collections),
     });
+    this.#tracking = new TrackingCapture({
+      userDataDir: app.getPath('userData'),
+      helper: this.#helper,
+      store: this.#store,
+      platform: process.platform,
+      env: process.env,
+      permissions: () => this.#trackingPermissions(),
+      getAutoTracking: async () => (await getToolkitSettings(this.#store)).extensions.realityTracking,
+      setAutoTracking: async (enabled) => {
+        const current = await getToolkitSettings(this.#store);
+        await saveToolkitSettings(this.#store, {
+          extensions: { ...current.extensions, realityTracking: enabled },
+        });
+        this.#broadcastStoreChanged(['toolkitSettings']);
+      },
+      promptAccessibility: () => {
+        const forced = process.env['SUPERFOCUS_TRACKING_FORCE_PERMISSIONS'];
+        if (forced === 'granted') return true;
+        if (forced === 'denied') return false;
+        try {
+          return systemPreferences.isTrustedAccessibilityClient(true);
+        } catch {
+          return false;
+        }
+      },
+      onStoreChanged: (collections) => this.#broadcastStoreChanged(collections),
+      onCaptureStalled: (info) => {
+        console.error('[trackingCapture] capture stalled', info);
+      },
+      onPrefsChanged: () => {
+        const win = getMainWindow();
+        if (win && !win.isDestroyed()) win.webContents.send(IPC.trackingUpdated);
+      },
+    });
   }
 
   get store(): LocalStore {
@@ -224,6 +262,12 @@ export class DesktopRuntime {
     this.#budget.start();
     await this.#blocking.start();
     this.#wirePowerMonitor();
+    try {
+      if (powerMonitor.getSystemIdleState(60) === 'locked') this.#tracking.setLocked(true);
+    } catch {
+      // Some platforms do not expose lock state.
+    }
+    await this.#tracking.start();
     this.#startLoopScheduler();
     await websiteStart;
     nativeTheme.on('updated', () => {
@@ -247,18 +291,44 @@ export class DesktopRuntime {
     this.#extensionTimer = null;
     this.#blocking.destroy();
     this.#budget.stop();
+    this.#tracking.stop();
     void this.#websiteBlocker.stop();
     this.#shieldWindow.destroy();
     for (const remove of this.#powerListeners) remove();
     this.#powerListeners = [];
   }
 
+  #trackingPermissions(): { screenGranted: boolean; axGranted: boolean } {
+    const forced = process.env['SUPERFOCUS_TRACKING_FORCE_PERMISSIONS'];
+    if (forced === 'granted') return { screenGranted: true, axGranted: true };
+    if (forced === 'denied') return { screenGranted: false, axGranted: false };
+    if (process.platform === 'win32') return { screenGranted: true, axGranted: true };
+    try {
+      return {
+        screenGranted: systemPreferences.getMediaAccessStatus('screen') === 'granted',
+        axGranted: systemPreferences.isTrustedAccessibilityClient(false),
+      };
+    } catch {
+      return { screenGranted: false, axGranted: false };
+    }
+  }
+
   #wirePowerMonitor(): void {
-    const onLock = (): void => this.#budget.setLocked(true);
-    const onUnlock = (): void => this.#budget.setLocked(false);
-    const onSuspend = (): void => this.#budget.setSuspended(true);
+    const onLock = (): void => {
+      this.#budget.setLocked(true);
+      this.#tracking.setLocked(true);
+    };
+    const onUnlock = (): void => {
+      this.#budget.setLocked(false);
+      this.#tracking.setLocked(false);
+    };
+    const onSuspend = (): void => {
+      this.#budget.setSuspended(true);
+      this.#tracking.setSuspended(true);
+    };
     const onResume = (): void => {
       this.#budget.setSuspended(false);
+      this.#tracking.setSuspended(false);
       void this.#blocking.refresh();
     };
     powerMonitor.on('lock-screen', onLock);
@@ -371,8 +441,17 @@ export class DesktopRuntime {
     let screenPermission = 'unknown';
     let accessibilityPermission = false;
     try {
-      screenPermission = systemPreferences.getMediaAccessStatus('screen');
-      accessibilityPermission = systemPreferences.isTrustedAccessibilityClient(false);
+      const permissions = this.#trackingPermissions();
+      const forced = process.env['SUPERFOCUS_TRACKING_FORCE_PERMISSIONS'];
+      screenPermission =
+        forced === 'granted'
+          ? 'granted'
+          : forced === 'denied'
+            ? 'denied'
+            : permissions.screenGranted
+              ? 'granted'
+              : systemPreferences.getMediaAccessStatus('screen');
+      accessibilityPermission = permissions.axGranted;
     } catch {
       // Permission probes are unavailable on some platforms.
     }
@@ -430,6 +509,12 @@ export class DesktopRuntime {
     }
     const sessionChanged = snapshot.sessionId !== this.#prevSessionId;
     const statusChanged = snapshot.status !== this.#prevStatus;
+    const sessionEnded = wasRunning && (!running || sessionChanged);
+    if (sessionEnded) {
+      void this.#tracking.flushPartialChunk().catch((error: unknown) => {
+        console.error('[trackingCapture] session flush failed', error);
+      });
+    }
     this.#prevStatus = snapshot.status;
     this.#prevSessionId = snapshot.sessionId;
     this.#prevHadSummary = snapshot.summary !== null;
@@ -580,7 +665,13 @@ export class DesktopRuntime {
     ) {
       this.#scheduleExtensionRefresh();
     }
-    if (collection === 'toolkitSettings') void this.#budget.tick();
+    if (collection === 'toolkitSettings') {
+      void this.#budget.tick();
+      void this.#tracking.sync();
+    }
+    if (collection === 'desktopSettings') {
+      await this.#tracking.reloadSettings();
+    }
     if (collection === 'goals' || collection === 'blocks' || collection === 'tasks') {
       await this.#pushSpotlightData();
     }
@@ -709,6 +800,10 @@ export class DesktopRuntime {
 
   spotlightNavigate(route: string): void {
     this.sendNavigate({ route, type: 'spotlight' });
+  }
+
+  get tracking(): TrackingCapture {
+    return this.#tracking;
   }
 
   get widget(): WidgetController {

@@ -15,6 +15,7 @@ import {
   assertExportFileName,
   assertExternalUrl,
   assertFiniteNumber,
+  assertPrivacyBlocklist,
   assertReminderCommand,
   assertRoute,
   assertShieldCommand,
@@ -208,6 +209,16 @@ app.whenReady().then(() => {
   ipcMain.handle(IPC.blockingGenerateExtension, () => desktopRuntime.generateExtension());
   ipcMain.handle(IPC.blockingWebsiteStatus, () => desktopRuntime.getWebsiteStatus());
   ipcMain.handle(IPC.blockingForceUnlockBudget, () => desktopRuntime.forceUnlockBudget());
+
+  ipcMain.handle(IPC.trackingGetPrefs, () => desktopRuntime.tracking.getPrefs());
+  ipcMain.handle(IPC.trackingToggleAuto, () => desktopRuntime.tracking.toggleAutoTracking());
+  ipcMain.handle(IPC.trackingSetPrivacyBlocklist, (_event, blocklist: unknown) =>
+    desktopRuntime.tracking.setPrivacyBlocklist(assertPrivacyBlocklist(blocklist)),
+  );
+  ipcMain.handle(IPC.trackingListApps, () => desktopRuntime.tracking.listApps());
+  ipcMain.handle(IPC.trackingRequestScreen, () => desktopRuntime.tracking.requestScreenRecording());
+  ipcMain.handle(IPC.trackingRequestAccessibility, () => desktopRuntime.tracking.requestAccessibility());
+  ipcMain.handle(IPC.trackingDeleteData, () => desktopRuntime.tracking.deleteStoredData());
 
   ipcMain.handle(IPC.appInfo, () => desktopRuntime.getAppInfo());
   ipcMain.handle(IPC.setOpenAtLogin, (_event, enabled: boolean) =>

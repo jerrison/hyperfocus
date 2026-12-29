@@ -14,6 +14,7 @@ import type {
   GoalId,
   JournalEntry,
   Milestone,
+  RealitySegment,
   Task,
   TaskId,
 } from '@superfocus/core';
@@ -37,6 +38,7 @@ import { CheckIcon } from '@hugeicons/core-free-icons';
 import { Icon } from '../../lib/icons';
 import { AllDayRow, type AllDayDropOptions } from './AllDayRow';
 import { BlockCard } from './BlockCard';
+import { RealityLane } from './RealityLane';
 import { StackRow } from './StackRow';
 import type { AllDayItem, CalendarContextTarget, DayBlock, DragPreview } from './types';
 
@@ -104,6 +106,8 @@ export interface TimeGridProps {
   onSelectJournal?: (entry: JournalEntry) => void;
   timeColumnWidth?: number;
   compact?: boolean;
+  realityByDate?: Map<DateKey, RealitySegment[]>;
+  realityTrackingSinceMs?: number | null;
 }
 
 function sleepSegments(wakeUpMinutes: number, windDownMinutes: number): { start: number; end: number }[] {
@@ -147,6 +151,8 @@ export function TimeGrid({
   onSelectJournal,
   timeColumnWidth = TIME_COLUMN_WIDTH,
   compact = false,
+  realityByDate,
+  realityTrackingSinceMs = null,
 }: TimeGridProps) {
   const hourHeight = settings.hourHeight;
   const clock24 = settings.timeFormat === '24h';
@@ -610,11 +616,20 @@ export function TimeGrid({
                           : plannedTasks.length > 0
                             ? chipsTop + chipsHeight + 8
                             : 8;
+                        const realitySegments = realityByDate?.get(dateKey) ?? [];
                         return (
-                          <div
-                            className="pointer-events-none absolute inset-y-0"
-                            style={{ left: '50.3%', width: '49.7%' }}
-                          >
+                          <>
+                            <RealityLane
+                              dateKey={dateKey}
+                              segments={realitySegments}
+                              hourHeight={hourHeight}
+                              goalColors={goalColors}
+                              trackingSinceMs={realityTrackingSinceMs}
+                            />
+                            <div
+                              className="pointer-events-none absolute inset-y-0 z-10"
+                              style={{ left: '50.3%', width: '49.7%' }}
+                            >
                             {plannedTasks.map((task, index) => {
                               const colors = goalColors(task.goalId);
                               return (
@@ -646,15 +661,18 @@ export function TimeGrid({
                                 </div>
                               );
                             })}
-                            <div
-                              className="absolute inset-x-2 flex items-center justify-center rounded-lg bg-surface-2 px-3 py-3"
-                              style={{ top: placeholderTop }}
-                            >
-                              <p className="truncate text-center text-body text-muted-foreground">
-                                As you make progress, what you actually did will appear here
-                              </p>
+                            {realitySegments.length === 0 ? (
+                              <div
+                                className="absolute inset-x-2 flex items-center justify-center rounded-lg bg-surface-2 px-3 py-3"
+                                style={{ top: placeholderTop }}
+                              >
+                                <p className="truncate text-center text-body text-muted-foreground">
+                                  As you make progress, what you actually did will appear here
+                                </p>
+                              </div>
+                            ) : null}
                             </div>
-                          </div>
+                          </>
                         );
                       })()
                     : null}

@@ -6,6 +6,7 @@ import {
   assertExportFileName,
   assertExternalUrl,
   assertFiniteNumber,
+  assertPrivacyBlocklist,
   assertReminderCommand,
   assertRoute,
   assertShieldCommand,
@@ -140,6 +141,20 @@ describe('IPC payload validation', () => {
       'Invalid spotlight mode',
     );
     expect(() => assertDesktopCommand({ type: 'finish', origin: 'somewhere' })).toThrow('Invalid finish origin');
+  });
+
+  it('validates privacy blocklists', () => {
+    expect(assertPrivacyBlocklist({ blockedIdentifiers: [' com.a ', ''], useDefaults: false })).toEqual({
+      blockedIdentifiers: ['com.a'],
+      urlPatterns: [],
+      useDefaults: false,
+    });
+    expect(assertPrivacyBlocklist({})).toEqual({ blockedIdentifiers: [], urlPatterns: [], useDefaults: true });
+    expect(() => assertPrivacyBlocklist(null)).toThrow('Invalid privacy blocklist');
+    expect(() => assertPrivacyBlocklist([])).toThrow('Invalid privacy blocklist');
+    expect(() => assertPrivacyBlocklist({ blockedIdentifiers: 'com.a' })).toThrow('Invalid blockedIdentifiers');
+    expect(() => assertPrivacyBlocklist({ blockedIdentifiers: [5] })).toThrow('Invalid blockedIdentifiers');
+    expect(() => assertPrivacyBlocklist({ useDefaults: 'yes' })).toThrow('Invalid useDefaults');
   });
 
   it('validates shield commands', () => {

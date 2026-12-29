@@ -72,6 +72,149 @@ describe('data export and import', () => {
     expect(summary).toContainEqual({ label: 'Attention budget settings', count: 1 });
   });
 
+  it('summarises tracking collections in the export summary', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const start = NOW.getTime() - 60_000;
+    await store.trackingChunks.save({
+      id: 'chunk-1',
+      startedAtMs: start,
+      endedAtMs: NOW.getTime(),
+      frameTimestampsMs: [],
+      heartbeats: [],
+      videoFile: null,
+      videoBytes: 0,
+      timezone: 'local',
+      platform: 'darwin',
+      createdAt: NOW.toISOString(),
+    });
+    await store.trackingIdleSpans.save({
+      id: 'idle-1',
+      startedAtMs: start,
+      endedAtMs: NOW.getTime(),
+      timezone: 'local',
+      createdAt: NOW.toISOString(),
+    });
+    await store.trackingCards.save({
+      id: 'card-1',
+      startedAtMs: start,
+      endedAtMs: NOW.getTime(),
+      label: 'Deep work',
+      kind: 'idle-fill',
+      taskId: null,
+      blockId: null,
+      createdAt: NOW.toISOString(),
+      updatedAt: NOW.toISOString(),
+    });
+    const summary = dataExportSummary(await exportAllData(store, NOW));
+    expect(summary).toEqual(
+      expect.arrayContaining([
+        { label: 'Tracking chunks', count: 1 },
+        { label: 'Tracking idle spans', count: 1 },
+        { label: 'Tracking cards', count: 1 },
+      ]),
+    );
+  });
+
+  it('scrubs blocked titles in imported tracking chunks using the imported blocklist', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const start = NOW.getTime() - 60_000;
+    const json = JSON.stringify({
+      version: 1,
+      collections: {
+        desktopSettings: [
+          {
+            id: 'desktop',
+            tracking: {
+              privacyBlocklist: {
+                blockedIdentifiers: ['com.tinyspeck.slackmacgap'],
+                urlPatterns: ['project secret'],
+                useDefaults: false,
+              },
+            },
+          },
+        ],
+        trackingChunks: [
+          {
+            id: 'chunk-1',
+            startedAtMs: start,
+            endedAtMs: NOW.getTime(),
+            frameTimestampsMs: [],
+            heartbeats: [
+              {
+                ts: new Date(start).toISOString(),
+                afk: false,
+                front: 'com.tinyspeck.slackmacgap',
+                frontName: 'Slack',
+                title: '#general — Slack',
+                blocked: false,
+                allowed: true,
+                idleSeconds: 0,
+              },
+              {
+                ts: new Date(start + 1_000).toISOString(),
+                afk: false,
+                front: 'com.google.Chrome',
+                frontName: 'Chrome',
+                title: 'Project Secret plan',
+                blocked: false,
+                allowed: true,
+                idleSeconds: 0,
+              },
+              {
+                ts: new Date(start + 2_000).toISOString(),
+                afk: false,
+                front: 'com.microsoft.VSCode',
+                frontName: 'Code',
+                title: 'tracking.ts — hyperfocus',
+                blocked: false,
+                allowed: true,
+                idleSeconds: 0,
+              },
+            ],
+            videoFile: 'videos/123.mp4',
+            videoBytes: 12,
+            timezone: 'local',
+            platform: 'darwin',
+            createdAt: NOW.toISOString(),
+          },
+        ],
+      },
+    });
+    await importAllData(store, json);
+    const [chunk] = await store.trackingChunks.list();
+    expect(chunk?.videoFile).toBe('videos/123.mp4');
+    expect(chunk?.heartbeats).toMatchObject([
+      { front: 'com.tinyspeck.slackmacgap', blocked: true, allowed: false, title: 'hidden by your privacy settings' },
+      { front: 'com.google.Chrome', blocked: true, allowed: false, title: 'hidden by your privacy settings' },
+      { front: 'com.microsoft.VSCode', blocked: false, allowed: true, title: 'tracking.ts — hyperfocus' },
+    ]);
+  });
+
+  it('rejects tracking chunks whose video file points outside the tracking videos folder', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const json = JSON.stringify({
+      version: 1,
+      collections: {
+        trackingChunks: [
+          {
+            id: 'chunk-1',
+            startedAtMs: NOW.getTime() - 60_000,
+            endedAtMs: NOW.getTime(),
+            frameTimestampsMs: [],
+            heartbeats: [],
+            videoFile: '../../outside.mp4',
+            videoBytes: 12,
+            timezone: 'local',
+            platform: 'darwin',
+            createdAt: NOW.toISOString(),
+          },
+        ],
+      },
+    });
+    await expect(importAllData(store, json)).rejects.toThrow('invalid item');
+    expect(await store.trackingChunks.list()).toEqual([]);
+  });
+
   it('accepts a persisted store.json shape and rejects invalid files', async () => {
     const store = createLocalStore(new MemoryStorageAdapter());
     const persisted = JSON.stringify({

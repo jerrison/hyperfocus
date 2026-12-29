@@ -1,5 +1,12 @@
+import {
+  defaultDesktopSettings,
+  defaultPrivacyBlocklist,
+  desktopSettingsSchema,
+  type PrivacyBlocklist,
+} from './domain';
 import { collectionNames, type CollectionName } from './storage';
 import { collectionSchemas, type LocalStore } from './store';
+import { redactBlockedHeartbeat, type Heartbeat, type TrackingChunk } from './tracking';
 
 export const DATA_EXPORT_FORMAT = 'superfocus-clone-export';
 export const DATA_EXPORT_VERSION = 1;
@@ -137,6 +144,16 @@ export function parseDataExport(json: string): { collections: Partial<Record<Col
   return { collections };
 }
 
+function sanitizeImportedChunk(chunk: TrackingChunk, blocklist: PrivacyBlocklist): TrackingChunk {
+  let changed = false;
+  const heartbeats: Heartbeat[] = chunk.heartbeats.map((beat) => {
+    const next = redactBlockedHeartbeat(beat, blocklist);
+    if (next !== beat) changed = true;
+    return next;
+  });
+  return changed ? { ...chunk, heartbeats } : chunk;
+}
+
 export async function importAllData(store: LocalStore, json: string): Promise<ImportDataResult> {
   const { collections } = parseDataExport(json);
   const existingSettings = await store.appSettings.list();
@@ -157,10 +174,17 @@ export async function importAllData(store: LocalStore, json: string): Promise<Im
     }
     validated[name] = parsedItems;
   }
+  const desktopCandidate =
+    validated.desktopSettings?.[0] ?? (await store.desktopSettings.get('desktop')) ?? defaultDesktopSettings;
+  const importedBlocklist = desktopSettingsSchema.parse(desktopCandidate).tracking.privacyBlocklist ?? defaultPrivacyBlocklist;
   const counts = {} as Record<CollectionName, number>;
   let total = 0;
   for (const name of collectionNames) {
-    const items = validated[name] ?? [];
+    const rawItems = validated[name] ?? [];
+    const items =
+      name === 'trackingChunks'
+        ? (rawItems as unknown as TrackingChunk[]).map((chunk) => sanitizeImportedChunk(chunk, importedBlocklist))
+        : rawItems;
     const incomingIds = new Set(items.map((item) => item.id));
     const existing = await store[name].list();
     for (const item of items) {
@@ -202,6 +226,9 @@ export function dataExportSummary(data: DataExport): { label: string; count: num
     attentionBudgetDays: 'Attention budget days',
     topThingSettings: 'Top Thing settings',
     topThingDays: 'Top Thing days',
+    trackingChunks: 'Tracking chunks',
+    trackingIdleSpans: 'Tracking idle spans',
+    trackingCards: 'Tracking cards',
   };
   const rows: { label: string; count: number }[] = [];
   for (const name of collectionNames) {
