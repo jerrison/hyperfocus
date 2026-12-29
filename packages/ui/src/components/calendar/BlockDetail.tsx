@@ -4,10 +4,13 @@ import { useNavigate } from '@tanstack/react-router';
 import { Cancel01Icon, Delete01Icon } from '@hugeicons/core-free-icons';
 import { Play } from 'lucide-react';
 import {
+  applyBlockDelete,
   defaultCalendarSettings,
+  mergeBlockMutations,
   startSync,
   timestampFor,
   type Block,
+  type BlockId,
   type BlockOccurrence,
   type BlockType,
   type RecurrenceScope,
@@ -73,6 +76,7 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
   const startRef = useRef(occurrence.startMinutes);
   const endRef = useRef(occurrence.endMinutes);
   const pendingSavesRef = useRef(0);
+  const splitIdsRef = useRef<BlockId[]>([]);
   const lastIdsRef = useRef<{ blockId: string; dateKey: string }>({
     blockId: block.id,
     dateKey: occurrence.dateKey,
@@ -96,6 +100,10 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
 
   useEffect(() => {
     if (block.id !== lastIdsRef.current.blockId || occurrence.dateKey !== lastIdsRef.current.dateKey) {
+      if (block.id !== lastIdsRef.current.blockId && !splitIdsRef.current.includes(block.id)) {
+        splitIdsRef.current = [];
+      }
+      if (occurrence.dateKey !== lastIdsRef.current.dateKey) splitIdsRef.current = [];
       lastIdsRef.current = { blockId: block.id, dateKey: occurrence.dateKey };
       startRef.current = occurrence.startMinutes;
       endRef.current = occurrence.endMinutes;
@@ -132,7 +140,10 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
     const updated = mutation.save.find((item) => item.id !== currentBlock.id) ?? mutation.save[0];
     if (updated) {
       blockRef.current = updated;
-      if (updated.id !== currentBlock.id) selectBlock(updated.id, currentOccurrence.dateKey);
+      if (updated.id !== currentBlock.id) {
+        if (!splitIdsRef.current.includes(updated.id)) splitIdsRef.current.push(updated.id);
+        selectBlock(updated.id, currentOccurrence.dateKey);
+      }
     }
   };
 
@@ -224,17 +235,22 @@ export function BlockDetail({ block, occurrence }: { block: Block; occurrence: B
   };
 
   const deleteWithScope = async (scope: RecurrenceScope) => {
+    const targetBlock = blockRef.current;
+    const targetOccurrence = occurrenceRef.current;
     clearSelection();
     await enqueueSave(async () => {
-      const currentBlock = blockRef.current;
-      const currentOccurrence = occurrenceRef.current;
+      const extraIds = splitIdsRef.current.filter((id) => id !== targetBlock.id);
       const description =
         scope === 'occurrence'
           ? 'Removed this occurrence.'
           : scope === 'following'
             ? 'Removed this & following.'
             : 'Deleted block.';
-      await editing.deleteBlock(currentBlock, currentOccurrence.dateKey, scope, description);
+      const mutation = applyBlockDelete(targetBlock, targetOccurrence.dateKey, scope);
+      const merged =
+        extraIds.length > 0 ? mergeBlockMutations(mutation, { save: [], delete: extraIds }) : mutation;
+      await editing.applyMutations(merged, description);
+      clearSelection();
     });
   };
 

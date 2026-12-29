@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { BookOpen, ChevronDown, ChevronUp, Flag01Icon, Target01Icon } from '@hugeicons/core-free-icons';
-import type { Block, BlockId, DateKey, GoalId, JournalEntry, Milestone, Task, TaskId } from '@superfocus/core';
+import { isTaskCompletedOn, type Block, type BlockId, type DateKey, type GoalId, type JournalEntry, type Milestone, type Task, type TaskId } from '@superfocus/core';
 import { ALL_DAY_ROW_HEIGHT, DRAG_THRESHOLD_PX, TIME_COLUMN_WIDTH } from '../../lib/calendar';
 import { cn } from '../../lib/cn';
 import type { GoalColors } from '../../lib/goalColors';
@@ -244,7 +244,7 @@ export function AllDayRow({
                 if (item.kind === 'deadline' && item.task) {
                   const task = item.task;
                   const colors = goalColors(task.goalId);
-                  const completed = task.completedAt !== null;
+                  const completed = task.isHabit ? isTaskCompletedOn(task, dateKey) : task.completedAt !== null;
                   return (
                     <button
                       key={item.id}

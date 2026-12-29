@@ -679,10 +679,11 @@ export function CalendarPanel() {
       });
     } else if (target.kind === 'deadline') {
       const { task, dateKey } = target;
+      const completed = task.isHabit ? isTaskCompletedOn(task, dateKey) : task.completedAt !== null;
       items = [
         {
           id: 'complete-task',
-          label: task.completedAt ? 'Reopen task' : 'Mark task done',
+          label: completed ? 'Reopen task' : 'Mark task done',
           shortcut: 'Enter',
           onSelect: () => void toggleTaskComplete(task, dateKey),
         },
@@ -698,6 +699,8 @@ export function CalendarPanel() {
       ];
     } else {
       const task = target.task;
+      const taskDate = task.plannedFor ?? todayKey;
+      const completed = task.isHabit ? isTaskCompletedOn(task, taskDate) : task.completedAt !== null;
       items = [
         {
           id: 'pin-task',
@@ -713,7 +716,7 @@ export function CalendarPanel() {
         },
         {
           id: 'complete-task',
-          label: task.completedAt ? 'Reopen task' : 'Mark done',
+          label: completed ? 'Reopen task' : 'Mark done',
           shortcut: 'Enter',
           onSelect: () => void toggleTaskComplete(task, task.plannedFor ?? todayKey),
         },
@@ -800,7 +803,7 @@ export function CalendarPanel() {
       const interactive = targetElement?.closest(
         'button, a, [role="button"], [role="switch"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="option"]',
       ) as HTMLElement | null;
-      const calendarControl = !!targetElement?.closest('[data-block-select], [data-stack-task-id]');
+      const calendarControl = !!targetElement?.closest('[data-stack-task-id]');
       const blockActivation = !!interactive && !calendarControl;
       if (event.repeat) return;
       if (document.querySelector('[data-radix-popper-content-wrapper]')) return;

@@ -250,6 +250,19 @@ describe('Calendar keyboard editing', () => {
     expect(tasks.find((task) => task.id === run.id)?.completionDates).not.toContain(today);
   });
 
+  it('selects the focused block instead of toggling the previously selected block on Enter', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
+    const backtest = await screen.findByRole('button', { name: /^Backtest PMT strategy v2,/ });
+    backtest.focus();
+    fireEvent.keyDown(backtest, { key: 'Enter' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const blocks = await listBlocks(storage);
+    expect(blocks.find((block) => block.title === 'lunch')?.isCompleted).toBe(false);
+  });
+
   it('does not unpin a non-task block with the u shortcut', async () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
@@ -619,6 +632,35 @@ describe('Calendar display toggles and protected time scope', () => {
     await waitFor(() => expect(chip()).not.toBeNull());
   });
 
+  it('shows a habit completed on its planned date as done in week view and deadline menus', async () => {
+    const storage = new MemoryStorageAdapter();
+    const store = createLocalStore(storage);
+    const today = todayKey();
+    await seedSampleData(store, today);
+    const monday = startOfWeek(today);
+    const otherDay = today === monday ? addDays(monday, 1) : monday;
+    const run = (await listTasks(storage)).find((task) => task.title === 'Morning run') as Task;
+    await store.tasks.save({
+      ...run,
+      plannedFor: otherDay,
+      deadline: otherDay,
+      completedAt: null,
+      completionDates: [otherDay],
+    });
+
+    renderApp({ storage });
+    await screen.findByRole('region', { name: 'Calendar' });
+    act(() => useUiStore.setState({ view: 'day', currentDate: otherDay }));
+    expect(await screen.findByRole('button', { name: 'Reopen Morning run' })).toBeInTheDocument();
+    const allDayRow = await screen.findByTestId('all-day-row');
+    const deadlineChip = await within(allDayRow).findByRole('button', { name: /Morning run/ });
+    expect(deadlineChip.className).toContain('line-through');
+    fireEvent.contextMenu(deadlineChip, { clientX: 100, clientY: 100 });
+    const menu = await screen.findByTestId('context-menu');
+    expect(within(menu).getByRole('menuitem', { name: /Reopen task/ })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+  });
+
   it('filters protected time by full week, remaining week, and today', async () => {
     renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
@@ -741,6 +783,22 @@ describe('Block detail editing', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     const blocks = await listBlocks(storage);
     expect(blocks.filter((item) => item.title === 'New block')).toHaveLength(1);
+  });
+
+  it('deletes the series and split occurrence when Delete series is queued behind a split edit', async () => {
+    const { storage } = renderApp();
+    await screen.findByRole('region', { name: 'Calendar' });
+
+    fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
+    const detail = await screen.findByRole('region', { name: 'Block detail' });
+    fireEvent.change(within(detail).getByLabelText('Start time'), { target: { value: '15:00' } });
+    const dialog = await screen.findByTestId('recurrence-scope-dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /This occurrence/ }));
+    fireEvent.click(within(detail).getByRole('button', { name: 'Delete series' }));
+    await waitFor(async () => {
+      const blocks = await listBlocks(storage);
+      expect(blocks.some((block) => block.title === 'lunch')).toBe(false);
+    });
   });
 
   it('syncs time inputs after undoing a time edit', async () => {
