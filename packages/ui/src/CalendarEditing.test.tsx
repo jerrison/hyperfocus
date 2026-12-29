@@ -253,6 +253,8 @@ describe('Calendar keyboard editing', () => {
   it('selects the focused block instead of toggling the previously selected block on Enter', async () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
+    const seedMonday = startOfWeek(todayKey());
+    act(() => useUiStore.setState({ currentDate: seedMonday }));
 
     fireEvent.click(await screen.findByRole('button', { name: /^lunch,/ }));
     const backtest = await screen.findByRole('button', { name: /^Backtest PMT strategy v2,/ });
@@ -908,9 +910,10 @@ describe('Block detail editing', () => {
   it('starts a coach sync from a ritual block', async () => {
     const { storage } = renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
-    const today = todayKey();
+    const seedMonday = startOfWeek(todayKey());
+    act(() => useUiStore.setState({ currentDate: seedMonday }));
 
-    fireEvent.contextMenu(columnFor(today), { clientX: 120, clientY: 10 * 72 });
+    fireEvent.contextMenu(columnFor(seedMonday), { clientX: 120, clientY: 10 * 72 });
     fireEvent.click(within(await screen.findByTestId('context-menu')).getByRole('menuitem', { name: 'New daily sync' }));
     const ritualCard = await screen.findByRole('button', { name: /^Daily sync,/ });
     fireEvent.click(ritualCard);
