@@ -137,6 +137,56 @@ describe('BraindumpPanel', () => {
     expect(await tasksIn(storage)).toHaveLength(0);
   });
 
+  it('keeps drafts when a screenshot is added and saves only the journal entry from Save to Journal', async () => {
+    const { storage, onCreated } = renderPanel();
+    fireEvent.change(screen.getByLabelText('Brain dump text'), { target: { value: 'Call the plumber tomorrow' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn into tasks' }));
+    const drafts = await screen.findByRole('list', { name: 'Brain dump drafts' });
+    const title = within(drafts).getByLabelText('Draft task title');
+    fireEvent.change(title, { target: { value: 'Call the plumber about the leak' } });
+
+    const photo = new File([new Uint8Array([137, 80, 78, 71])], 'whiteboard.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Brain dump image'), { target: { files: [photo] } });
+    await screen.findByRole('img', { name: 'whiteboard.png' });
+    expect(within(screen.getByRole('list', { name: 'Brain dump drafts' })).getByLabelText('Draft task title')).toHaveValue(
+      'Call the plumber about the leak',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Journal' }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith([]));
+    expect(await entriesIn(storage)).toHaveLength(1);
+    expect(await tasksIn(storage)).toHaveLength(0);
+    expect((await entriesIn(storage))[0]).toMatchObject({ title: 'Brain dump', body: 'Call the plumber tomorrow' });
+  });
+
+  it('reuses the saved journal entry when a task save fails and the brain dump is retried', async () => {
+    const { storage, onCreated } = renderPanel();
+    const originalPut = storage.put.bind(storage);
+    let failTask = true;
+    vi.spyOn(storage, 'put').mockImplementation(async (collection, id, value) => {
+      if (collection === 'tasks' && failTask) {
+        failTask = false;
+        throw new Error('disk full');
+      }
+      return originalPut(collection, id, value);
+    });
+    fireEvent.change(screen.getByLabelText('Brain dump text'), { target: { value: 'Call the plumber tomorrow' } });
+    const photo = new File([new Uint8Array([137, 80, 78, 71])], 'whiteboard.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Brain dump image'), { target: { files: [photo] } });
+    await screen.findByRole('img', { name: 'whiteboard.png' });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn into tasks' }));
+    await screen.findByRole('list', { name: 'Brain dump drafts' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 task' }));
+    expect(await screen.findByText("Couldn't save that brain dump.")).toBeInTheDocument();
+    expect(await entriesIn(storage)).toHaveLength(1);
+    expect(await tasksIn(storage)).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 task' }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    expect(await entriesIn(storage)).toHaveLength(1);
+    expect((await tasksIn(storage)).some((task) => task.title === 'Call the plumber')).toBe(true);
+  });
+
   it('saves a voice note locally with playback when dictation is not configured', async () => {
     const { storage } = renderPanel();
     expect(

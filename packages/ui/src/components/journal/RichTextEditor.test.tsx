@@ -137,6 +137,7 @@ describe('RichTextEditor', () => {
     await waitFor(() => expect(editor.querySelector('ul[data-type="taskList"] li')?.textContent).toContain('A heading'));
     expect(screen.getByRole('button', { name: 'Task list' })).toHaveAttribute('aria-pressed', 'true');
     expect(editor.querySelector('input[type="checkbox"]')).not.toBeNull();
+    expect(screen.getByTestId('value').textContent).toContain('- [ ] A heading');
   });
 
   it('opens the slash menu and inserts a block from the keyboard', async () => {
@@ -167,6 +168,34 @@ describe('RichTextEditor', () => {
     expect(screen.queryByRole('menu', { name: 'Insert block' })).not.toBeInTheDocument();
   });
 
+  it('escapes markdown punctuation in emitted markdown without HTML-escaping angle brackets', async () => {
+    render(<Harness initial={'2 * 3 and [note] and a < b & c'} />);
+    const editor = screen.getByRole('textbox', { name: 'Journal entry' });
+    await waitFor(() => expect(editor.textContent).toContain('2 * 3'));
+    pasteText(editor, '!');
+    await waitFor(() => expect(screen.getByTestId('value').textContent).toContain('!'));
+    const value = screen.getByTestId('value').textContent ?? '';
+    expect(value).toContain('2 \\* 3');
+    expect(value).toContain('\\[note\\]');
+    expect(value).toContain('a < b');
+    expect(value).toContain('&amp; c');
+  });
+
+  it('leaves Enter and arrows alone when the slash filter has no matches', async () => {
+    render(<Harness />);
+    const editor = screen.getByRole('textbox', { name: 'Journal entry' });
+    editor.focus();
+    pasteText(editor, 'Plan /zzz');
+    await waitFor(() => expect(screen.getByTestId('value').textContent).toContain('/zzz'));
+    expect(screen.queryByRole('menu', { name: 'Insert block' })).not.toBeInTheDocument();
+    const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    editor.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(false);
+    fireEvent.keyDown(editor, { key: 'Enter' });
+    await waitFor(() => expect(editor.querySelectorAll('p')).toHaveLength(2));
+    expect(editor.textContent).toContain('Plan /zzz');
+  });
+
   it('sends pasted and dropped images to the photo handler instead of inserting them inline', async () => {
     const onAddPhotos = vi.fn();
     render(<Harness onAddPhotos={onAddPhotos} />);
@@ -177,6 +206,11 @@ describe('RichTextEditor', () => {
     pasteFiles(editor, [pasted]);
     expect(onAddPhotos).toHaveBeenCalledWith([pasted]);
 
+    const mixed = new File([new Uint8Array([137, 80, 78, 71])], 'mixed.png', { type: 'image/png' });
+    pasteFiles(editor, [mixed], 'Caption text');
+    expect(onAddPhotos).toHaveBeenCalledWith([mixed]);
+    await waitFor(() => expect(screen.getByTestId('value').textContent).toContain('Caption text'));
+
     const dropped = new File([new Uint8Array([137, 80, 78, 71])], 'dropped.png', { type: 'image/png' });
     const originalElementFromPoint = document.elementFromPoint;
     document.elementFromPoint = () => editor;
@@ -186,7 +220,7 @@ describe('RichTextEditor', () => {
       document.elementFromPoint = originalElementFromPoint;
     }
     expect(onAddPhotos).toHaveBeenCalledWith([dropped]);
-    expect(screen.getByTestId('value').textContent).toBe('');
+    expect(screen.getByTestId('value').textContent).toBe('Caption text');
   });
 
   it('submits with Cmd/Ctrl+Enter', async () => {

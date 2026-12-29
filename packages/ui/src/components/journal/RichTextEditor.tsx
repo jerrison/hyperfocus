@@ -4,6 +4,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
+import Text from '@tiptap/extension-text';
 import { Markdown } from 'tiptap-markdown';
 import { Bold, Heading1, Heading2, Heading3, Italic, List, ListOrdered, ListTodo } from 'lucide-react';
 import { cn } from '../../lib/cn';
@@ -15,6 +16,18 @@ interface SlashItem {
   icon: typeof Bold;
   run: (editor: Editor) => void;
 }
+
+const MarkdownText = Text.extend({
+  addStorage() {
+    return {
+      markdown: {
+        serialize(state: { text: (text: string, escape?: boolean) => void }, node: { text?: string }) {
+          state.text((node.text ?? '').replace(/&/g, '&amp;'));
+        },
+      },
+    };
+  },
+});
 
 const SLASH_ITEMS: readonly SlashItem[] = [
   {
@@ -163,12 +176,14 @@ export function RichTextEditor({
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
         blockquote: false,
+        text: false,
         link: {
           openOnClick: false,
           autolink: true,
           HTMLAttributes: { rel: 'noopener noreferrer' },
         },
       }),
+      MarkdownText,
       TaskList,
       TaskItem.configure({ nested: true }),
       Placeholder.configure({ placeholder: placeholder ?? '' }),
@@ -200,20 +215,19 @@ export function RichTextEditor({
         if (!current) return false;
         const items = filteredSlashRef.current;
         if (event.key === 'ArrowDown') {
-          if (items.length > 0) {
-            event.preventDefault();
-            setSlashIndex((index) => (index + 1) % items.length);
-          }
+          if (items.length === 0) return false;
+          event.preventDefault();
+          setSlashIndex((index) => (index + 1) % items.length);
           return true;
         }
         if (event.key === 'ArrowUp') {
-          if (items.length > 0) {
-            event.preventDefault();
-            setSlashIndex((index) => (index - 1 + items.length) % items.length);
-          }
+          if (items.length === 0) return false;
+          event.preventDefault();
+          setSlashIndex((index) => (index - 1 + items.length) % items.length);
           return true;
         }
         if (event.key === 'Enter') {
+          if (items.length === 0) return false;
           event.preventDefault();
           const item = items[slashIndexRef.current];
           if (item) applySlashRef.current(item);
@@ -232,9 +246,9 @@ export function RichTextEditor({
         const text = clipboard.getData('text/plain');
         const files = imageFilesFrom(clipboard.files);
         if (files.length === 0) return false;
+        onAddPhotosRef.current?.(files);
         if (text.trim().length > 0) return false;
         event.preventDefault();
-        onAddPhotosRef.current?.(files);
         return true;
       },
       handleDrop: (_view, event) => {

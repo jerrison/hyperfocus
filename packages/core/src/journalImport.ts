@@ -245,27 +245,71 @@ function finalizeOutput(
       skipped += 1;
       continue;
     }
+    if (entry.attachments && entry.attachments.length > 0) {
+      let photos = 0;
+      const capped = entry.attachments.filter((attachment) => {
+        if (attachment.kind !== 'photo') return true;
+        photos += 1;
+        return photos <= MAX_IMPORT_PHOTOS_PER_ENTRY;
+      });
+      entries.push(capped.length === entry.attachments.length ? entry : { ...entry, attachments: capped });
+      continue;
+    }
     entries.push(entry);
   }
   return { format, source, entries, skipped, undated: output.undated, tooLong, photos: countPhotos(entries) };
 }
 
+const MAX_ARCHIVE_ENTRIES = 2000;
+const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+const MAX_ARCHIVE_DEPTH = 3;
+
 export function expandJournalImportFiles(files: readonly JournalImportFile[]): Map<string, Uint8Array> {
   const output = new Map<string, Uint8Array>();
-  const add = (rawName: string, bytes: Uint8Array) => {
+  const budget = { entries: MAX_ARCHIVE_ENTRIES, bytes: MAX_ARCHIVE_BYTES };
+  const add = (rawName: string, bytes: Uint8Array, depth = 0) => {
     const name = normalizePath(rawName);
     if (!name || isJunkPath(name)) return;
     if (hasExtension(name, ARCHIVE_EXTENSIONS)) {
+      if (depth >= MAX_ARCHIVE_DEPTH) throw new Error('That archive is nested too deeply.');
       let entries: Record<string, Uint8Array>;
       try {
-        entries = unzipSync(bytes);
-      } catch {
+        entries = unzipSync(bytes, {
+          filter(file) {
+            if (file.name.endsWith('/')) return false;
+            budget.entries -= 1;
+            if (budget.entries < 0) throw new Error('That archive has too many files.');
+            budget.bytes -= file.originalSize;
+            if (budget.bytes < 0) throw new Error('That archive is too large.');
+            return true;
+          },
+        });
+      } catch (error) {
+        if (error instanceof Error && (error.message.startsWith('That archive has') || error.message.startsWith('That archive is'))) {
+          throw error;
+        }
         throw new Error('That archive could not be opened.');
       }
+      const list = Object.entries(entries);
       const parent = dirname(name);
-      for (const [entryName, data] of Object.entries(entries)) {
-        if (entryName.endsWith('/')) continue;
-        add(parent ? `${parent}/${entryName}` : entryName, data);
+      let prefix = parent;
+      const targetName = (entryName: string, base: string) => {
+        const safeEntry = normalizePath(entryName);
+        return safeEntry ? normalizePath(base ? `${base}/${safeEntry}` : safeEntry) : '';
+      };
+      if (list.some(([entryName]) => output.has(targetName(entryName, prefix)))) {
+        const stem = stripExtension(basename(name));
+        let counter = 2;
+        let candidate = normalizePath(parent ? `${parent}/${stem}-${counter}` : `${stem}-${counter}`);
+        while (counter < 10_000 && list.some(([entryName]) => output.has(targetName(entryName, candidate)))) {
+          counter += 1;
+          candidate = normalizePath(parent ? `${parent}/${stem}-${counter}` : `${stem}-${counter}`);
+        }
+        prefix = candidate;
+      }
+      for (const [entryName, data] of list) {
+        const target = targetName(entryName, prefix);
+        if (target) add(target, data, depth + 1);
       }
       return;
     }
@@ -728,7 +772,9 @@ function parseJsonImportValue(parsed: unknown, fileName: string): JournalImportR
   const push = (raw: Record<string, unknown>, source: JournalEntrySource) => {
     const bodyValue = raw.body ?? raw.text ?? raw.textContent ?? raw.content ?? raw.note ?? raw.richText;
     const body = typeof bodyValue === 'string' ? bodyValue.trim() : '';
-    if (!body) {
+    const parsedAttachments = journalAttachmentSchema.array().safeParse(raw.attachments);
+    const attachments = parsedAttachments.success ? parsedAttachments.data : [];
+    if (!body && attachments.length === 0) {
       skipped += 1;
       return;
     }
@@ -770,7 +816,6 @@ function parseJsonImportValue(parsed: unknown, fileName: string): JournalImportR
     const tags = Array.isArray(raw.tags)
       ? raw.tags.filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0).map((tag) => tag.trim())
       : [];
-    const parsedAttachments = journalAttachmentSchema.array().safeParse(raw.attachments);
     entries.push({
       externalId,
       date,
@@ -782,7 +827,7 @@ function parseJsonImportValue(parsed: unknown, fileName: string): JournalImportR
       createdAt: isoForDate(date, raw.createdAt ?? raw.creationDate),
       tags,
       showOnCalendar: raw.showOnCalendar === true,
-      attachments: parsedAttachments.success ? parsedAttachments.data : [],
+      attachments,
     });
   };
 
@@ -1140,7 +1185,8 @@ function parseEvernoteFiles(files: Map<string, Uint8Array>): JournalImportResult
       if (cdata) rawContent = cdata[1] ?? '';
       else rawContent = decodeEntities(rawContent);
       const text = htmlToText(rawContent);
-      if (!text.trim()) {
+      const hasResources = /<resource>[\s\S]*?<\/resource>/i.test(note);
+      if (!text.trim() && !hasResources) {
         skipped += 1;
         continue;
       }
@@ -1161,6 +1207,10 @@ function parseEvernoteFiles(files: Map<string, Uint8Array>): JournalImportResult
         const fileName = /<file-name>([\s\S]*?)<\/file-name>/i.exec(resource)?.[1]?.trim() || `photo-${attachments.length + 1}`;
         const attachment = makePhotoAttachment(base64ToBytes(data), fileName, mime.toLowerCase(), isoForDate(date));
         if (attachment) attachments.push(attachment);
+      }
+      if (!text.trim() && attachments.length === 0) {
+        skipped += 1;
+        continue;
       }
       entries.push({
         externalId: `${createdMatch?.[1]?.trim() ?? ''}-${title}`,
@@ -1332,7 +1382,7 @@ function parseBearFiles(files: Map<string, Uint8Array>): JournalImportResult {
 const MARKDOWN_EXTENSIONS = ['.md', '.markdown', '.txt'];
 const FRONTMATTER_PATTERN = /^---\n([\s\S]*?)\n---\n?/;
 const PROPERTY_PATTERN = /^([^:\n]{1,40}):\s+(.+)$/;
-const DATE_PROPERTY_PATTERN = /date|created|day|when|time|data|datum|fecha/i;
+const DATE_PROPERTY_PATTERN = /^(date|created|created at|created_at|created on|creation date|day|when|time|datetime|datum|fecha)$/i;
 const HEADING_PATTERN = /^(#{1,6})\s+(.*)$/;
 const HEADING_TIME_PATTERN = /\s*\((\d{1,2}):(\d{2})\)\s*$/;
 const HEADING_SEPARATOR = /\s+[—–|-]\s+|:\s+/;
@@ -1420,8 +1470,12 @@ function parseHeadingDate(text: string, order: DateOrder): { date: ParsedDate; t
   return { date: left, title: title || null };
 }
 
-function markdownHeadingEntries(lines: readonly string[], order: DateOrder): HeadingEntry[] {
+function markdownHeadingEntries(
+  lines: readonly string[],
+  order: DateOrder,
+): { entries: HeadingEntry[]; preamble: string[] } {
   const entries: HeadingEntry[] = [];
+  const preamble: string[] = [];
   let currentDate: { date: ParsedDate; level: number } | null = null;
   for (const line of lines) {
     const heading = HEADING_PATTERN.exec(line);
@@ -1457,9 +1511,13 @@ function markdownHeadingEntries(lines: readonly string[], order: DateOrder): Hea
         continue;
       }
     }
+    if (entries.length === 0) {
+      preamble.push(line);
+      continue;
+    }
     entries.at(-1)?.lines.push(line);
   }
-  return entries;
+  return { entries, preamble };
 }
 
 function resolveMarkdownFileDate(file: MarkdownFile, order: DateOrder): { date: ParsedDate; propertyLine: string | null } | null {
@@ -1568,7 +1626,16 @@ function parseMarkdownFiles(
   const entries: ImportedJournalEntry[] = [];
   const undated: string[] = [];
   for (const file of markdownFiles) {
-    const headingEntries = markdownHeadingEntries(file.lines, order);
+    const { entries: headingEntries, preamble } = markdownHeadingEntries(file.lines, order);
+    let preambleStart = 0;
+    let preambleEnd = preamble.length;
+    while (preambleStart < preambleEnd && !preamble[preambleStart]?.trim()) preambleStart += 1;
+    while (preambleEnd > preambleStart && !preamble[preambleEnd - 1]?.trim()) preambleEnd -= 1;
+    const preambleLines = preamble.slice(preambleStart, preambleEnd);
+    if (headingEntries.length > 0 && preambleLines.length > 0) {
+      const firstEntry = headingEntries[0];
+      if (firstEntry) firstEntry.lines = [...preambleLines, '', ...firstEntry.lines];
+    }
     const fileDate = headingEntries.length > 0 ? null : resolveMarkdownFileDate(file, order);
     if (fileDate) {
       const lines = file.lines.filter((line) => line.trim() !== fileDate.propertyLine);
@@ -1763,10 +1830,14 @@ export function parseJournalImport(fileName: string, contents: string): JournalI
   if (lower.endsWith('.enex')) {
     return parseEvernoteFiles(new Map([[fileName, encodeText(contents)]]));
   }
-  if (lower.endsWith('.json') || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+  if (lower.endsWith('.json')) {
     const result = parseJsonEntriesFromText(contents, fileName);
     if (result) return result;
     throw new Error('That JSON file has no journal entries.');
+  }
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    const result = parseJsonEntriesFromText(contents, fileName);
+    if (result) return result;
   }
   if (lower.endsWith('.csv')) {
     const header = (parseCsvRows(contents)[0] ?? []).map((cell) => cell.trim().toLowerCase());
@@ -1784,6 +1855,36 @@ export function parseJournalImport(fileName: string, contents: string): JournalI
   return parseMarkdownFiles(new Map([[fileName, encodeText(contents)]]), resolvedSource);
 }
 
+interface DedupeEntry {
+  id?: string;
+  externalId: string | null;
+  date: DateKey;
+  body: string;
+  attachments?: readonly { kind: string; dataUrl?: string }[];
+}
+
+function dedupeKey(entry: DedupeEntry): string {
+  const body = entry.body.trim();
+  if (body.length > 0) return `${entry.date}:${body}`;
+  const firstPhoto = (entry.attachments ?? []).find((attachment) => attachment.kind === 'photo' && attachment.dataUrl);
+  return firstPhoto?.dataUrl ? `${entry.date}::photo:${firstPhoto.dataUrl}` : `${entry.date}:`;
+}
+
+function createDedupe(existing: readonly DedupeEntry[]) {
+  const ids = new Set<string>();
+  const keys = new Set<string>();
+  const remember = (entry: DedupeEntry) => {
+    if (entry.id) ids.add(entry.id);
+    if (entry.externalId) ids.add(entry.externalId);
+    keys.add(dedupeKey(entry));
+  };
+  for (const entry of existing) remember(entry);
+  return {
+    isKnown: (entry: DedupeEntry) => (entry.externalId ? ids.has(entry.externalId) : keys.has(dedupeKey(entry))),
+    remember,
+  };
+}
+
 export interface ImportJournalResult {
   imported: number;
   skipped: number;
@@ -1797,13 +1898,11 @@ export async function importJournalEntries(
   now: Date = new Date(),
 ): Promise<ImportJournalResult> {
   const existing = await store.journalEntries.list();
-  const existingExternalIds = new Set(existing.map((entry) => entry.externalId).filter((id): id is string => Boolean(id)));
-  const existingKeys = new Set(existing.map((entry) => `${entry.date}:${entry.body.trim()}`));
+  const dedupe = createDedupe(existing);
   const saved: ImportJournalResult['entries'] = [];
   let skipped = result.skipped;
   for (const item of result.entries) {
-    const key = `${item.date}:${item.body.trim()}`;
-    if ((item.externalId && existingExternalIds.has(item.externalId)) || existingKeys.has(key)) {
+    if (dedupe.isKnown(item)) {
       skipped += 1;
       continue;
     }
@@ -1823,8 +1922,7 @@ export async function importJournalEntries(
       externalId: item.externalId,
     });
     await store.journalEntries.save(entry);
-    existingKeys.add(key);
-    if (item.externalId) existingExternalIds.add(item.externalId);
+    dedupe.remember(entry);
     saved.push(entry);
   }
   void now;
@@ -1843,14 +1941,22 @@ export interface JournalImportPreview {
 }
 
 export function previewJournalImport(
-  existing: readonly { externalId: string | null; date: DateKey; body: string }[],
+  existing: readonly {
+    id?: string;
+    externalId: string | null;
+    date: DateKey;
+    body: string;
+    attachments?: readonly { kind: string; dataUrl?: string }[];
+  }[],
   result: JournalImportResult,
 ): JournalImportPreview {
-  const knownIds = new Set(existing.map((entry) => entry.externalId).filter((id): id is string => Boolean(id)));
-  const knownKeys = new Set(existing.map((entry) => `${entry.date}:${entry.body.trim()}`));
-  const newEntries = result.entries.filter(
-    (entry) => !(entry.externalId && knownIds.has(entry.externalId)) && !knownKeys.has(`${entry.date}:${entry.body.trim()}`),
-  );
+  const dedupe = createDedupe(existing);
+  const newEntries: ImportedJournalEntry[] = [];
+  for (const entry of result.entries) {
+    if (dedupe.isKnown(entry)) continue;
+    newEntries.push(entry);
+    dedupe.remember(entry);
+  }
   const dates = newEntries.map((entry) => entry.date).sort();
   return {
     newEntries,

@@ -46,15 +46,26 @@ export async function transcribeAudio(input: TranscribeAudioInput): Promise<stri
     });
     if (!response.ok) throw new Error(`Transcription provider returned ${response.status}`);
     const contentType = response.headers?.get?.('content-type') ?? '';
-    if (contentType.includes('application/json')) {
-      const data = (await response.json()) as { text?: unknown };
-      const text = typeof data.text === 'string' ? data.text.trim() : '';
+    const raw = await response.text();
+    const trimmed = raw.trim();
+    const isJsonHeader = contentType.includes('application/json');
+    let parsed: { text?: unknown } | null = null;
+    let parseSucceeded = false;
+    if (isJsonHeader || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        parsed = JSON.parse(trimmed) as { text?: unknown };
+        parseSucceeded = true;
+      } catch {
+        if (isJsonHeader) throw new Error('Transcription provider returned an unreadable response.');
+      }
+    }
+    if (parseSucceeded) {
+      const text = parsed && typeof parsed === 'object' && typeof parsed.text === 'string' ? parsed.text.trim() : '';
       if (!text) throw new Error('No speech was detected in the recording. Try recording again.');
       return text;
     }
-    const text = (await response.text()).trim();
-    if (!text) throw new Error('No speech was detected in the recording. Try recording again.');
-    return text;
+    if (!trimmed) throw new Error('No speech was detected in the recording. Try recording again.');
+    return trimmed;
   } finally {
     clearTimeout(timeout);
   }

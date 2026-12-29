@@ -167,6 +167,40 @@ describe('JournalComposer', () => {
     expect(entry?.attachments[0]?.dataUrl).toMatch(/^data:audio\/webm;base64,/);
   });
 
+  it('disables saving while a recording is in progress', async () => {
+    renderComposer();
+    const photo = new File([new Uint8Array([137, 80, 78, 71])], 'note.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('Photo file'), { target: { files: [photo] } });
+    await screen.findByRole('img', { name: 'note.png' });
+    expect(screen.getByRole('button', { name: 'Add note' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Start recording' }));
+    await screen.findByRole('button', { name: 'Stop recording' });
+    expect(screen.getByRole('button', { name: 'Add note' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    expect(await screen.findByText('Saved as a voice note')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add note' })).toBeEnabled();
+  });
+
+  it('ignores a second Record click while the microphone permission prompt is pending', async () => {
+    let resolveStream!: (stream: MediaStream) => void;
+    getUserMedia.mockImplementationOnce(
+      () => new Promise<MediaStream>((resolve) => {
+        resolveStream = resolve;
+      }),
+    );
+    renderComposer();
+    fireEvent.click(screen.getByRole('button', { name: 'Start recording' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start recording' }));
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveStream({ getTracks: () => [{ stop: stopTrack }] } as unknown as MediaStream);
+    });
+    await screen.findByRole('button', { name: 'Stop recording' });
+    fireEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    expect(await screen.findByRole('button', { name: 'Remove voice note' })).toBeInTheDocument();
+    expect(stopTrack).toHaveBeenCalledTimes(1);
+  });
+
   it('removes a saved voice note before saving', async () => {
     renderComposer();
     await recordVoiceNote();

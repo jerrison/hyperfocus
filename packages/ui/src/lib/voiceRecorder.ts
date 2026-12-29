@@ -45,6 +45,8 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
   const [error, setError] = useState<string | null>(null);
   const [supported, setSupported] = useState(() => recorderSupported());
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const startingRef = useRef(false);
+  const startIdRef = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const startedAtRef = useRef(0);
@@ -56,6 +58,8 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
   maxBytesRef.current = maxBytes;
 
   const cleanup = useCallback(() => {
+    startIdRef.current += 1;
+    startingRef.current = false;
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
@@ -80,10 +84,16 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
       setError("Voice recording isn't available here.");
       return;
     }
-    if (recorderRef.current) return;
+    if (recorderRef.current || startingRef.current) return;
+    startingRef.current = true;
+    const startId = ++startIdRef.current;
     setError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (startId !== startIdRef.current) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       streamRef.current = stream;
       const mimeType =
         typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported('audio/webm')
@@ -145,8 +155,12 @@ export function useVoiceRecorder(options: VoiceRecorderOptions = {}): VoiceRecor
         }
       }, 200);
     } catch {
-      cleanup();
-      setError('Microphone permission is needed to record a voice note.');
+      if (startId === startIdRef.current) {
+        cleanup();
+        setError('Microphone permission is needed to record a voice note.');
+      }
+    } finally {
+      startingRef.current = false;
     }
   }, [cleanup]);
 

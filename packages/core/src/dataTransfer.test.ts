@@ -147,5 +147,11 @@ describe('data export and import', () => {
     const fresh = createLocalStore(new MemoryStorageAdapter());
     await importAllData(fresh, json);
     expect((await getAppSettings(fresh)).journal.transcription.apiKey).toBe('');
+
+    const legacyExport = JSON.parse(json) as { collections: { appSettings: Record<string, unknown>[] } };
+    const legacySettings = legacyExport.collections.appSettings[0] as Record<string, unknown>;
+    delete legacySettings.journal;
+    await importAllData(target, JSON.stringify(legacyExport));
+    expect((await getAppSettings(target)).journal.transcription.apiKey).toBe('existing-speech-token');
   });
 });

@@ -547,6 +547,25 @@ describe('Mobile companion shell', () => {
     ).toBeInTheDocument();
   });
 
+  it('retries OCR when the same image is removed and added again after a failure', async () => {
+    const fake = installFakeNative({ ocrFail: true });
+    renderMobile();
+    await screen.findByRole('region', { name: 'Calendar' });
+    fireEvent.click(screen.getByRole('button', { name: 'Quick add' }));
+    const sheet = await screen.findByTestId('quick-add-sheet');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Brain dump instead' }));
+    const overlay = await screen.findByTestId('overlay-braindump');
+    const file = new File(['photo-bytes'], 'a.png', { type: 'image/png' });
+    fireEvent.change(within(overlay).getByLabelText('Brain dump photo'), { target: { files: [file] } });
+    expect(
+      await within(overlay).findByText("Couldn't read text from that image. It will be saved with your Journal entry."),
+    ).toBeInTheDocument();
+    fireEvent.click(within(overlay).getByRole('button', { name: 'Remove image' }));
+    fake.plugin.recognizeText.mockImplementation(async () => ({ text: 'Recovered text', available: true }));
+    fireEvent.change(within(overlay).getByLabelText('Brain dump photo'), { target: { files: [file] } });
+    await waitFor(() => expect(within(overlay).getByLabelText('Brain dump text')).toHaveValue('Recovered text'));
+  });
+
   it('saves a photo-only brain dump to Journal and retries without duplicating tasks or entries', async () => {
     installFakeNative();
     const base = new MemoryStorageAdapter();

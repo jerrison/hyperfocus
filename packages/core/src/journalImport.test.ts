@@ -8,6 +8,7 @@ import {
   previewJournalImport,
   type JournalImportFile,
 } from './journalImport';
+import { createJournalEntry, exportJournalJson } from './journal';
 import { MemoryStorageAdapter } from './storage';
 import { createLocalStore } from './store';
 
@@ -304,6 +305,26 @@ describe('Daylio, Evernote, Google Keep, Superfocus and CSV imports', () => {
     expect(result.entries[0]?.attachments?.[0]).toMatchObject({ name: 'desk.png', mimeType: 'image/png' });
   });
 
+  it('keeps Evernote notes that contain only image resources', () => {
+    const enex = `<?xml version="1.0" encoding="UTF-8"?>
+<en-export>
+<note>
+  <title>Whiteboard</title>
+  <content><![CDATA[<en-note></en-note>]]></content>
+  <created>20261202T080000Z</created>
+  <resource>
+    <mime>image/png</mime>
+    <file-name>board.png</file-name>
+    <data>${bytesToBase64(PNG_BYTES)}</data>
+  </resource>
+</note>
+</en-export>`;
+    const result = parseJournalImportFiles([file('evernote.enex', enex)], 'evernote');
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]).toMatchObject({ title: 'Whiteboard', date: '2026-12-02', body: '' });
+    expect(result.entries[0]?.attachments?.[0]).toMatchObject({ name: 'board.png' });
+  });
+
   it('reads a Google Keep Takeout zip with checklists, labels and attachments', () => {
     const archive = zip({
       'Takeout/Keep/note1.json': JSON.stringify({
@@ -423,6 +444,181 @@ describe('import previews and safety', () => {
     expect(preview.last).toBe('2026-12-17');
     expect(preview.photos).toBe(0);
     expect(preview.dayOnly).toBe(false);
+  });
+
+  it('keeps the preamble before the first dated heading', () => {
+    const markdown = '# My Journal\n\nIntro before dates.\n\n# 2026-12-05\n\nMorning pages.';
+    const result = parseJournalImportFiles([file('journal.md', markdown)], 'markdown');
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]?.date).toBe('2026-12-05');
+    expect(result.entries[0]?.body).toContain('Intro before dates.');
+    expect(result.entries[0]?.body).toContain('Morning pages.');
+  });
+
+  it('ignores updated and metadata frontmatter keys when choosing a date', () => {
+    const markdown = `---
+updated: 2026-12-06
+metadata: 2026-12-07
+---
+Trip notes.`;
+    const result = parseJournalImportFiles([file('2026-12-05-trip.md', markdown)], 'markdown');
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]?.date).toBe('2026-12-05');
+    expect(result.entries[0]?.body).toBe('Trip notes.');
+  });
+
+  it('caps photos per entry across importers', () => {
+    const images: Record<string, string | Uint8Array> = {};
+    const refs: string[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      images[`p${index}.png`] = PNG_BYTES;
+      refs.push(`![](p${index}.png)`);
+    }
+    const result = parseJournalImportFiles(
+      [{ name: 'trip.zip', bytes: zip({ '2026-12-09.md': `Photos ${refs.join(' ')}`, ...images }) }],
+      'markdown',
+    );
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0]?.attachments).toHaveLength(10);
+    expect(result.photos).toBe(10);
+  });
+
+  it('imports attachment-only Superfocus entries and keeps distinct entries with the same date and body', async () => {
+    const photo = {
+      id: 'photo-1',
+      kind: 'photo' as const,
+      dataUrl: 'data:image/png;base64,AAAA',
+      name: 'desk.png',
+      mimeType: 'image/png',
+      durationMs: null,
+      transcript: null,
+      createdAt: '2026-12-01T08:15:00.000Z',
+    };
+    const json = JSON.stringify({
+      format: 'superfocus-journal',
+      version: 1,
+      entries: [
+        { id: 'only-photo', date: '2026-12-01', body: '', attachments: [photo] },
+        { id: 'same-a', date: '2026-12-02', body: 'Same words' },
+        { id: 'same-b', date: '2026-12-02', body: 'Same words' },
+      ],
+    });
+    const parsed = parseJournalImportFiles([file('journal.json', json)], 'superfocus');
+    expect(parsed.entries).toHaveLength(3);
+    expect(parsed.entries[0]?.attachments).toHaveLength(1);
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const preview = previewJournalImport([], parsed);
+    expect(preview.newEntries).toHaveLength(3);
+    const result = await importJournalEntries(store, parsed, NOW);
+    expect(result.imported).toBe(3);
+    expect(result.skipped).toBe(0);
+    const saved = await store.journalEntries.list();
+    expect(saved).toHaveLength(3);
+    expect(saved.filter((entry) => entry.body === 'Same words')).toHaveLength(2);
+    expect(saved.some((entry) => entry.body === '' && entry.attachments.length === 1)).toBe(true);
+  });
+
+  it('does not duplicate local entries when re-importing a Superfocus export into the same store', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const entry = createJournalEntry({ body: 'Local note', date: '2026-12-04', now: NOW });
+    await store.journalEntries.save(entry);
+    const json = exportJournalJson([entry], NOW);
+    const parsed = parseJournalImportFiles([file('superfocus-journal.json', json)], 'superfocus');
+    expect(parsed.entries).toHaveLength(1);
+    const preview = previewJournalImport(await store.journalEntries.list(), parsed);
+    expect(preview.newEntries).toHaveLength(0);
+    const result = await importJournalEntries(store, parsed, NOW);
+    expect(result.imported).toBe(0);
+    expect(result.skipped).toBe(1);
+    expect(await store.journalEntries.list()).toHaveLength(1);
+  });
+
+  it('dedupes duplicate entries within one import preview and import', async () => {
+    const result = {
+      format: 'csv',
+      source: 'csv' as const,
+      entries: [
+        {
+          externalId: null,
+          date: '2026-12-03' as const,
+          body: 'Duplicate note',
+          title: null,
+          kind: 'imported' as const,
+          format: 'plain' as const,
+          source: 'csv' as const,
+          createdAt: '2026-12-03T12:00:00.000Z',
+          tags: [],
+          showOnCalendar: false,
+        },
+        {
+          externalId: null,
+          date: '2026-12-03' as const,
+          body: 'Duplicate note',
+          title: null,
+          kind: 'imported' as const,
+          format: 'plain' as const,
+          source: 'csv' as const,
+          createdAt: '2026-12-03T12:00:00.000Z',
+          tags: [],
+          showOnCalendar: false,
+        },
+      ],
+      skipped: 0,
+      undated: 0,
+      tooLong: 0,
+      photos: 0,
+    };
+    const preview = previewJournalImport([], result);
+    expect(preview.newEntries).toHaveLength(1);
+    expect(preview.known).toBe(1);
+    const store = createLocalStore(new MemoryStorageAdapter());
+    const imported = await importJournalEntries(store, result, NOW);
+    expect(imported.imported).toBe(1);
+    expect(imported.skipped).toBe(1);
+  });
+
+  it('keeps entries from two archives that share inner file names', () => {
+    const archive = (uuid: string, text: string) =>
+      zip({
+        'Day One.json': JSON.stringify({ entries: [{ uuid, creationDate: '2026-12-01T08:15:00Z', text }] }),
+      });
+    const result = parseJournalImportFiles(
+      [
+        { name: 'Day One.zip', bytes: archive('one', 'First archive') },
+        { name: 'Day One (1).zip', bytes: archive('two', 'Second archive') },
+      ],
+      'day_one',
+    );
+    expect(result.entries.map((entry) => entry.body).sort()).toEqual(['First archive', 'Second archive']);
+  });
+
+  it('handles parent-directory entries in colliding archives without looping', () => {
+    const archive = (uuid: string, text: string) =>
+      zip({
+        '../Day One.json': JSON.stringify({ entries: [{ uuid, creationDate: '2026-12-01T08:15:00Z', text }] }),
+      });
+    const result = parseJournalImportFiles(
+      [
+        { name: 'a.zip', bytes: archive('one', 'Parent one') },
+        { name: 'b.zip', bytes: archive('two', 'Parent two') },
+      ],
+      'day_one',
+    );
+    expect(result.entries.map((entry) => entry.body).sort()).toEqual(['Parent one', 'Parent two']);
+  });
+
+  it('rejects archives nested too deeply', () => {
+    let nested = zip({ 'note.md': 'deep' });
+    for (let depth = 0; depth < 4; depth += 1) nested = zip({ 'nested.zip': nested });
+    expect(() => parseJournalImportFiles([{ name: 'outer.zip', bytes: nested }], 'markdown')).toThrow(
+      'That archive is nested too deeply.',
+    );
+  });
+
+  it('falls through to markdown when a legacy file starts with a bracket', () => {
+    const result = parseJournalImport('note.md', '[2026-12-05] Morning pages');
+    expect(result.format).toBe('markdown');
+    expect(result.entries).toHaveLength(0);
   });
 
   it('keeps legacy auto-detection for single files', () => {

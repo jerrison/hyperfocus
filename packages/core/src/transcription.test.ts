@@ -76,6 +76,21 @@ describe('transcription provider', () => {
     await expect(transcribeAudio({ ...base, settings: configured, fetchImpl: failing })).rejects.toThrow(
       'Transcription provider returned 503',
     );
+    const noContentType = (async () =>
+      new Response(JSON.stringify({ text: 'From JSON without header' }), { status: 200 })) as typeof fetch;
+    await expect(
+      transcribeAudio({ ...base, settings: configured, fetchImpl: noContentType }),
+    ).resolves.toBe('From JSON without header');
+    const malformed = (async () =>
+      new Response('{nope', { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+    await expect(transcribeAudio({ ...base, settings: configured, fetchImpl: malformed })).rejects.toThrow(
+      'Transcription provider returned an unreadable response.',
+    );
+    const nullJson = (async () =>
+      new Response('null', { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+    await expect(transcribeAudio({ ...base, settings: configured, fetchImpl: nullJson })).rejects.toThrow(
+      'No speech was detected in the recording. Try recording again.',
+    );
     const empty = (async () =>
       new Response(JSON.stringify({ text: '  ' }), {
         status: 200,

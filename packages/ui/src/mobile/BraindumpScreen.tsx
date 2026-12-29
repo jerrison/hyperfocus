@@ -92,7 +92,7 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
   const [drafts, setDrafts] = useState<BraindumpDraft[]>([]);
   const [highlights, setHighlights] = useState<BraindumpHighlight[]>([]);
   const [skippedLines, setSkippedLines] = useState(0);
-  const [attachments, setAttachments] = useState<JournalAttachment[]>([]);
+  const [attachments, setAttachmentsState] = useState<JournalAttachment[]>([]);
   const [saving, setSaving] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const [ocrBusy, setOcrBusy] = useState(false);
@@ -105,6 +105,16 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
   const overlayRef = useRef<HTMLDivElement>(null);
   const ocrQueueRef = useRef<Promise<void>>(Promise.resolve());
   const ocrSeenRef = useRef(new Set<string>());
+  const ocrPendingRef = useRef(0);
+  const attachmentsRef = useRef<JournalAttachment[]>([]);
+  const setAttachments = (updater: JournalAttachment[] | ((current: JournalAttachment[]) => JournalAttachment[])) => {
+    const next = typeof updater === 'function' ? updater(attachmentsRef.current) : updater;
+    attachmentsRef.current = next;
+    setAttachmentsState(next);
+  };
+  const draftOverridesRef = useRef(new Map<string, Partial<BraindumpDraft>>());
+  const removedDraftKeysRef = useRef(new Set<string>());
+  const lastCombinedTextRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (initialText) setText(initialText);
@@ -114,12 +124,19 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
     (dataUrl: string) => {
       if (ocrSeenRef.current.has(dataUrl)) return;
       ocrSeenRef.current.add(dataUrl);
+      ocrPendingRef.current += 1;
+      setOcrBusy(true);
       ocrQueueRef.current = ocrQueueRef.current.then(async () => {
-        setOcrBusy(true);
         setOcrNote('Reading text from the image…');
         try {
           const result = await native.recognizeText(dataUrl);
+          if (!attachmentsRef.current.some((item) => item.dataUrl === dataUrl)) {
+            ocrSeenRef.current.delete(dataUrl);
+            setOcrNote(null);
+            return;
+          }
           if (!result.available) {
+            ocrSeenRef.current.delete(dataUrl);
             setOcrNote("Text recognition isn't available here. The image will be saved with your Journal entry.");
             return;
           }
@@ -128,13 +145,14 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
             setOcrNote('No text found in that image. It will be saved with your Journal entry.');
             return;
           }
-          setPartial('');
           setText((current) => (current.trim() ? `${current.trim()}\n${recognized}` : recognized));
           setOcrNote('Text added from the image. Edit it above before adding tasks.');
         } catch {
+          ocrSeenRef.current.delete(dataUrl);
           setOcrNote("Couldn't read text from that image. It will be saved with your Journal entry.");
         } finally {
-          setOcrBusy(false);
+          ocrPendingRef.current -= 1;
+          setOcrBusy(ocrPendingRef.current > 0);
         }
       });
     },
@@ -172,17 +190,31 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (!combinedText.trim()) {
+        lastCombinedTextRef.current = combinedText;
+        draftOverridesRef.current.clear();
+        removedDraftKeysRef.current.clear();
         setDrafts([]);
         setHighlights([]);
         setSkippedLines(0);
         return;
+      }
+      if (lastCombinedTextRef.current !== combinedText) {
+        lastCombinedTextRef.current = combinedText;
+        draftOverridesRef.current.clear();
+        removedDraftKeysRef.current.clear();
       }
       const parsed = parseBraindump(combinedText, {
         goals,
         todayKey,
         autoAssignGoals: appSettings?.time.autoAssignGoals ?? true,
       });
-      setDrafts(parsed.drafts);
+      const nextDrafts = parsed.drafts
+        .filter((draft) => !removedDraftKeysRef.current.has(draft.key))
+        .map((draft) => {
+          const override = draftOverridesRef.current.get(draft.key);
+          return override ? { ...draft, ...override } : draft;
+        });
+      setDrafts(nextDrafts);
       setHighlights(parsed.highlights);
       setSkippedLines(parsed.skippedLines);
     }, 120);
@@ -196,10 +228,13 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
   }, [combinedText]);
 
   const updateDraft = (key: string, patch: Partial<BraindumpDraft>) => {
+    draftOverridesRef.current.set(key, { ...(draftOverridesRef.current.get(key) ?? {}), ...patch });
     setDrafts((current) => current.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
   };
 
   const removeDraft = (key: string) => {
+    removedDraftKeysRef.current.add(key);
+    draftOverridesRef.current.delete(key);
     setDrafts((current) => current.filter((draft) => draft.key !== key));
     setEditing((current) => (current?.key === key ? null : current));
   };
@@ -217,7 +252,7 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
 
   const addTasks = async () => {
     const ready = drafts.filter((draft) => draft.title.trim().length > 0);
-    if ((ready.length === 0 && attachments.length === 0) || saving) return;
+    if ((ready.length === 0 && attachments.length === 0) || saving || ocrBusy) return;
     setSaving(true);
     try {
       if (attachments.length > 0 || savedEntryRef.current) {
@@ -653,7 +688,7 @@ export function BraindumpScreen({ initialText, initialImage, onClose }: Braindum
         </button>
         <button
           type="button"
-          disabled={saving || (readyCount === 0 && attachments.length === 0)}
+          disabled={saving || ocrBusy || (readyCount === 0 && attachments.length === 0)}
           onClick={() => void addTasks()}
           className="h-11 flex-1 rounded-full bg-primary text-body font-medium text-primary-foreground disabled:opacity-40"
         >

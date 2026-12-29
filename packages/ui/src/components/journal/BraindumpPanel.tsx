@@ -8,10 +8,12 @@ import {
   parseBraindump,
   toDateKey,
   transcribeAudio,
+  updateJournalEntry,
   type BraindumpDraft,
   type DateKey,
   type GoalId,
   type JournalAttachment,
+  type JournalEntry,
   type Task,
 } from '@superfocus/core';
 import { useLocalStore } from '../../data/LocalStoreContext';
@@ -49,6 +51,7 @@ export function BraindumpPanel({ onCreated, onClose }: BraindumpPanelProps) {
   const [saving, setSaving] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const savedEntryRef = useRef<JournalEntry | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const recorder = useVoiceRecorder({ maxDurationMs: DESKTOP_MAX_RECORDING_MS });
 
@@ -99,7 +102,6 @@ export function BraindumpPanel({ onCreated, onClose }: BraindumpPanelProps) {
     }
     if (added.length > 0) {
       setAttachments((current) => [...current, ...added]);
-      if (phase === 'ready') setPhase('idle');
     }
   };
 
@@ -149,23 +151,40 @@ export function BraindumpPanel({ onCreated, onClose }: BraindumpPanelProps) {
     setSkippedLines(0);
     setAttachments([]);
     setPhase('idle');
+    savedEntryRef.current = null;
+  };
+
+  const persistEntry = async (body: string) => {
+    const date = toDateKey(new Date());
+    const entry = savedEntryRef.current
+      ? updateJournalEntry(savedEntryRef.current, { body, date, kind: 'note', title: 'Brain dump', attachments })
+      : createJournalEntry({ body, date, kind: 'note', title: 'Brain dump', attachments, now: new Date() });
+    await saveEntry.mutateAsync(entry);
+    savedEntryRef.current = entry;
+  };
+
+  const saveToJournal = async () => {
+    if (attachments.length === 0 || saving || transcribing || recorder.recording) return;
+    setSaving(true);
+    try {
+      await persistEntry(text.trim() || 'Brain dump');
+      toast('Saved to Journal');
+      reset();
+      onCreated?.([]);
+    } catch {
+      toast("Couldn't save that brain dump.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const addTasks = async () => {
     const ready = drafts.filter((draft) => draft.title.trim().length > 0);
-    if ((ready.length === 0 && attachments.length === 0) || saving || transcribing) return;
+    if ((ready.length === 0 && attachments.length === 0) || saving || transcribing || recorder.recording) return;
     setSaving(true);
     try {
-      if (attachments.length > 0) {
-        const entry = createJournalEntry({
-          body: text.trim() || 'Brain dump',
-          date: toDateKey(new Date()),
-          kind: 'note',
-          title: 'Brain dump',
-          attachments,
-          now: new Date(),
-        });
-        await saveEntry.mutateAsync(entry);
+      if (attachments.length > 0 || savedEntryRef.current) {
+        await persistEntry(text.trim() || 'Brain dump');
       }
       const created = ready.length > 0 ? await applyBraindump(store, ready) : [];
       if (created.length > 0) {
@@ -187,7 +206,6 @@ export function BraindumpPanel({ onCreated, onClose }: BraindumpPanelProps) {
   };
 
   const goalOptions = goals.filter((goal) => !goal.archived);
-  const readyCount = drafts.filter((draft) => draft.title.trim().length > 0).length;
   const hasPhotos = attachments.some((attachment) => attachment.kind === 'photo');
 
   return (
@@ -314,11 +332,11 @@ export function BraindumpPanel({ onCreated, onClose }: BraindumpPanelProps) {
         >
           {phase === 'reading' ? 'Reading your dump…' : 'Turn into tasks'}
         </button>
-        {attachments.length > 0 && readyCount === 0 ? (
+        {attachments.length > 0 ? (
           <button
             type="button"
-            disabled={saving || transcribing}
-            onClick={() => void addTasks()}
+            disabled={saving || transcribing || recorder.recording}
+            onClick={() => void saveToJournal()}
             className="inline-flex h-8 items-center rounded-full border border-border bg-card px-3.5 text-body font-medium text-foreground transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-40"
           >
             Save to Journal
@@ -420,7 +438,7 @@ export function BraindumpPanel({ onCreated, onClose }: BraindumpPanelProps) {
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
-              disabled={saving || transcribing || drafts.every((draft) => !draft.title.trim())}
+              disabled={saving || transcribing || recorder.recording || drafts.every((draft) => !draft.title.trim())}
               onClick={() => void addTasks()}
               className={cn(
                 'inline-flex h-8 items-center rounded-full bg-primary px-4 text-body font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-40',

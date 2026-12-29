@@ -120,7 +120,7 @@ export function JournalComposer({ editing, onSaved, onCancelEdit, autoFocusNonce
 
   const submit = async () => {
     const trimmed = body.trim();
-    if ((!trimmed && attachments.length === 0) || saving || transcribing) return;
+    if ((!trimmed && attachments.length === 0) || saving || transcribing || recorder.recording) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       toast('Pick a date for this entry.');
       return;
@@ -335,7 +335,7 @@ export function JournalComposer({ editing, onSaved, onCancelEdit, autoFocusNonce
         </label>
         <button
           type="button"
-          disabled={(!body.trim() && attachments.length === 0) || saving || transcribing}
+          disabled={(!body.trim() && attachments.length === 0) || saving || transcribing || recorder.recording}
           onClick={() => void submit()}
           className="ml-auto inline-flex h-8 items-center rounded-full bg-primary px-4 text-body font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-40"
         >

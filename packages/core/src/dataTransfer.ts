@@ -67,11 +67,17 @@ function withPreservedKey(item: unknown, existingSettings: unknown): unknown {
   if (!isRecord(item) || !isRecord(existingSettings)) return item;
   let next: Record<string, unknown> = item;
   for (const slot of PROVIDER_SLOTS) {
-    const existing = identityOf(providerIn(existingSettings, slot));
-    if (!existing || !existing.apiKey) continue;
+    const existingProvider = providerIn(existingSettings, slot);
+    const existing = identityOf(existingProvider);
+    if (!existing || !existing.apiKey || !existingProvider) continue;
     const provider = providerIn(next, slot);
+    if (!provider) {
+      const section = isRecord(next[slot.section]) ? (next[slot.section] as Record<string, unknown>) : {};
+      next = { ...next, [slot.section]: { ...section, [slot.key]: existingProvider } };
+      continue;
+    }
     const incoming = identityOf(provider);
-    if (!provider || !incoming || incoming.apiKey.length > 0) continue;
+    if (!incoming || incoming.apiKey.length > 0) continue;
     if (incoming.mode !== existing.mode || incoming.baseUrl !== existing.baseUrl || incoming.model !== existing.model) continue;
     next = replaceProvider(next, slot, { ...provider, apiKey: existing.apiKey });
   }

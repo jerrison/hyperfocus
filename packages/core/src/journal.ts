@@ -127,15 +127,55 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function renderInline(text: string): string {
-  let html = escapeHtml(text);
-  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+function decodeBasicEntities(value: string): string {
+  return value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+function restoreTokens(html: string, tokens: readonly string[]): string {
+  let output = html;
+  for (let pass = 0; pass < 8 && output.includes('\u0000'); pass += 1) {
+    output = output.replace(/\u0000(\d+)\u0000/g, (_match, index: string) => tokens[Number(index)] ?? '');
+  }
+  return output;
+}
+
+function renderInlineWith(text: string, tokens: string[]): string {
+  const hold = (html: string) => {
+    const marker = `\u0000${tokens.length}\u0000`;
+    tokens.push(html);
+    return marker;
+  };
+  let working = text.replace(
+    /\\([\\`*_{}\[\]()#+\-.!~|>])|`([^`]+)`/g,
+    (_match, escaped: string | undefined, code: string | undefined) =>
+      escaped !== undefined ? hold(escapeHtml(escaped)) : hold(`<code>${escapeHtml(code ?? '')}</code>`),
+  );
+  working = working.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g,
+    (_match, label: string, href: string) => {
+      const renderedLabel = restoreTokens(renderInlineWith(label, tokens), tokens);
+      return hold(
+        `<a href="${escapeHtml(decodeBasicEntities(href))}" target="_blank" rel="noopener noreferrer">${renderedLabel}</a>`,
+      );
+    },
+  );
+  let html = escapeHtml(decodeBasicEntities(working));
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   html = html.replace(/__([^_]+)__/g, '<u>$1</u>');
   html = html.replace(/~~([^~]+)~~/g, '<s>$1</s>');
   html = html.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
   return html;
+}
+
+function renderInline(text: string): string {
+  const tokens: string[] = [];
+  return restoreTokens(renderInlineWith(text, tokens), tokens);
+}
+
+function stripTrailingHardBreak(line: string): string {
+  const trailing = /\\+$/.exec(line);
+  if (trailing && trailing[0].length % 2 === 1) return line.slice(0, -1);
+  return line;
 }
 
 export function renderJournalAttachmentsHtml(attachments: readonly JournalAttachment[]): string {
@@ -167,24 +207,50 @@ export function renderJournalHtml(
   }
   const lines = body.replace(/\r\n/g, '\n').split('\n');
   const out: string[] = [];
-  let listType: 'ul' | 'ol' | null = null;
+  let listType: 'ul' | 'ol' | 'task' | null = null;
+  let paragraph: string[] = [];
   const closeList = () => {
     if (listType) {
-      out.push(`</${listType}>`);
+      out.push(listType === 'ol' ? '</ol>' : '</ul>');
       listType = null;
     }
+  };
+  const closeParagraph = () => {
+    if (paragraph.length > 0) {
+      out.push(`<p>${paragraph.map(renderInline).join('<br />')}</p>`);
+      paragraph = [];
+    }
+  };
+  const closeBlocks = () => {
+    closeParagraph();
+    closeList();
   };
   for (const rawLine of lines) {
     const line = rawLine.trimEnd();
     const heading = /^(#{1,6})\s+(.+)$/.exec(line);
     if (heading) {
-      closeList();
+      closeBlocks();
       const level = heading[1]?.length ?? 1;
       out.push(`<h${level}>${renderInline(heading[2] ?? '')}</h${level}>`);
       continue;
     }
+    const task = /^\s*[-*]\s+\[([ xX])\]\s+(.+)$/.exec(line);
+    if (task) {
+      closeParagraph();
+      if (listType !== 'task') {
+        closeList();
+        out.push('<ul class="journal-task-list">');
+        listType = 'task';
+      }
+      const checked = task[1]?.toLowerCase() === 'x';
+      out.push(
+        `<li class="journal-task-item"><input type="checkbox" disabled${checked ? ' checked' : ''} /> <span>${renderInline(task[2] ?? '')}</span></li>`,
+      );
+      continue;
+    }
     const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
     if (bullet) {
+      closeParagraph();
       if (listType !== 'ul') {
         closeList();
         out.push('<ul>');
@@ -195,6 +261,7 @@ export function renderJournalHtml(
     }
     const numbered = /^\s*\d+[.)]\s+(.+)$/.exec(line);
     if (numbered) {
+      closeParagraph();
       if (listType !== 'ol') {
         closeList();
         out.push('<ol>');
@@ -205,18 +272,18 @@ export function renderJournalHtml(
     }
     const quote = /^>\s?(.*)$/.exec(line);
     if (quote) {
-      closeList();
+      closeBlocks();
       out.push(`<blockquote>${renderInline(quote[1] ?? '')}</blockquote>`);
       continue;
     }
     if (line.trim().length === 0) {
-      closeList();
+      closeBlocks();
       continue;
     }
     closeList();
-    out.push(`<p>${renderInline(line)}</p>`);
+    paragraph.push(stripTrailingHardBreak(line));
   }
-  closeList();
+  closeBlocks();
   return `${out.join('')}${attachmentHtml}`;
 }
 
