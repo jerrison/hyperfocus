@@ -85,6 +85,9 @@ function StoreSync() {
       if (BUDGET_COLLECTIONS.has(collection)) {
         void queryClient.invalidateQueries({ queryKey: ['budgetSnapshot'] });
       }
+      if (collection === 'toolkitSettings' || collection === 'desktopSettings') {
+        void queryClient.invalidateQueries({ queryKey: ['trackingPrefs'] });
+      }
     });
   }, [bridge, queryClient]);
 

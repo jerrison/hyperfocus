@@ -7,8 +7,11 @@ import {
   type DesktopRemainingBlock,
   type DesktopSummary,
   type EnergyRating,
+  type FocusQualityBreakdown,
+  type Goal,
 } from '@superfocus/core';
 import { cn } from '../../lib/cn';
+import { FocusQualityBreakdownRows } from '../calendar/FocusQualityBreakdown';
 import { IconButton } from '../ui/IconButton';
 import { FocusRing } from './FocusRing';
 
@@ -19,6 +22,9 @@ export interface FocusSummaryProps {
   onCommand: (command: DesktopCommand) => void | Promise<void>;
   onClose: () => void;
   compact?: boolean;
+  breakdown?: FocusQualityBreakdown | null;
+  goals?: readonly Goal[];
+  isDark?: boolean;
 }
 
 function formatBlockTime(ms: number): string {
@@ -32,6 +38,9 @@ export function FocusSummary({
   onCommand,
   onClose,
   compact = false,
+  breakdown = null,
+  goals = [],
+  isDark = false,
 }: FocusSummaryProps) {
   const [taskFinished, setTaskFinished] = useState<boolean | null>(summary.taskFinished);
   const [energy, setEnergy] = useState<EnergyRating | null>(summary.energyRating);
@@ -127,6 +136,16 @@ export function FocusSummary({
       <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-track" aria-hidden="true">
         <span className="h-full bg-success-strong" style={{ width: `${focusedFraction * 100}%` }} />
       </div>
+
+      {breakdown && (breakdown.totalMinutes > 0 || breakdown.untrackedMinutes > 0) ? (
+        <div
+          className="flex flex-col gap-1.5 rounded-xl border border-border-subtle bg-surface-2 p-3"
+          data-testid="session-focus-breakdown"
+        >
+          <p className="text-caption font-medium text-muted-foreground">Focus quality breakdown</p>
+          <FocusQualityBreakdownRows breakdown={breakdown} goals={goals} isDark={isDark} />
+        </div>
+      ) : null}
 
       {summary.taskTitle && summary.finishable ? (
         <div className="flex flex-col gap-1.5">

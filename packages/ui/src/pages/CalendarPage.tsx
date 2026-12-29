@@ -1,4 +1,5 @@
 import { CalendarPanel } from '../components/calendar/CalendarPanel';
+import { RealityTrackingProvider } from '../components/calendar/RealityTrackingContext';
 import { RightPanel } from '../components/shell/RightPanel';
 import { useUiStore } from '../state/uiStore';
 
@@ -8,9 +9,9 @@ export function CalendarPage() {
   const showRightPanel = view === 'day' && rightPanelVisible;
 
   return (
-    <>
+    <RealityTrackingProvider>
       <CalendarPanel />
       {showRightPanel ? <RightPanel /> : null}
-    </>
+    </RealityTrackingProvider>
   );
 }

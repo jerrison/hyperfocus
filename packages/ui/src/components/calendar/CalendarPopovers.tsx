@@ -1,6 +1,11 @@
 import { Computer, Shield01Icon, SlidersHorizontalIcon } from '@hugeicons/core-free-icons';
+import { format } from 'date-fns';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import type { CalendarSettings } from '@superfocus/core';
+import { useAppEnvironment } from '../../environment';
 import { HOUR_HEIGHT_PRESETS } from '../../lib/calendar';
+import { useTrackingPrefs } from '../../lib/useTrackingPrefs';
 import { cn } from '../../lib/cn';
 import { Icon } from '../../lib/icons';
 import { IconButton } from '../ui/IconButton';
@@ -79,6 +84,20 @@ export function ProtectedTimePopover({ settings, onUpdate }: CalendarPopoverProp
 }
 
 export function RealityTrackingPopover({ settings, onUpdate }: CalendarPopoverProps) {
+  const { bridge } = useAppEnvironment();
+  const queryClient = useQueryClient();
+  const prefs = useTrackingPrefs().data ?? null;
+  const toggleTracking = async () => {
+    if (!bridge?.tracking) return;
+    try {
+      const enabled = await bridge.tracking.toggleAutoTracking();
+      await queryClient.invalidateQueries({ queryKey: ['trackingPrefs'] });
+      await queryClient.invalidateQueries({ queryKey: ['toolkitSettings'] });
+      toast(enabled ? 'Reality Tracking turned on' : 'Reality Tracking turned off');
+    } catch {
+      toast("Couldn't update Reality Tracking.");
+    }
+  };
   return (
     <Popover
       trigger={
@@ -97,8 +116,24 @@ export function RealityTrackingPopover({ settings, onUpdate }: CalendarPopoverPr
         checked={settings.showRealityLane}
         onCheckedChange={(checked) => onUpdate({ ...settings, showRealityLane: checked })}
       />
+      {bridge?.tracking ? (
+        <ToggleRow
+          label="Track what you work on during focus"
+          checked={prefs?.autoTracking ?? false}
+          onCheckedChange={() => void toggleTracking()}
+        />
+      ) : null}
+      {prefs?.captureStartedMs ? (
+        <p className="px-2 pt-1 text-caption font-medium text-foreground" data-testid="tracking-since">
+          Tracking since {format(new Date(prefs.captureStartedMs), 'h:mm a')}
+        </p>
+      ) : (
+        <p className="px-2 pt-1 text-caption text-muted-foreground">
+          {bridge?.tracking ? 'Not tracking yet.' : 'Available in the desktop app.'}
+        </p>
+      )}
       <p className="px-2 pt-1 pb-1.5 text-caption text-muted-foreground">
-        Records what was on screen during focus sessions. Local-only in the clone.
+        Records what was on screen during focus sessions. Stored on this Mac only.
       </p>
     </Popover>
   );

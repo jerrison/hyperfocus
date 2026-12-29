@@ -2,6 +2,7 @@ import { dateKeyOfTimestamp, expandBlocks } from '@superfocus/core';
 import { useBlocks } from '../../data/queries';
 import { useUiStore } from '../../state/uiStore';
 import { BlockDetail } from '../calendar/BlockDetail';
+import { FocusQualityBreakdownCard } from '../calendar/FocusQualityBreakdown';
 import { FocusScoreCard } from '../calendar/FocusScoreCard';
 import { FocusSessionCard } from '../focus/FocusSessionCard';
 
@@ -23,6 +24,7 @@ export function RightPanel() {
     <aside aria-label="Right panel" className="flex w-[364px] shrink-0 flex-col gap-2 overflow-y-auto">
       <FocusSessionCard />
       <FocusScoreCard dateKey={currentDate} />
+      <FocusQualityBreakdownCard dateKey={currentDate} />
       {selectedBlock && occurrence ? <BlockDetail block={selectedBlock} occurrence={occurrence} /> : null}
     </aside>
   );
