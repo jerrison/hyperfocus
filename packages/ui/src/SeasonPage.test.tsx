@@ -542,12 +542,12 @@ describe('Season page', () => {
     });
   });
 
-  it('kicks off season planning from the top bar when there is no active season', async () => {
+  it('opens the coaching kickoff from the top bar when there is no active season', async () => {
     const { storage } = await storageWithCompletedSeason();
     renderSeason(storage, '/');
     await screen.findByRole('region', { name: 'Calendar' });
     fireEvent.click(screen.getByRole('button', { name: 'Kick off your Season' }));
-    expect(await screen.findByRole('dialog', { name: 'Plan your season' })).toBeInTheDocument();
-    expect(await screen.findByRole('region', { name: 'Season' })).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Season kickoff' });
+    expect(within(dialog).getByRole('button', { name: 'Start kickoff' })).toBeInTheDocument();
   });
 });

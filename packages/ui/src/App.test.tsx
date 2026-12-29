@@ -371,12 +371,13 @@ describe('App shell', () => {
     });
   });
 
-  it('opens the Season page from the top bar', async () => {
+  it('opens the coaching kickoff from the top bar', async () => {
     renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
     fireEvent.click(screen.getByRole('button', { name: 'Kick off your Season' }));
-    expect(await screen.findByRole('region', { name: 'Season' })).toBeInTheDocument();
-    expect(await screen.findByText('Your manifesto, signed')).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Season kickoff' });
+    expect(within(dialog).getByText(/let's kick off your coaching/i)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Start kickoff' })).toBeInTheDocument();
   });
 
   it('persists created blocks to the storage adapter', async () => {

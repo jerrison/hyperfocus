@@ -12,8 +12,12 @@ import {
   getAttentionBudgetDay,
   getAttentionBudgetSettings,
   getBlockingSettings,
+  getCoachKickoff,
   getMobileSettings,
   getTopThingSettings,
+  listCoachTargets,
+  listCompassAssessments,
+  listReports,
   listBlockingPresets,
   loadBlockingState,
   saveLoop,
@@ -69,6 +73,10 @@ export const queryKeys = {
   coachMemory: ['coachMemory'] as const,
   coachSyncs: ['coachSyncs'] as const,
   syncSessions: ['syncSessions'] as const,
+  coachReports: ['coachReports'] as const,
+  coachTargets: ['coachTargets'] as const,
+  compassAssessments: ['compassAssessments'] as const,
+  coachKickoff: ['coachKickoff'] as const,
   loops: ['loops'] as const,
   loopRuns: ['loopRuns'] as const,
   toolkitSettings: ['toolkitSettings'] as const,
@@ -452,6 +460,26 @@ export function useSaveCoachMemory() {
 export function useDeleteCoachMemory() {
   const store = useLocalStore();
   return useDeleteEntity<CoachMemoryEntry>(queryKeys.coachMemory, (id) => store.coachMemory.delete(id));
+}
+
+export function useCoachReports() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.coachReports, queryFn: () => listReports(store) });
+}
+
+export function useCoachTargets() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.coachTargets, queryFn: () => listCoachTargets(store) });
+}
+
+export function useCompassAssessments() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.compassAssessments, queryFn: () => listCompassAssessments(store) });
+}
+
+export function useCoachKickoff() {
+  const store = useLocalStore();
+  return useQuery({ queryKey: queryKeys.coachKickoff, queryFn: () => getCoachKickoff(store) });
 }
 
 export function useCoachSyncs() {

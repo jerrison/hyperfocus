@@ -1,7 +1,7 @@
 import { useNavigate } from '@tanstack/react-router';
 import { PanelLeftClose, PanelLeftOpen } from '@hugeicons/core-free-icons';
-import { activeSeason } from '@superfocus/core';
-import { useSeasons } from '../../data/queries';
+import { kickoffCtaLabel } from '@superfocus/core';
+import { useCoachKickoff } from '../../data/queries';
 import { useAppEnvironment } from '../../environment';
 import { cn } from '../../lib/cn';
 import { Icon } from '../../lib/icons';
@@ -22,8 +22,8 @@ export function TopBar() {
   const toggleRail = useUiStore((state) => state.toggleRail);
   const view = useUiStore((state) => state.view);
   const setView = useUiStore((state) => state.setView);
-  const openSeasonFlow = useUiStore((state) => state.openSeasonFlow);
-  const seasons = useSeasons().data ?? [];
+  const openCoachKickoff = useUiStore((state) => state.openCoachKickoff);
+  const kickoff = useCoachKickoff().data;
   const navigate = useNavigate();
 
   const changeView = (next: CalendarView) => {
@@ -31,10 +31,7 @@ export function TopBar() {
     void navigate({ to: '/' });
   };
 
-  const kickOffSeason = () => {
-    void navigate({ to: '/season' });
-    if (!activeSeason(seasons)) openSeasonFlow('plan');
-  };
+  const kickoffLabel = kickoff ? kickoffCtaLabel(kickoff) : 'Kick off your Season';
 
   return (
     <header className="app-drag shrink-0 bg-background">
@@ -74,13 +71,15 @@ export function TopBar() {
           </div>
         </div>
         <div className="app-no-drag flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={kickOffSeason}
-            className="inline-flex h-8 items-center rounded-full bg-primary px-3.5 text-body font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
-          >
-            Kick off your Season
-          </button>
+          {kickoffLabel ? (
+            <button
+              type="button"
+              onClick={openCoachKickoff}
+              className="inline-flex h-8 items-center rounded-full bg-primary px-3.5 text-body font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
+            >
+              {kickoffLabel}
+            </button>
+          ) : null}
           <HelpPopover />
           <DownloadMobilePopover />
           <FocusScorePopover />

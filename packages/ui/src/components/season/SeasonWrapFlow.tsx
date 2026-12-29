@@ -1,6 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon } from '@hugeicons/core-free-icons';
-import { seasonRecap, type Season } from '@superfocus/core';
+import { createSeasonReportFromRecap, seasonRecap, type Season } from '@superfocus/core';
+import { useLocalStore } from '../../data/LocalStoreContext';
 import {
   useBlocks,
   useFocusSessions,
@@ -27,19 +30,33 @@ export function SeasonWrapFlow({ season, onClose, onPlanNext }: SeasonWrapFlowPr
   const milestones = useMilestones().data ?? [];
   const blocks = useBlocks().data ?? [];
   const focusSessions = useFocusSessions().data ?? [];
+  const store = useLocalStore();
+  const queryClient = useQueryClient();
   const saveSeason = useSaveSeason();
+  const finishedRef = useRef(false);
   const theme = useUiStore((state) => state.theme);
   const isDark = theme === 'dark';
   const [index, setIndex] = useState(0);
 
   const recap = seasonRecap({ season, goals, tasks, milestones, blocks, focusSessions });
 
-  const finish = (action: 'close' | 'plan') => {
-    saveSeason.mutate({
-      ...season,
-      status: 'completed',
-      wrappedAt: season.wrappedAt ?? new Date().toISOString(),
-    });
+  const finish = async (action: 'close' | 'plan') => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    const now = new Date();
+    try {
+      if (!season.wrappedAt) {
+        await createSeasonReportFromRecap(store, recap, now);
+      }
+      await saveSeason.mutateAsync({
+        ...season,
+        status: 'completed',
+        wrappedAt: season.wrappedAt ?? now.toISOString(),
+      });
+      await queryClient.invalidateQueries();
+    } catch {
+      toast("Couldn't save the season report.");
+    }
     if (action === 'plan') onPlanNext();
     else onClose();
   };
@@ -224,14 +241,14 @@ export function SeasonWrapFlow({ season, onClose, onPlanNext }: SeasonWrapFlowPr
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => finish('close')}
+                onClick={() => void finish('close')}
                 className="inline-flex h-9 items-center rounded-lg border border-border bg-card px-3 text-body text-foreground transition-colors hover:bg-hover"
               >
                 Close
               </button>
               <button
                 type="button"
-                onClick={() => finish('plan')}
+                onClick={() => void finish('plan')}
                 className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-body font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
               >
                 Plan my next season

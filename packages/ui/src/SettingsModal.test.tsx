@@ -169,7 +169,7 @@ describe('Settings modal', () => {
     await screen.findByRole('region', { name: 'Calendar' });
     const dialog = await openTab('general');
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit' }));
     const manifestoDialog = await screen.findByRole('dialog', { name: 'Edit manifesto' });
     fireEvent.change(within(manifestoDialog).getByLabelText('Manifesto'), { target: { value: 'Protect the mornings.' } });
     fireEvent.change(within(manifestoDialog).getByLabelText('Manifesto signer'), { target: { value: 'Jerrison' } });

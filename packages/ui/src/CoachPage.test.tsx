@@ -218,11 +218,11 @@ describe('Coach page', () => {
     expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
   });
 
-  it('explains that voice input is unavailable', async () => {
+  it('explains when voice recording is unavailable in the environment', async () => {
     renderCoach();
     await screen.findByRole('region', { name: 'Coach' });
     fireEvent.click(screen.getByRole('button', { name: 'Talk to Coach' }));
-    expect(await screen.findByText("Voice input isn't available in the local-first clone yet.")).toBeInTheDocument();
+    expect(await screen.findByText('Voice recording isn\'t available here.')).toBeInTheDocument();
   });
 
   it('keeps a proposal only once when clicked twice', async () => {

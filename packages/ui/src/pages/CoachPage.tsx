@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Mic, Plus, Send, Settings, Sparkles, Trash2, X } from 'lucide-react';
+import { Compass, FileText, ImagePlus, Mic, Plus, Send, Settings, Sparkles, Square, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   COACH_SUGGESTIONS,
@@ -13,10 +13,16 @@ import {
   coachGreeting,
   coachUnderstanding,
   computeCoachRead,
+  computeEnergyInsights,
   deleteCoachThread,
   ensureCoachSyncs,
+  isTranscriptionConfigured,
+  markReportNoticeRead,
+  reportKindLabel,
   startSync,
   toDateKey,
+  transcribeAudio,
+  weeklyReviewCta,
   type Block,
   type CoachContext,
   type CoachMemoryEntry,
@@ -24,8 +30,11 @@ import {
   type CoachProposal,
   type CoachSync,
   type CoachThread,
+  type CompassAssessment,
+  type CoachReport,
   type FocusSession,
   type Goal,
+  type JournalAttachment,
   type Milestone,
   type Season,
   type SyncSession,
@@ -35,10 +44,13 @@ import { useLocalStore } from '../data/LocalStoreContext';
 import {
   useAppSettings,
   useBlocks,
+  useCoachKickoff,
   useCoachMemory,
   useCoachMessages,
+  useCoachReports,
   useCoachSyncs,
   useCoachThreads,
+  useCompassAssessments,
   useFocusSessions,
   useGoals,
   useMilestones,
@@ -51,6 +63,11 @@ import { coachReadTone } from '../lib/coachTone';
 import { useNow } from '../lib/useNow';
 import { useUiStore } from '../state/uiStore';
 import { ProgressBar } from '../components/ui/ProgressBar';
+import { fileToPhotoAttachment } from '../lib/attachments';
+import { useVoiceRecorder } from '../lib/voiceRecorder';
+import { CompassDialog } from '../components/coach/CompassDialog';
+import { KickoffDialog } from '../components/coach/KickoffDialog';
+import { NewReportDialog, ReportDetailDialog } from '../components/coach/ReportsDialogs';
 
 const EMPTY_THREADS: CoachThread[] = [];
 const EMPTY_MESSAGES: CoachMessage[] = [];
@@ -63,11 +80,21 @@ const EMPTY_MILESTONES: Milestone[] = [];
 const EMPTY_TASKS: Task[] = [];
 const EMPTY_BLOCKS: Block[] = [];
 const EMPTY_FOCUS_SESSIONS: FocusSession[] = [];
+const EMPTY_REPORTS: CoachReport[] = [];
+const EMPTY_ASSESSMENTS: CompassAssessment[] = [];
+const DESKTOP_MAX_RECORDING_MS = 120_000;
+const MAX_PHOTOS = 4;
+
+function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
 
 function threadKindLabel(thread: CoachThread): string | null {
   if (thread.kind === 'dailySync') return 'Daily sync';
   if (thread.kind === 'weeklySync') return 'Weekly sync';
   if (thread.kind === 'loop') return 'Loop';
+  if (thread.kind === 'kickoff') return 'Kickoff';
   return null;
 }
 
@@ -130,6 +157,10 @@ export function CoachPage() {
   const tasks = useTasks().data ?? EMPTY_TASKS;
   const blocks = useBlocks().data ?? EMPTY_BLOCKS;
   const focusSessions = useFocusSessions().data ?? EMPTY_FOCUS_SESSIONS;
+  const reportsQuery = useCoachReports();
+  const reports = reportsQuery.data ?? EMPTY_REPORTS;
+  const assessments = useCompassAssessments().data ?? EMPTY_ASSESSMENTS;
+  const kickoff = useCoachKickoff().data;
 
   const coachHandoff = useUiStore((state) => state.coachHandoff);
   const setCoachHandoff = useUiStore((state) => state.setCoachHandoff);
@@ -138,15 +169,29 @@ export function CoachPage() {
   const coachFocusNonce = useUiStore((state) => state.coachFocusNonce);
   const openSettings = useUiStore((state) => state.openSettings);
   const requestToolkitSection = useUiStore((state) => state.requestToolkitSection);
+  const coachReportId = useUiStore((state) => state.coachReportId);
+  const setCoachReportId = useUiStore((state) => state.setCoachReportId);
+  const coachVoiceNonce = useUiStore((state) => state.coachVoiceNonce);
 
   const [input, setInput] = useState('');
+  const [attachments, setAttachments] = useState<JournalAttachment[]>([]);
   const [sending, setSending] = useState(false);
   const [syncStarting, setSyncStarting] = useState(false);
   const [settlingProposalId, setSettlingProposalId] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [newReportOpen, setNewReportOpen] = useState(false);
+  const [compassOpen, setCompassOpen] = useState(false);
+  const [kickoffOpen, setKickoffOpen] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const now = useNow();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const recordingRef = useRef(false);
+  const recorder = useVoiceRecorder({ maxDurationMs: DESKTOP_MAX_RECORDING_MS });
+  recordingRef.current = recorder.recording;
+  const transcription = appSettings?.journal.transcription;
+  const dictationReady = isTranscriptionConfigured(transcription);
 
   const todayKey = toDateKey(now);
   const profileName = appSettings?.profile.displayName.trim() || 'Friend';
@@ -194,6 +239,21 @@ export function CoachPage() {
   );
   const read = useMemo(() => computeCoachRead(context), [context]);
   const understanding = useMemo(() => coachUnderstanding(memory), [memory]);
+  const weeklyCta = useMemo(() => weeklyReviewCta(syncs, syncSessions, now), [syncs, syncSessions, now]);
+  const energy = useMemo(
+    () =>
+      computeEnergyInsights({
+        blocks,
+        focusSessions,
+        goals,
+        tasks,
+        todayKey,
+        weekStartsOn: appSettings?.time.weekStartsOn ?? 'monday',
+        now,
+      }),
+    [blocks, focusSessions, goals, tasks, todayKey, appSettings?.time.weekStartsOn, now],
+  );
+  const selectedReport = reports.find((report) => report.id === coachReportId) ?? null;
 
   useEffect(() => {
     if (syncs.length > 0) return;
@@ -215,6 +275,31 @@ export function CoachPage() {
   }, [coachFocusNonce]);
 
   useEffect(() => {
+    if (coachReportId && reportsQuery.isSuccess && !reportsQuery.isFetching && !selectedReport) setCoachReportId(null);
+  }, [coachReportId, reportsQuery.isSuccess, reportsQuery.isFetching, selectedReport, setCoachReportId]);
+
+  useEffect(() => {
+    if (coachVoiceNonce > 0 && !recordingRef.current) void recorder.start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coachVoiceNonce]);
+
+  const selectedReportId = selectedReport?.id ?? null;
+  useEffect(() => {
+    if (!selectedReportId) return;
+    let cancelled = false;
+    void markReportNoticeRead(store, selectedReportId, new Date()).then(async (updated) => {
+      if (updated && !cancelled) await queryClient.invalidateQueries({ queryKey: ['notices'] });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedReportId, store, queryClient]);
+
+  useEffect(() => {
+    if (recorder.error) toast(recorder.error);
+  }, [recorder.error]);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ block: 'end' });
   }, [messages.length, selectedThreadId]);
 
@@ -226,7 +311,67 @@ export function CoachPage() {
     setSelectedThreadId(null);
     setCoachHandoff(null);
     setInput('');
+    setAttachments([]);
     inputRef.current?.focus();
+  };
+
+  const addPhotos = async (files: File[]) => {
+    if (files.length === 0) return;
+    let photoCount = attachments.filter((attachment) => attachment.kind === 'photo').length;
+    const added: JournalAttachment[] = [];
+    for (const file of files) {
+      if (photoCount >= MAX_PHOTOS) {
+        toast('You can attach up to 4 photos.');
+        break;
+      }
+      try {
+        added.push(await fileToPhotoAttachment(file));
+        photoCount += 1;
+      } catch {
+        toast("Couldn't read that photo.");
+      }
+    }
+    if (added.length > 0) setAttachments((current) => [...current, ...added]);
+  };
+
+  const toggleRecording = async () => {
+    if (transcribing) return;
+    if (!recorder.recording) {
+      await recorder.start();
+      return;
+    }
+    const recording = await recorder.stop();
+    if (!recording) return;
+    if (dictationReady && transcription) {
+      setTranscribing(true);
+      try {
+        const text = await transcribeAudio({
+          audio: recording.blob,
+          fileName: recording.fileName,
+          mimeType: recording.mimeType,
+          settings: transcription,
+        });
+        setInput((current) => (current.trim() ? `${current.trim()} ${text}` : text));
+        toast('Dictation added');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Couldn't transcribe that recording.";
+        if (recording.attachment) {
+          setAttachments((current) => [...current, recording.attachment as JournalAttachment]);
+          toast(`${message} Saved as a voice note instead.`);
+        } else {
+          toast(message);
+        }
+      } finally {
+        setTranscribing(false);
+      }
+      return;
+    }
+    if (recording.attachment) {
+      setAttachments((current) => [...current, recording.attachment as JournalAttachment]);
+      toast('Saved as a voice note');
+    } else {
+      toast('That recording is too large to save as a voice note.');
+    }
   };
 
   const runSync = async (kind: 'daily' | 'weekly', syncId?: string) => {
@@ -246,19 +391,26 @@ export function CoachPage() {
 
   const sendPrompt = async (raw: string) => {
     const prompt = raw.trim();
-    if (!prompt || sending) return;
+    if ((!prompt && attachments.length === 0) || sending) return;
     setSending(true);
     try {
       if (activeSync) {
         const result = await answerSync(store, activeSync.id, prompt, new Date());
         setInput('');
+        setAttachments([]);
         setCoachHandoff(null);
         await refresh();
         if (result.completed) toast('Sync complete');
         return;
       }
-      const result = await askCoach(store, { threadId: selectedThread?.id ?? null, prompt, now: new Date() });
+      const result = await askCoach(store, {
+        threadId: selectedThread?.id ?? null,
+        prompt,
+        attachments,
+        now: new Date(),
+      });
       setInput('');
+      setAttachments([]);
       setCoachHandoff(null);
       if (result.reply.action === 'startDailySync' || result.reply.action === 'startWeeklySync') {
         const kind = result.reply.action === 'startDailySync' ? 'daily' : 'weekly';
@@ -360,6 +512,107 @@ export function CoachPage() {
             <Plus className="size-3.5" aria-hidden="true" />
             New conversation
           </button>
+
+          {weeklyCta ? (
+            <section
+              aria-label="Weekly review"
+              data-testid="weekly-review-cta"
+              className="flex flex-col gap-2 rounded-lg border border-border bg-coach-surface p-2.5"
+            >
+              <p className="text-caption text-coach-text">{weeklyCta.detail}</p>
+              <button
+                type="button"
+                disabled={syncStarting}
+                onClick={() => void runSync('weekly', weeklyCta.syncId)}
+                className="h-7 w-fit rounded-full bg-primary px-3 text-caption font-medium text-primary-foreground transition-colors hover:bg-primary-hover disabled:opacity-40"
+              >
+                {weeklyCta.label}
+              </button>
+            </section>
+          ) : null}
+
+          {kickoff && kickoff.status !== 'completed' ? (
+            <section aria-label="Coaching kickoff" className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface-1 p-2.5">
+              <p className="text-caption font-medium text-foreground">Coaching kickoff</p>
+              <p className="text-caption text-muted-foreground">Set up your season and Coach syncs in 5–10 minutes.</p>
+              <button
+                type="button"
+                onClick={() => setKickoffOpen(true)}
+                className="h-7 w-fit rounded-full border border-border bg-card px-3 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+              >
+                {kickoff.status === 'not_started' ? 'Start kickoff' : 'Continue kickoff'}
+              </button>
+            </section>
+          ) : null}
+
+          <section aria-label="Reports" className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-caption font-medium text-muted-foreground">Reports</h2>
+              <button
+                type="button"
+                onClick={() => setNewReportOpen(true)}
+                className="inline-flex h-7 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+              >
+                <FileText className="size-3" aria-hidden="true" />
+                New report
+              </button>
+            </div>
+            {reports.length === 0 ? (
+              <p className="text-caption text-muted-foreground">
+                No reports yet. Paste a meeting transcript or writing draft to get a coach read.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {reports.slice(0, 6).map((report) => (
+                  <li key={report.id}>
+                    <button
+                      type="button"
+                      onClick={() => setCoachReportId(report.id)}
+                      className="flex w-full flex-col items-start rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-hover"
+                    >
+                      <span className="w-full truncate text-caption font-medium text-foreground">{report.title}</span>
+                      <span className="text-caption text-muted-foreground">{reportKindLabel(report.kind)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section aria-label="Compass" className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface-1 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-caption font-medium text-muted-foreground">Compass</h2>
+              <button
+                type="button"
+                onClick={() => setCompassOpen(true)}
+                className="inline-flex h-7 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-caption font-medium text-foreground transition-colors hover:bg-hover"
+              >
+                <Compass className="size-3" aria-hidden="true" />
+                Open Compass
+              </button>
+            </div>
+            {energy.hasData ? (
+              <div className="flex flex-col gap-1 text-caption text-foreground">
+                {energy.energizers.length > 0 ? (
+                  <p>
+                    <span className="font-medium">Gives you energy:</span> {energy.energizers.slice(0, 2).join(', ')}
+                  </p>
+                ) : null}
+                {energy.drainers.length > 0 ? (
+                  <p>
+                    <span className="font-medium">Drains your energy:</span> {energy.drainers.slice(0, 2).join(', ')}
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-caption text-muted-foreground">Rate focus sessions to unlock energy insights.</p>
+            )}
+            {assessments[0] ? (
+              <p className="text-caption text-muted-foreground">{assessments[0].summary}</p>
+            ) : (
+              <p className="text-caption text-muted-foreground">No Compass check-in yet.</p>
+            )}
+          </section>
 
           <section aria-label="Coach syncs" className="flex flex-col gap-2">
             <h2 className="text-caption font-medium text-muted-foreground">Syncs</h2>
@@ -600,6 +853,27 @@ export function CoachPage() {
                           : 'border border-border bg-surface-1 text-foreground',
                       )}
                     >
+                      {message.attachments.length > 0 ? (
+                        <div className="mb-2 flex flex-col gap-1.5">
+                          {message.attachments.map((attachment) =>
+                            attachment.kind === 'photo' ? (
+                              <img
+                                key={attachment.id}
+                                src={attachment.dataUrl}
+                                alt={attachment.name || 'Shared photo'}
+                                className="max-h-48 w-full rounded-xl object-cover"
+                              />
+                            ) : (
+                              <div key={attachment.id} className="flex flex-col gap-1">
+                                <audio controls src={attachment.dataUrl} className="w-full" />
+                                {attachment.transcript ? (
+                                  <p className="text-caption opacity-80">{attachment.transcript}</p>
+                                ) : null}
+                              </div>
+                            ),
+                          )}
+                        </div>
+                      ) : null}
                       <p className="whitespace-pre-wrap">{message.body}</p>
                       {message.role === 'coach' ? (
                         <p className="mt-1 text-caption text-muted-foreground">
@@ -642,7 +916,62 @@ export function CoachPage() {
                 {activeSync.kind === 'daily' ? 'Daily sync' : 'Weekly sync'} · answer to continue
               </p>
             ) : null}
+            {attachments.length > 0 ? (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {attachments.map((attachment) => (
+                  <div key={attachment.id} className="relative">
+                    {attachment.kind === 'photo' ? (
+                      <img
+                        src={attachment.dataUrl}
+                        alt={attachment.name || 'Attached photo'}
+                        className="size-14 rounded-lg object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-14 items-center rounded-lg border border-border px-2 text-caption text-foreground">
+                        Voice note
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Remove attachment ${attachment.name || 'voice note'}`}
+                      onClick={() => setAttachments((current) => current.filter((item) => item.id !== attachment.id))}
+                      className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground"
+                    >
+                      <X className="size-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {recorder.recording ? (
+              <p role="status" className="mb-1.5 flex items-center gap-1.5 text-caption text-destructive">
+                <span className="size-2 animate-pulse rounded-full bg-destructive" />
+                Recording voice note… {formatElapsed(recorder.elapsedMs)}
+              </p>
+            ) : null}
+            {transcribing ? <p className="mb-1.5 text-caption text-muted-foreground">Transcribing…</p> : null}
             <div className="flex items-end gap-2 rounded-2xl border border-border bg-surface-1 p-2">
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                aria-label="Photo file"
+                className="hidden"
+                onChange={(event) => {
+                  void addPhotos(Array.from(event.target.files ?? []));
+                  event.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                aria-label="Attach photo"
+                disabled={sending || recorder.recording || transcribing}
+                onClick={() => photoInputRef.current?.click()}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-hover hover:text-foreground disabled:opacity-40"
+              >
+                <ImagePlus className="size-4" aria-hidden="true" />
+              </button>
               <textarea
                 ref={inputRef}
                 aria-label="Talk to your coach"
@@ -661,16 +990,25 @@ export function CoachPage() {
               />
               <button
                 type="button"
-                aria-label="Talk to Coach"
-                onClick={() => toast("Voice input isn't available in the local-first clone yet.")}
-                className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
+                aria-label={recorder.recording ? 'Stop voice input' : 'Talk to Coach'}
+                disabled={transcribing || sending}
+                onClick={() => void toggleRecording()}
+                className={
+                  recorder.recording
+                    ? 'flex size-8 shrink-0 items-center justify-center rounded-full bg-destructive text-destructive-foreground transition-colors disabled:opacity-40'
+                    : 'flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-hover hover:text-foreground disabled:opacity-40'
+                }
               >
-                <Mic className="size-4" aria-hidden="true" />
+                {recorder.recording ? (
+                  <Square className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <Mic className="size-4" aria-hidden="true" />
+                )}
               </button>
               <button
                 type="button"
                 aria-label="Send"
-                disabled={!input.trim() || sending}
+                disabled={(!input.trim() && attachments.length === 0) || sending || recorder.recording || transcribing}
                 onClick={() => void sendPrompt(input.trim() === '/' ? 'Set up a loop' : input)}
                 className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary-hover disabled:pointer-events-none disabled:opacity-40"
               >
@@ -683,6 +1021,17 @@ export function CoachPage() {
           </div>
         </div>
       </div>
+      <NewReportDialog
+        open={newReportOpen}
+        onClose={() => setNewReportOpen(false)}
+        onCreated={(report) => {
+          setNewReportOpen(false);
+          setCoachReportId(report.id);
+        }}
+      />
+      <ReportDetailDialog report={selectedReport} onClose={() => setCoachReportId(null)} onChanged={() => void refresh()} />
+      <CompassDialog open={compassOpen} onClose={() => setCompassOpen(false)} />
+      <KickoffDialog open={kickoffOpen} onClose={() => setKickoffOpen(false)} />
     </section>
   );
 }
