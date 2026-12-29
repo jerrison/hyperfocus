@@ -413,6 +413,7 @@ test('drives Stack row shortcuts and block keyboard shortcuts', async () => {
   await calendarHeading(page).click();
   const doneChip = page.locator('[data-stack-task-id]').filter({ hasText: 'Stack done task' });
   await doneChip.hover();
+  await page.waitForTimeout(100);
   await page.keyboard.press('Enter');
   await waitForStore(session, (value) => {
     const tasks = Object.values(value.collections.tasks ?? {});
@@ -420,6 +421,7 @@ test('drives Stack row shortcuts and block keyboard shortcuts', async () => {
   });
   await expect(doneChip).toHaveClass(/line-through/);
   await doneChip.hover();
+  await page.waitForTimeout(100);
   await page.keyboard.press('p');
   await page.keyboard.press('f');
   await expect(page.getByRole('region', { name: 'Focus timer' })).toHaveCount(0);
@@ -429,11 +431,13 @@ test('drives Stack row shortcuts and block keyboard shortcuts', async () => {
     const blocks = Object.values(value.collections.blocks ?? {});
     return !blocks.some((block) => block.taskId === target?.id);
   });
+  await calendarHeading(page).hover();
 
   await addStackTask(page, 'Stack remove task');
   await calendarHeading(page).click();
   const removeChip = page.locator('[data-stack-task-id]').filter({ hasText: 'Stack remove task' });
   await removeChip.hover();
+  await page.waitForTimeout(100);
   await page.keyboard.press('Backspace');
   await waitForStore(session, (value) => {
     const tasks = Object.values(value.collections.tasks ?? {});
@@ -443,6 +447,7 @@ test('drives Stack row shortcuts and block keyboard shortcuts', async () => {
   await addStackTask(page, 'Stack focus task');
   const focusChip = page.locator('[data-stack-task-id]').filter({ hasText: 'Stack focus task' });
   await focusChip.hover();
+  await page.waitForTimeout(100);
   await page.keyboard.press('f');
   await expect(page.getByRole('region', { name: 'Focus timer' })).toBeVisible();
   await waitForStore(session, (value) => {
@@ -456,6 +461,7 @@ test('drives Stack row shortcuts and block keyboard shortcuts', async () => {
   await expect(summary).toBeVisible();
   await summary.getByRole('button', { name: 'Close' }).click();
   await expect(summary).toBeHidden();
+  await calendarHeading(page).hover();
 
   await scrollGrid(page, 16 * 72 - 300);
   await createBlockAt(page, today, 16);
@@ -464,11 +470,13 @@ test('drives Stack row shortcuts and block keyboard shortcuts', async () => {
     const blocks = Object.values(value.collections.blocks ?? {});
     return blocks.some((block) => block.title === 'New block' && block.isCompleted === true);
   });
+  await expect(page.getByRole('button', { name: 'Reopen New block', exact: true })).toBeVisible();
   await page.keyboard.press('Enter');
   await waitForStore(session, (value) => {
     const blocks = Object.values(value.collections.blocks ?? {});
     return blocks.some((block) => block.title === 'New block' && block.isCompleted === false);
   });
+  await expect(page.getByRole('button', { name: 'Complete New block', exact: true })).toBeVisible();
   await page.keyboard.press('Backspace');
   await waitForStore(session, (value) => {
     const blocks = Object.values(value.collections.blocks ?? {});

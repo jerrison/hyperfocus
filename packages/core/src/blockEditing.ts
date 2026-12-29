@@ -227,39 +227,23 @@ function ensureRecurrenceIncludesDate(rule: string, dateKey: DateKey): string {
   return parts.join(';');
 }
 
-function shiftRecurrenceWeekdays(rule: string, deltaDays: number): string {
+function shiftContainedWeekdays(rule: string, deltaDays: number, affectedDates: readonly DateKey[]): string {
   const normalized = normalizeRecurrenceRule(rule);
   const parsed = parseRecurrence(normalized);
   if (!parsed || parsed.frequency !== 'weekly' || !parsed.weekdays) return normalized;
   const shift = ((deltaDays % 7) + 7) % 7;
   if (shift === 0) return normalized;
+  const affectedWeekdays = new Set(affectedDates.map((date) => fromDateKey(date).getDay()));
   const codes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-  const weekdays = [...new Set(parsed.weekdays.map((day) => (day + shift) % 7))].sort((a, b) => a - b);
+  const weekdays = [
+    ...new Set(parsed.weekdays.map((day) => (affectedWeekdays.has(day) ? (day + shift) % 7 : day))),
+  ].sort((a, b) => a - b);
   const parts = normalized
     .split(';')
     .map((part) => part.trim())
     .filter(Boolean)
     .filter((part) => !/^BYDAY=/i.test(part));
   parts.push(`BYDAY=${weekdays.map((day) => codes[day]).join(',')}`);
-  return parts.join(';');
-}
-
-function intersectRecurrenceWeekdays(rule: string, otherRule: string | null): string {
-  if (!otherRule) return rule;
-  const parsed = parseRecurrence(rule);
-  const other = parseRecurrence(otherRule);
-  if (!parsed || !other || parsed.frequency !== 'weekly' || other.frequency !== 'weekly') return rule;
-  if (!parsed.weekdays || !other.weekdays) return rule;
-  const otherWeekdays = other.weekdays;
-  const weekdays = parsed.weekdays.filter((day) => otherWeekdays.includes(day));
-  if (weekdays.length === 0) return rule;
-  const codes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
-  const parts = normalizeRecurrenceRule(rule)
-    .split(';')
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .filter((part) => !/^BYDAY=/i.test(part));
-  parts.push(`BYDAY=${weekdays.sort((a, b) => a - b).map((day) => codes[day]).join(',')}`);
   return parts.join(';');
 }
 
@@ -623,12 +607,10 @@ export function applyContainedBlockMoves(
       : expandBlock(protectedBlock, affectedStart, affectedEnd)
           .filter((occurrence) => occurrence.block.id === protectedBlock.id)
           .map((occurrence) => occurrence.dateKey);
-  let movedProtectedRule: string | null = null;
   if (scope !== 'occurrence') {
     const movedProtected = applyBlockMove(protectedBlock, occurrenceDate, target, scope);
     const movedBlock = movedProtected.save.find((item) => item.id !== protectedBlock.id) ?? movedProtected.save[0];
     if (movedBlock) {
-      movedProtectedRule = movedBlock.recurrence;
       const mappedOccurrence = addDays(occurrenceDate, deltaDays);
       const movedStart = scope === 'series' ? addDays(mappedOccurrence, -366) : splitDate;
       const movedEnd = scope === 'series' ? addDays(mappedOccurrence, 366) : addDays(splitDate, 366);
@@ -638,6 +620,7 @@ export function applyContainedBlockMoves(
       affectedDates = affectedDates.filter((date) => movedDates.has(addDays(date, deltaDays)));
     }
   }
+  const affectedDateSet = new Set(affectedDates);
   const containedBlocks = new Map<BlockId, Block>();
   for (const dateKey of affectedDates) {
     for (const occurrence of expandBlocks([...blocks], dateKey, dateKey)) {
@@ -708,12 +691,22 @@ export function applyContainedBlockMoves(
     }
     const split = splitSeriesForFollowing(block, splitDate);
     if (!split) continue;
-    const newStart = shiftTimestamp(split.following.startTime, deltaDays, deltaMinutes);
-    const newEnd = shiftTimestamp(split.following.endTime, deltaDays, deltaMinutes);
+    let followingStartDate: DateKey | null = null;
+    for (const occurrence of expandBlock(block, splitDate, addDays(splitDate, 366))) {
+      const mappedDate = affectedDateSet.has(occurrence.dateKey)
+        ? addDays(occurrence.dateKey, deltaDays)
+        : occurrence.dateKey;
+      if (followingStartDate === null || mappedDate < followingStartDate) followingStartDate = mappedDate;
+    }
+    const startDate =
+      followingStartDate ?? dateKeyOfTimestamp(shiftTimestamp(split.following.startTime, deltaDays, 0));
+    const startMinutes = minutesOfDay(new Date(split.following.startTime)) + deltaMinutes;
+    const duration = Math.max(15, minutesBetween(split.following.startTime, split.following.endTime));
+    const newStart = timestampFor(startDate, startMinutes);
+    const newEnd = timestampFor(startDate, startMinutes + duration);
     const newStartDate = dateKeyOfTimestamp(newStart);
-    const shiftedRule = shiftRecurrenceWeekdays(split.following.recurrence ?? block.recurrence, deltaDays);
     const rule = ensureRecurrenceIncludesDate(
-      intersectRecurrenceWeekdays(shiftedRule, movedProtectedRule),
+      shiftContainedWeekdays(split.following.recurrence ?? block.recurrence, deltaDays, affectedDates),
       newStartDate,
     );
     const exceptions = split.following.recurrenceExceptions
