@@ -97,6 +97,7 @@ function fakeFrameWindow(options: {
       Object.assign(bounds, next);
     },
     getSize: () => [...size] as [number, number],
+    getContentSize: () => [...size] as [number, number],
     setContentSize: (width: number, height: number) => {
       calls.push(`content:${width}x${height}`);
       size[0] = width;

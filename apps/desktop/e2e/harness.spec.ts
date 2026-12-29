@@ -1,9 +1,11 @@
-import { expect, test } from '@playwright/test';
-import { launchApp, VIEWPORT, type AppSession } from './helpers';
+import { expect, test, type ElectronApplication } from '@playwright/test';
+import type { BlockId } from '@superfocus/core';
+import { createTodayBlock, desktopCommand, launchApp, VIEWPORT, waitForWindowVisible, type AppSession } from './helpers';
 
 const MAIN_WINDOW_TITLE = 'Superfocus';
 
 type Point = { x: number; y: number };
+type OverlayFrameCall = { method: string; url: string; title: string; visible: boolean };
 
 let session: AppSession | undefined;
 
@@ -73,29 +75,73 @@ test('does not resize the native main window during launch', async () => {
   expect(calls).toEqual([]);
 });
 
-test('does not move or resize overlay windows during launch', async () => {
-  session = await launchApp({
-    onLaunched: async (app) => {
-      await app.evaluate(({ BrowserWindow }) => {
-        const calls: Array<{ method: string; url: string; title: string }> = [];
-        (globalThis as { __overlayFrameCalls?: typeof calls }).__overlayFrameCalls = calls;
-        const proto = BrowserWindow.prototype;
-        for (const method of ['setBounds', 'setContentSize', 'setPosition'] as const) {
-          const original = proto[method] as (...args: unknown[]) => unknown;
-          (proto as unknown as Record<string, (...args: unknown[]) => unknown>)[method] = function (
-            this: InstanceType<typeof BrowserWindow>,
-            ...args: unknown[]
-          ) {
-            calls.push({ method, url: this.webContents.getURL(), title: this.getTitle() });
-            return original.apply(this, args);
-          };
-        }
-      });
-    },
+async function recordOverlayFrameCalls(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ BrowserWindow }) => {
+    const calls: OverlayFrameCall[] = [];
+    (globalThis as { __overlayFrameCalls?: typeof calls }).__overlayFrameCalls = calls;
+    const proto = BrowserWindow.prototype;
+    for (const method of ['setBounds', 'setContentSize', 'setPosition', 'setMinimumSize'] as const) {
+      const original = proto[method] as (...args: unknown[]) => unknown;
+      (proto as unknown as Record<string, (...args: unknown[]) => unknown>)[method] = function (
+        this: InstanceType<typeof BrowserWindow>,
+        ...args: unknown[]
+      ) {
+        calls.push({ method, url: this.webContents.getURL(), title: this.getTitle(), visible: this.isVisible() });
+        return original.apply(this, args);
+      };
+    }
   });
+}
+
+async function readOverlayState(app: ElectronApplication): Promise<{
+  calls: OverlayFrameCall[];
+  windows: Array<{ url: string; title: string; visible: boolean }>;
+}> {
+  return app.evaluate(({ BrowserWindow }) => ({
+    calls: (globalThis as { __overlayFrameCalls?: OverlayFrameCall[] }).__overlayFrameCalls ?? [],
+    windows: BrowserWindow.getAllWindows().map((window) => ({
+      url: window.webContents.getURL(),
+      title: window.getTitle(),
+      visible: window.isVisible(),
+    })),
+  }));
+}
+
+test('does not move or resize overlay windows during launch', async () => {
+  session = await launchApp({ onLaunched: recordOverlayFrameCalls });
   await session.page.waitForTimeout(1500);
-  const calls = await session.app.evaluate(
-    () => (globalThis as { __overlayFrameCalls?: unknown[] }).__overlayFrameCalls ?? [],
-  );
-  expect(calls).toEqual([]);
+  const state = await readOverlayState(session.app);
+  expect(state.windows.some((window) => window.url.includes('mini/index.html'))).toBe(true);
+  expect(state.windows.some((window) => window.url.includes('reminder/index.html'))).toBe(true);
+  expect(state.calls).toEqual([]);
+});
+
+test('does not change hidden overlay window frames when relaunching into a running focus session', async () => {
+  const first = await launchApp();
+  const userDataDir = first.userDataDir;
+  let started = false;
+  try {
+    const { blockId } = await createTodayBlock(first.page, {
+      title: 'Restored focus block',
+      startMinutesFromNow: 0,
+      durationMinutes: 30,
+    });
+    await desktopCommand(first.page, { type: 'startBlock', blockId: blockId as BlockId });
+    await waitForWindowVisible(first.app, 'Focus Timer');
+    started = true;
+  } finally {
+    await first.close();
+    if (!started) await first.cleanup();
+  }
+
+  session = await launchApp({ userDataDir, onLaunched: recordOverlayFrameCalls });
+  await session.page.waitForTimeout(1500);
+  await expect
+    .poll(async () => {
+      const state = await readOverlayState(session!.app);
+      return state.windows.some((window) => window.url.includes('mini/index.html') && window.visible);
+    })
+    .toBe(true);
+  const state = await readOverlayState(session.app);
+  expect(state.calls.filter((call) => !call.visible)).toEqual([]);
 });

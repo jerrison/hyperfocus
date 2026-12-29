@@ -11,8 +11,8 @@ const harness = vi.hoisted(() => {
     visible = false;
     destroyed = false;
     loading = true;
-    contentSizeCalls: Array<[number, number]> = [];
-    positionCalls: Array<[number, number, boolean]> = [];
+    contentSizeCalls: Array<{ width: number; height: number; visible: boolean }> = [];
+    positionCalls: Array<{ x: number; y: number; animate: boolean; visible: boolean }> = [];
     sent: Array<{ channel: string; payload: unknown }> = [];
     loadListeners: Array<() => void> = [];
     listeners = new Map<string, Array<() => void>>();
@@ -55,18 +55,22 @@ const harness = vi.hoisted(() => {
       return [this.bounds.width, this.bounds.height];
     }
 
+    getContentSize(): [number, number] {
+      return [this.bounds.width, this.bounds.height];
+    }
+
     getPosition(): [number, number] {
       return [this.bounds.x, this.bounds.y];
     }
 
     setContentSize(width: number, height: number): void {
-      this.contentSizeCalls.push([width, height]);
+      this.contentSizeCalls.push({ width, height, visible: this.visible });
       this.bounds.width = width;
       this.bounds.height = height;
     }
 
-    setPosition(x: number, y: number, animate: boolean): void {
-      this.positionCalls.push([x, y, animate]);
+    setPosition(x: number, y: number, animate = false): void {
+      this.positionCalls.push({ x, y, animate, visible: this.visible });
       this.bounds.x = x;
       this.bounds.y = y;
     }
@@ -178,16 +182,32 @@ describe('ReminderWindowController', () => {
     controller.resize({ width: 380, height: 96 });
     expect(window.visible).toBe(true);
     expect(window.contentSizeCalls).toEqual([]);
+    expect(window.positionCalls).toEqual([]);
 
     timerBounds = null;
     controller.resize({ width: 380, height: 140 });
-    expect(window.contentSizeCalls).toEqual([[380, 140]]);
-    expect(window.positionCalls).toEqual([[1332, 69, false]]);
+    expect(window.contentSizeCalls).toEqual([{ width: 380, height: 140, visible: true }]);
+    expect(window.positionCalls).toEqual([{ x: 1332, y: 69, animate: false, visible: true }]);
     expect(window.bounds).toEqual({ x: 1332, y: 69, width: 380, height: 140 });
 
     controller.resize({ width: 380, height: 140 });
-    expect(window.contentSizeCalls).toEqual([[380, 140]]);
-    expect(window.positionCalls).toEqual([[1332, 69, false]]);
+    expect(window.contentSizeCalls).toEqual([{ width: 380, height: 140, visible: true }]);
+    expect(window.positionCalls).toEqual([{ x: 1332, y: 69, animate: false, visible: true }]);
+  });
+
+  it('defers a taller hidden reminder until it is revealed', () => {
+    timerBounds = { x: 1392, y: 69, width: 320, height: 242 };
+    controller.show(NOTICE);
+    const window = harness.created[0]!;
+    expect(window.bounds).toEqual({ x: 1332, y: 321, width: 380, height: 96 });
+    window.finishLoad();
+
+    timerBounds = null;
+    controller.resize({ width: 380, height: 140 });
+    expect(window.visible).toBe(true);
+    expect(window.contentSizeCalls).toEqual([{ width: 380, height: 140, visible: true }]);
+    expect(window.positionCalls).toEqual([{ x: 1332, y: 69, animate: false, visible: true }]);
+    expect(window.bounds).toEqual({ x: 1332, y: 69, width: 380, height: 140 });
   });
 
   it('clamps the reported height to the reminder minimum', () => {
@@ -195,8 +215,9 @@ describe('ReminderWindowController', () => {
     const window = harness.created[0]!;
     window.finishLoad();
     controller.resize({ width: 380, height: 40 });
+    expect(window.visible).toBe(true);
     expect(window.contentSizeCalls).toEqual([]);
     controller.resize({ width: 380, height: 180 });
-    expect(window.contentSizeCalls).toEqual([[380, 180]]);
+    expect(window.contentSizeCalls).toEqual([{ width: 380, height: 180, visible: true }]);
   });
 });

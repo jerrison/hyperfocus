@@ -16,6 +16,7 @@ export class ReminderWindowController {
   #window: BrowserWindow | null = null;
   #latestData: ReminderWindowData | null = null;
   #pendingShow = false;
+  #pendingSize: { width: number; height: number } | null = null;
   #revealTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #getTimerBounds: () => Bounds | null;
 
@@ -73,8 +74,12 @@ export class ReminderWindowController {
     const window = this.getWindow();
     if (!window) return;
     const clamped = clampReminderSize(size);
-    setContentSizeIfChanged(window, clamped.width, clamped.height);
-    if (window.isVisible()) this.#position(window);
+    if (window.isVisible()) {
+      setContentSizeIfChanged(window, clamped.width, clamped.height);
+      this.#position(window);
+    } else {
+      this.#pendingSize = clamped;
+    }
     this.#revealIfPending();
   }
 
@@ -109,12 +114,15 @@ export class ReminderWindowController {
     this.#pendingShow = false;
     if (this.#revealTimer) clearTimeout(this.#revealTimer);
     this.#revealTimer = null;
-    this.#position(window);
     window.showInactive();
+    const pendingSize = this.#pendingSize;
+    this.#pendingSize = null;
+    if (pendingSize) setContentSizeIfChanged(window, pendingSize.width, pendingSize.height);
+    this.#position(window);
   }
 
   #position(window: BrowserWindow): void {
-    const size = window.getSize();
+    const size = window.getContentSize();
     const width = size[0] ?? REMINDER_WIDTH;
     const height = size[1] ?? REMINDER_MIN_HEIGHT;
     const position = this.#targetPosition({ width, height });

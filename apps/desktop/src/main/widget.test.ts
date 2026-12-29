@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ const harness = vi.hoisted(() => {
     focused = false;
     destroyed = false;
     ignoreMouse = false;
-    boundsCalls: Array<{ bounds: Rect; animate: boolean }> = [];
+    boundsCalls: Array<{ bounds: Rect; animate: boolean; visible: boolean }> = [];
     minSizeCalls: Array<[number, number]> = [];
     sent: Array<{ channel: string; payload: unknown }> = [];
     listeners = new Map<string, Array<() => void>>();
@@ -27,9 +27,10 @@ const harness = vi.hoisted(() => {
 
     constructor(
       readonly entry: string,
-      options: { x?: number; y?: number; width: number; height: number },
+      options: { x?: number; y?: number; width: number; height: number; minWidth?: number; minHeight?: number },
     ) {
       this.bounds = { x: options.x ?? 0, y: options.y ?? 0, width: options.width, height: options.height };
+      this.minSize = [options.minWidth ?? 0, options.minHeight ?? 0];
     }
 
     on(event: string, callback: () => void): void {
@@ -51,7 +52,7 @@ const harness = vi.hoisted(() => {
     }
 
     setBounds(next: Rect, animate = false): void {
-      this.boundsCalls.push({ bounds: { ...next }, animate });
+      this.boundsCalls.push({ bounds: { ...next }, animate, visible: this.visible });
       const resized = next.width !== this.bounds.width || next.height !== this.bounds.height;
       const moved = next.x !== this.bounds.x || next.y !== this.bounds.y;
       this.bounds = { ...next };
@@ -114,7 +115,10 @@ vi.mock('./windows', async (importOriginal) => {
   const actual = await importOriginal<typeof WindowsModule>();
   return {
     ...actual,
-    createOverlayWindow: (entry: string, options: { x?: number; y?: number; width: number; height: number }) => {
+    createOverlayWindow: (
+      entry: string,
+      options: { x?: number; y?: number; width: number; height: number; minWidth?: number; minHeight?: number },
+    ) => {
       const window = new harness.FakeWindow(entry, options);
       harness.created.push(window);
       return window;
@@ -140,11 +144,13 @@ afterEach(() => {
 });
 
 describe('WidgetController', () => {
-  it('creates the floating timer at its default position without calling setBounds', () => {
+  it('creates the floating timer at its default position with its minimum size and without calling setBounds', () => {
     controller.ensure();
     const window = harness.created[0]!;
     expect(window.entry).toBe('mini/index.html');
     expect(window.bounds).toEqual({ x: 1392, y: 69, width: 320, height: 96 });
+    expect(window.minSize).toEqual([320, 96]);
+    expect(window.minSizeCalls).toEqual([]);
     expect(window.boundsCalls).toEqual([]);
   });
 
@@ -159,7 +165,7 @@ describe('WidgetController', () => {
     controller.show();
     expect(window.visible).toBe(true);
     expect(window.boundsCalls).toEqual([
-      { bounds: { x: 1392, y: 69, width: 320, height: 242 }, animate: false },
+      { bounds: { x: 1392, y: 69, width: 320, height: 242 }, animate: false, visible: true },
     ]);
   });
 
@@ -172,6 +178,7 @@ describe('WidgetController', () => {
     controller.resize(226, 16);
     controller.resize(226, 16);
     expect(window.boundsCalls).toHaveLength(1);
+    expect(window.boundsCalls.every((call) => call.visible)).toBe(true);
 
     controller.setWidth(320);
     expect(window.boundsCalls).toHaveLength(1);
@@ -195,7 +202,7 @@ describe('WidgetController', () => {
 
     controller.show();
     expect(window.boundsCalls).toEqual([
-      { bounds: { x: 1416, y: 69, width: 320, height: 96 }, animate: false },
+      { bounds: { x: 1416, y: 69, width: 320, height: 96 }, animate: false, visible: true },
     ]);
   });
 
@@ -205,40 +212,79 @@ describe('WidgetController', () => {
     controller.show();
     controller.move(120, 140);
     controller.move(120, 140);
-    expect(window.boundsCalls).toEqual([{ bounds: { x: 120, y: 140, width: 320, height: 96 }, animate: false }]);
+    expect(window.boundsCalls).toEqual([
+      { bounds: { x: 120, y: 140, width: 320, height: 96 }, animate: false, visible: true },
+    ]);
   });
 
-  it('sets the minimum width once and applies a wider minimum only when shown', () => {
+  it('defers a hidden move and width change until shown and saves them', () => {
+    controller.ensure();
+    const window = harness.created[0]!;
+    controller.move(120, 140);
+    controller.setWidth(500);
+    expect(window.boundsCalls).toEqual([]);
+    expect(window.bounds).toEqual({ x: 1392, y: 69, width: 320, height: 96 });
+
+    controller.show();
+    expect(window.boundsCalls).toEqual([
+      { bounds: { x: 120, y: 140, width: 500, height: 96 }, animate: false, visible: true },
+    ]);
+
+    controller.hide();
+    controller.move(200, 220);
+    controller.setWidth(480);
+    expect(window.boundsCalls).toHaveLength(1);
+    controller.destroy();
+    const saved = JSON.parse(readFileSync(join(harness.userDataDir, 'floating-window-state.json'), 'utf8')) as {
+      x: number;
+      y: number;
+      width: number;
+    };
+    expect(saved).toEqual({ x: 200, y: 220, width: 480 });
+  });
+
+  it('sets the minimum width at creation and applies a wider minimum only when shown', () => {
     controller.ensure();
     const window = harness.created[0]!;
     controller.setMinWidth(320);
     controller.setMinWidth(320);
-    expect(window.minSizeCalls).toEqual([[320, 96]]);
+    expect(window.minSizeCalls).toEqual([]);
     expect(window.boundsCalls).toEqual([]);
 
     controller.setMinWidth(400);
-    expect(window.minSizeCalls).toEqual([
-      [320, 96],
-      [400, 96],
-    ]);
+    expect(window.minSizeCalls).toEqual([[400, 96]]);
     expect(window.boundsCalls).toEqual([]);
     controller.show();
     expect(window.boundsCalls).toEqual([
-      { bounds: { x: 1336, y: 69, width: 400, height: 96 }, animate: false },
+      { bounds: { x: 1336, y: 69, width: 400, height: 96 }, animate: false, visible: true },
     ]);
   });
 
   it('clamps an external resize only when it leaves the allowed bounds', () => {
     controller.ensure();
     const window = harness.created[0]!;
+    controller.show();
     window.bounds = { x: 1392, y: 69, width: 700, height: 300 };
     window.emit('resized');
     expect(window.boundsCalls).toEqual([
-      { bounds: { x: 1392, y: 69, width: 600, height: 300 }, animate: false },
+      { bounds: { x: 1392, y: 69, width: 600, height: 300 }, animate: false, visible: true },
     ]);
 
     window.bounds = { x: 1392, y: 69, width: 600, height: 300 };
     window.emit('resized');
     expect(window.boundsCalls).toHaveLength(1);
+  });
+
+  it('clamps a hidden external resize when the floating timer is shown', () => {
+    controller.ensure();
+    const window = harness.created[0]!;
+    window.bounds = { x: 1392, y: 69, width: 700, height: 300 };
+    window.emit('resized');
+    expect(window.boundsCalls).toEqual([]);
+
+    controller.show();
+    expect(window.boundsCalls).toEqual([
+      { bounds: { x: 1136, y: 69, width: 600, height: 300 }, animate: false, visible: true },
+    ]);
   });
 });

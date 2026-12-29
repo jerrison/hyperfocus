@@ -31,6 +31,8 @@ export interface OverlayWindowOptions {
   height: number;
   x?: number;
   y?: number;
+  minWidth?: number;
+  minHeight?: number;
   resizable?: boolean;
   movable?: boolean;
   focusable?: boolean;
@@ -58,7 +60,7 @@ export function setBoundsIfChanged(window: BrowserWindow, bounds: WindowBounds, 
 }
 
 export function setContentSizeIfChanged(window: BrowserWindow, width: number, height: number): boolean {
-  const [currentWidth, currentHeight] = window.getSize();
+  const [currentWidth, currentHeight] = window.getContentSize();
   if (currentWidth === width && currentHeight === height) return false;
   window.setContentSize(width, height);
   return true;
@@ -77,6 +79,8 @@ export function createOverlayWindow(entry: string, options: OverlayWindowOptions
     height: options.height,
     ...(options.x !== undefined ? { x: options.x } : {}),
     ...(options.y !== undefined ? { y: options.y } : {}),
+    ...(options.minWidth !== undefined ? { minWidth: options.minWidth } : {}),
+    ...(options.minHeight !== undefined ? { minHeight: options.minHeight } : {}),
     show: false,
     frame: false,
     transparent: true,

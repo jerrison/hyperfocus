@@ -14,7 +14,7 @@ const harness = vi.hoisted(() => {
     opacity = 1;
     loading = true;
     shadowInvalidations = 0;
-    boundsCalls: Array<{ bounds: Rect; animate: boolean }> = [];
+    boundsCalls: Array<{ bounds: Rect; animate: boolean; visible: boolean }> = [];
     sent: Array<{ channel: string; payload: unknown }> = [];
     loadListeners: Array<() => void> = [];
     listeners = new Map<string, Array<() => void>>();
@@ -59,7 +59,7 @@ const harness = vi.hoisted(() => {
     }
 
     setBounds(next: Rect, animate = false): void {
-      this.boundsCalls.push({ bounds: { ...next }, animate });
+      this.boundsCalls.push({ bounds: { ...next }, animate, visible: this.visible });
       this.bounds = { ...next };
     }
 
@@ -145,6 +145,7 @@ describe('SpotlightController', () => {
     expect(window.bounds).toEqual({ x: 628, y: 294, width: 480, height: 140 });
     expect(window.boundsCalls).toEqual([]);
     window.finishLoad();
+    expect(window.boundsCalls).toEqual([]);
     expect(window.visible).toBe(true);
     expect(window.focused).toBe(true);
     expect(window.opacity).toBe(0);
@@ -154,9 +155,24 @@ describe('SpotlightController', () => {
     expect(window.opacity).toBe(1);
   });
 
+  it('defers a resize reported while hidden until the spotlight is shown', () => {
+    controller.show('task');
+    const window = harness.created[0]!;
+    controller.resize(220, 480);
+    expect(window.boundsCalls).toEqual([]);
+    expect(window.bounds).toEqual({ x: 628, y: 294, width: 480, height: 140 });
+
+    window.finishLoad();
+    expect(window.visible).toBe(true);
+    expect(window.boundsCalls).toEqual([
+      { bounds: { x: 628, y: 294, width: 480, height: 220 }, animate: false, visible: true },
+    ]);
+  });
+
   it('moves the spotlight only when the cursor display changes between shows', () => {
     controller.show('task');
     const window = harness.created[0]!;
+    window.finishLoad();
     controller.hide();
     controller.show('journal');
     expect(window.boundsCalls).toEqual([]);
@@ -165,19 +181,20 @@ describe('SpotlightController', () => {
     harness.workArea = { x: 1736, y: 45, width: 1440, height: 900 };
     controller.show('task');
     expect(window.boundsCalls).toEqual([
-      { bounds: { x: 2216, y: 261, width: 480, height: 140 }, animate: false },
+      { bounds: { x: 2216, y: 261, width: 480, height: 140 }, animate: false, visible: true },
     ]);
   });
 
   it('skips a spotlight resize that does not change the bounds', () => {
     controller.show('coach');
     const window = harness.created[0]!;
+    window.finishLoad();
     controller.resize(140, 480);
     expect(window.boundsCalls).toEqual([]);
 
     controller.resize(200, 480);
     expect(window.boundsCalls).toEqual([
-      { bounds: { x: 628, y: 294, width: 480, height: 200 }, animate: false },
+      { bounds: { x: 628, y: 294, width: 480, height: 200 }, animate: false, visible: true },
     ]);
     controller.resize(200, 480);
     expect(window.boundsCalls).toHaveLength(1);
