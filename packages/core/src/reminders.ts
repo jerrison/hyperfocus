@@ -110,5 +110,7 @@ export function budgetHeadsUp(input: BudgetHeadsUpInput): BudgetHeadsUpResult | 
 
 export function desktopNoticeCtaLabel(type: NoticeType, route: string | null): string | null {
   if (!route) return null;
-  return type === 'meeting_report' || type === 'writing_report' ? 'View report' : 'Open';
+  return type === 'meeting_report' || type === 'writing_report' || type === 'weekly_report' || type === 'season_report'
+    ? 'View report'
+    : 'Open';
 }

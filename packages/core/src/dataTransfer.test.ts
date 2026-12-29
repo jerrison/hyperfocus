@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createBlockingPreset } from './blocking';
 import { createBudgetLimit } from './budget';
+import { generateCompassAssessment } from './compass';
 import { dataExportSummary, exportAllData, importAllData, parseDataExport, serializeDataExport } from './dataTransfer';
 import { createJournalEntry } from './journal';
+import { saveCoachKickoff } from './kickoff';
+import { createCoachTarget, ingestReport } from './reports';
 import { seedSampleData } from './seed';
 import {
   completeOnboarding,
@@ -37,6 +40,27 @@ describe('data export and import', () => {
     expect(await target.tasks.list()).toHaveLength(9);
     expect((await target.journalEntries.list()).some((entry) => entry.body === 'Exported note')).toBe(true);
     expect((await target.appSettings.get('app'))?.onboarding.sampleDataChoice).toBe('sample');
+  });
+
+  it('summarises coach depth collections in the export summary', async () => {
+    const store = createLocalStore(new MemoryStorageAdapter());
+    await ingestReport(store, {
+      kind: 'writing',
+      text: 'Can you review the launch plan by Friday?',
+      now: NOW,
+    });
+    await createCoachTarget(store, { label: 'Lead with the ask', source: 'writing_report', now: NOW });
+    await generateCompassAssessment(store, NOW);
+    await saveCoachKickoff(store, { status: 'later' });
+    const summary = dataExportSummary(await exportAllData(store, NOW));
+    expect(summary).toEqual(
+      expect.arrayContaining([
+        { label: 'Coach reports', count: 1 },
+        { label: 'Coaching loops', count: 1 },
+        { label: 'Compass assessments', count: 1 },
+        { label: 'Coach kickoff', count: 1 },
+      ]),
+    );
   });
 
   it('summarises blocking, budget and Top Thing collections', async () => {

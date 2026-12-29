@@ -156,6 +156,17 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | plan my day fits at most | 6 tasks | Match | `core/mechanics.test.ts`; `core/blockEditing.test.ts` plan-my-day cap; daily sync summary names the capped plan and omitted count |
 | length of a task without an estimate | 60 min | Match | `core/mechanics.test.ts` |
 
+## Coach depth (GTD-334)
+
+| Rule | Status | Evidence |
+| --- | --- | --- |
+| Live LLM provider is opt-in and calls only the configured OpenAI-compatible endpoint; photos are sent as image parts; unreachable providers fall back to local rules with a visible note | Accepted difference (local-first, ADR-0006) | `core/coachDepth.test.ts`; `ui/CoachDepth.test.tsx`; `e2e/coach-depth.spec.ts` (local fake HTTP endpoint and routed HTTPS endpoint); renderer CSP allows `https:` connections and `data:` audio; the mobile companion answers locally and does not call the provider |
+| Meeting and writing reports work from pasted transcripts/documents with local analysis, action items → tasks and coaching-loop grades; Fathom/Grain/Granola/Zoom/Gmail/Slack show an unavailable message pointing to Integrations | Accepted difference | `core/reports.test.ts`; `ui/CoachDepth.test.tsx`; `e2e/coach-depth.spec.ts` |
+| Weekly reports are created locally when a weekly sync completes; season reports are created locally on wrap and restart with a notice | Accepted difference | `core/reports.test.ts`; `ui/CoachDepth.test.tsx`; `ui/SeasonPage.test.tsx`; `e2e/coach-depth.spec.ts`; `e2e/season.spec.ts` |
+| Compass energy insights, assessments and recommendations use local rules (30-day ratings, patterns, goal time distribution excluding ritual blocks, occurrence-level coverage) | Accepted difference | `core/compass.test.ts`; `ui/CoachDepth.test.tsx`; `e2e/coach-depth.spec.ts` |
+| Coaching kickoff is a local conversation that schedules Coach syncs, saves memory and runs a first Compass assessment; Finish later resumes | Accepted difference | `core/kickoff.test.ts`; `ui/CoachDepth.test.tsx`; `e2e/coach-depth.spec.ts` |
+| Mobile report notifications are opt-in (off by default), respect hide-details generic copy, use content-mode ids and open `superfocus://report/<id>` | Accepted difference | `core/mobileReports.test.ts`; `ui/MobileApp.test.tsx`; `e2e/mobile.spec.ts`; `ReportNotificationPlannerTest`; `SuperfocusKitChecks` |
+
 ## Rules in words
 
 | Rule | Status | Evidence |
@@ -184,7 +195,7 @@ Run the checks with `pnpm test` (unit/component, includes `packages/core/src/mec
 | Note | Clone status |
 | --- | --- |
 | Accounts, syncing and links to other services need the original's servers | Not built — local-first (ADR-0001, ADR-0007); gap |
-| Coach is a small set of rules on this computer, not an AI model | Match — local coach by default; optional OpenAI-compatible provider is stored but not called in tests |
+| Coach is a small set of rules on this computer, not an AI model | Match — local coach by default; optional OpenAI-compatible provider is called only when configured, with a visible local fallback; E2E uses local fake endpoints |
 | Websites are not closed, only apps | Clone blocks websites best-effort via the managed hosts block and a generated MV3 extension (the original also ships a Chrome extension per HYPE-2); gap: real `/etc/hosts` admin prompt and loading the extension in a real browser are not exercised |
 | Helper looks every 0.3 s, so a closed app can flash up briefly | Match — `sffocuswatch.swift` polls every 0.3 s |
 | Original can have several named budgets; here one budget covers the whole list | Clone supports multiple named limits (better than the note); `core/budget.test.ts`; `ui/BlockingSettings.test.tsx`; `e2e/blocking.spec.ts` |

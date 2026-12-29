@@ -1,4 +1,6 @@
 import { addDays, dateKeyOfTimestamp, endOfWeekOn, fromDateKey, startOfWeekOn, timestampFor, toDateKey, type WeekStart } from './date';
+import { findFreeSlot } from './blockEditing';
+import { createWeeklyReport } from './reports';
 import {
   coachMemoryEntrySchema,
   coachMessageSchema,
@@ -57,6 +59,8 @@ export const COACH_SUGGESTIONS = [
   { id: 'plan', title: 'Plan my day', subtitle: 'Run a daily sync', prompt: 'Plan my day' },
   { id: 'review', title: 'Review my week', subtitle: 'Run a weekly sync', prompt: 'Review my week' },
   { id: 'change', title: 'Tell me what to change', subtitle: 'Propose a plan change', prompt: 'Tell me what to change' },
+  { id: 'tomorrow', title: 'Prepare for tomorrow', subtitle: 'Preview tomorrow and line up your first block', prompt: 'Prepare for tomorrow' },
+  { id: 'nextweek', title: 'Plan next week', subtitle: 'Pick what matters next week', prompt: 'Plan next week' },
 ] as const;
 
 export const COACH_LANGUAGES = [
@@ -776,6 +780,113 @@ function proposeChange(ctx: CoachContext): CoachProposal | null {
   return null;
 }
 
+function archivedGoalIdSet(ctx: CoachContext): Set<string> {
+  return new Set(ctx.goals.filter((goal) => goal.archived).map((goal) => goal.id));
+}
+
+function unscheduledOpenTasks(ctx: CoachContext): Task[] {
+  const archived = archivedGoalIdSet(ctx);
+  const scheduledTaskIds = new Set(
+    expandBlocks(ctx.blocks, ctx.todayKey, addDays(ctx.todayKey, 60))
+      .filter((occurrence) => occurrence.block.taskId !== null)
+      .map((occurrence) => occurrence.block.taskId),
+  );
+  return sortTasks(
+    ctx.tasks.filter(
+      (task) =>
+        task.completedAt === null &&
+        !task.isHabit &&
+        !scheduledTaskIds.has(task.id) &&
+        (!task.goalId || !archived.has(task.goalId)),
+    ),
+  );
+}
+
+function openOccurrencesBetween(ctx: CoachContext, start: DateKey, end: DateKey): BlockOccurrence[] {
+  const archived = archivedGoalIdSet(ctx);
+  return expandBlocks(ctx.blocks, start, end)
+    .filter(
+      (occurrence) =>
+        !occurrence.block.isCompleted &&
+        !occurrence.block.isAllDay &&
+        occurrence.block.type !== 'protected' &&
+        !(occurrence.block.goalId && archived.has(occurrence.block.goalId)),
+    )
+    .sort((a, b) => a.dateKey.localeCompare(b.dateKey) || a.startMinutes - b.startMinutes || a.block.id.localeCompare(b.block.id));
+}
+
+function describeBlocks(occurrences: readonly BlockOccurrence[], max = 4): string {
+  const shown = occurrences
+    .slice(0, max)
+    .map((occurrence) => `${formatMinutesLabel(occurrence.startMinutes)} ${occurrence.block.title}`)
+    .join(', ');
+  const rest = occurrences.length - Math.min(occurrences.length, max);
+  return rest > 0 ? `${shown} and ${rest} more` : shown;
+}
+
+function scheduleProposalForTask(ctx: CoachContext, task: Task, dateKey: DateKey): CoachProposal {
+  const duration = Math.min(240, Math.max(30, task.estimatedMinutes ?? 60));
+  const startMinutes = findFreeSlot(ctx.blocks, dateKey, duration, 9 * 60);
+  return {
+    id: proposalId(),
+    kind: 'createBlock',
+    title: `Schedule “${task.title}” on ${dateKey}`,
+    detail: `It has no block yet. I'll hold ${formatMinutesLabel(startMinutes)}–${formatMinutesLabel(startMinutes + duration)} on ${dateKey} for it.`,
+    status: 'pending',
+    payload: { taskId: task.id, dateKey, startMinutes, durationMinutes: duration },
+  };
+}
+
+export const WEEKLY_REVIEW_CUTOFF_HOUR = 14;
+
+export function effectiveSyncDayKey(now: Date, cutoffHour: number = WEEKLY_REVIEW_CUTOFF_HOUR): DateKey {
+  const key = toDateKey(now);
+  return now.getHours() < cutoffHour ? addDays(key, -1) : key;
+}
+
+export interface WeeklyReviewCta {
+  date: DateKey;
+  syncId: string;
+  label: string;
+  detail: string;
+}
+
+export function weeklyReviewCta(
+  syncs: readonly CoachSync[],
+  sessions: readonly SyncSession[],
+  now: Date = new Date(),
+): WeeklyReviewCta | null {
+  const weekly = syncs.find((sync) => sync.kind === 'weekly' && sync.enabled);
+  if (!weekly) return null;
+  const todayKey = toDateKey(now);
+  const effectiveKey = effectiveSyncDayKey(now);
+  const weekdays = weekly.weekdays.length > 0 ? weekly.weekdays : [0, 1, 2, 3, 4, 5, 6];
+  const [hours, minutes] = weekly.time.split(':').map(Number);
+  const syncMinutes = (hours ?? 0) * 60 + (minutes ?? 0);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  for (let offset = 0; offset < 8; offset += 1) {
+    const dateKey = addDays(effectiveKey, -offset);
+    const weekday = fromDateKey(dateKey).getDay();
+    if (!weekdays.includes(weekday)) continue;
+    if (dateKey === todayKey && nowMinutes < syncMinutes) return null;
+    const done = sessions.some(
+      (session) =>
+        session.kind === 'weekly' &&
+        session.status === 'completed' &&
+        session.date >= dateKey &&
+        session.date <= todayKey,
+    );
+    if (done) return null;
+    return {
+      date: dateKey,
+      syncId: weekly.id,
+      label: 'Review week',
+      detail: `Your weekly review for ${dateKey} is ready.`,
+    };
+  }
+  return null;
+}
+
 export function respondLocally(ctx: CoachContext, prompt: string): CoachReply {
   const text = prompt.trim();
   const lower = text.toLowerCase();
@@ -865,6 +976,75 @@ export function respondLocally(ctx: CoachContext, prompt: string): CoachReply {
       body: `Start with “${plan.nextUp.title}”${when}. It's the next open ${plan.nextUp.kind === 'block' ? 'block' : 'task'} on your plan.${memoryNote}`,
       suggestions: ['Plan my day', "How's my week going?", 'Tell me what to change'],
       proposal: null,
+      action: null,
+      memory: null,
+    };
+  }
+
+  if (/(prepare for tomorrow|plan tomorrow|tomorrow'?s plan)/i.test(lower)) {
+    const tomorrowKey = addDays(ctx.todayKey, 1);
+    const occurrences = openOccurrencesBetween(ctx, tomorrowKey, tomorrowKey);
+    const plannedTasks = ctx.tasks
+      .filter(
+        (task) =>
+          task.plannedFor === tomorrowKey &&
+          (task.isHabit ? !isTaskCompletedOn(task, tomorrowKey) : task.completedAt === null) &&
+          (!task.goalId || !archivedGoalIdSet(ctx).has(task.goalId)),
+      )
+      .sort((a, b) => (a.plannedOrder ?? 0) - (b.plannedOrder ?? 0) || a.order - b.order);
+    const openTask = unscheduledOpenTasks(ctx)[0] ?? null;
+    const parts: string[] = [];
+    parts.push(
+      occurrences.length > 0
+        ? `Tomorrow has ${occurrences.length} open ${occurrences.length === 1 ? 'block' : 'blocks'}: ${describeBlocks(occurrences)}.`
+        : 'Tomorrow has no blocks yet.',
+    );
+    if (plannedTasks.length > 0) {
+      parts.push(`Planned tasks: ${plannedTasks.slice(0, 3).map((task) => `“${task.title}”`).join(', ')}.`);
+    }
+    const proposal = openTask ? scheduleProposalForTask(ctx, openTask, tomorrowKey) : null;
+    if (proposal) parts.push(`Want me to hold a block for “${openTask?.title ?? ''}”? Keep it or skip it.`);
+    else if (occurrences.length === 0) parts.push('Tell me what’s on your plate and I’ll turn it into tasks.');
+    return {
+      intent: 'prepareTomorrow',
+      body: parts.join(' '),
+      suggestions: ['Plan next week', 'What should I do first?', "How's my week going?"],
+      proposal,
+      action: null,
+      memory: null,
+    };
+  }
+
+  if (/(plan next week|next week'?s plan|plan for next week|maximize next week)/i.test(lower)) {
+    const nextWeekStart = startOfWeekOn(addDays(ctx.todayKey, 7), ctx.weekStartsOn);
+    const nextWeekEnd = addDays(nextWeekStart, 6);
+    const occurrences = openOccurrencesBetween(ctx, nextWeekStart, nextWeekEnd);
+    const openTask = unscheduledOpenTasks(ctx)[0] ?? null;
+    const goalMinutes = new Map<string, number>();
+    for (const occurrence of occurrences) {
+      const goal = occurrence.block.goalId ? ctx.goals.find((item) => item.id === occurrence.block.goalId) : undefined;
+      if (!goal) continue;
+      goalMinutes.set(goal.name, (goalMinutes.get(goal.name) ?? 0) + Math.max(0, occurrence.endMinutes - occurrence.startMinutes));
+    }
+    const topGoal = [...goalMinutes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
+    const read = computeCoachRead(ctx);
+    const struggling = read.goalLines.find((line) => line.status !== 'on_track');
+    const parts: string[] = [];
+    parts.push(
+      occurrences.length > 0
+        ? `Next week (${nextWeekStart} to ${nextWeekEnd}) has ${occurrences.length} ${occurrences.length === 1 ? 'block' : 'blocks'} planned.`
+        : `Next week (${nextWeekStart} to ${nextWeekEnd}) is open.`,
+    );
+    if (topGoal) parts.push(`Most planned time goes to “${topGoal[0]}”.`);
+    if (struggling) parts.push(`“${struggling.goalName}” needs attention (${struggling.progress}% done).`);
+    const proposal = openTask ? scheduleProposalForTask(ctx, openTask, nextWeekStart) : null;
+    if (proposal) parts.push(`I can hold a block for “${openTask?.title ?? ''}” — keep it or skip it.`);
+    else parts.push('Pick one thing that matters and give it a real block.');
+    return {
+      intent: 'planNextWeek',
+      body: parts.join(' '),
+      suggestions: ['Review my week', 'Prepare for tomorrow', 'What should I do first?'],
+      proposal,
       action: null,
       memory: null,
     };
@@ -1120,9 +1300,15 @@ export async function applyCoachProposal(
   }
 }
 
+export interface CoachProviderMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  images?: { dataUrl: string; name?: string }[];
+}
+
 export interface CoachProviderRequest {
   system: string;
-  messages: { role: 'user' | 'assistant'; content: string }[];
+  messages: CoachProviderMessage[];
   settings: CoachProviderSettings;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
@@ -1152,7 +1338,19 @@ export const openAiCompatibleProvider: CoachProvider = {
         },
         body: JSON.stringify({
           model: settings.model.trim(),
-          messages: [{ role: 'system', content: request.system }, ...request.messages],
+          messages: [
+            { role: 'system', content: request.system },
+            ...request.messages.map((message) => ({
+              role: message.role,
+              content:
+                message.images && message.images.length > 0
+                  ? [
+                      { type: 'text', text: message.content || 'Shared a photo' },
+                      ...message.images.map((image) => ({ type: 'image_url', image_url: { url: image.dataUrl } })),
+                    ]
+                  : message.content,
+            })),
+          ],
           temperature: 0.4,
         }),
         signal: controller.signal,
@@ -1249,10 +1447,19 @@ export async function askCoach(store: LocalStore, input: AskCoachInput): Promise
 
   if (!input.localOnly && provider.mode === 'openai-compatible' && provider.baseUrl.trim() && provider.model.trim()) {
     try {
-      const history = (await getCoachMessages(store, thread.id)).slice(-12).map((message) => ({
-        role: message.role === 'user' ? ('user' as const) : ('assistant' as const),
-        content: message.body,
-      }));
+      const recentMessages = (await getCoachMessages(store, thread.id)).slice(-12);
+      let imageBudget = 4;
+      const history: CoachProviderMessage[] = new Array(recentMessages.length);
+      for (let index = recentMessages.length - 1; index >= 0; index -= 1) {
+        const message = recentMessages[index] as CoachMessage;
+        const photos = message.attachments.filter((attachment) => attachment.kind === 'photo').slice(0, imageBudget);
+        imageBudget -= photos.length;
+        history[index] = {
+          role: message.role === 'user' ? 'user' : 'assistant',
+          content: message.body,
+          ...(photos.length > 0 ? { images: photos.map((photo) => ({ dataUrl: photo.dataUrl, name: photo.name })) } : {}),
+        };
+      }
       const answer = await openAiCompatibleProvider.complete({
         system: buildCoachSystemPrompt(ctx),
         messages: history,
@@ -1493,6 +1700,37 @@ export async function answerSync(
   } else {
     const weekly = computeWeeklySummary(ctx);
     summary = `${weekly.text} Next week: ${answers[1]?.answer || 'keep what worked and change one thing'}.`;
+    const wentWell: string[] = [];
+    if (weekly.totalBlocks > 0) {
+      wentWell.push(
+        `You finished ${weekly.completedBlocks} of ${weekly.totalBlocks} blocks this week (${weekly.focusScore}% follow-through).`,
+      );
+    }
+    if (answers[0]?.answer) wentWell.push(`What worked: ${answers[0].answer}`);
+    if (weekly.bestDay) {
+      wentWell.push(`Your best focus day was ${weekly.bestDay.dateKey} with ${weekly.bestDay.minutes} focused minutes.`);
+    }
+    if (wentWell.length === 0) wentWell.push('You made time to review your week.');
+    const notWell: string[] = [];
+    const slipped = weekly.totalBlocks - weekly.completedBlocks;
+    if (slipped > 0) notWell.push(`${slipped} ${slipped === 1 ? 'block' : 'blocks'} slipped this week.`);
+    if (weekly.openTasks > 0) {
+      notWell.push(`${weekly.openTasks} open ${weekly.openTasks === 1 ? 'task is' : 'tasks are'} still waiting.`);
+    }
+    const recommendations: string[] = [
+      `Next week: ${answers[1]?.answer || 'keep what worked and change one thing'}.`,
+    ];
+    if (weekly.topGoalName) recommendations.push(`Protect time for “${weekly.topGoalName}”.`);
+    else recommendations.push('Block one thing that matters next week.');
+    await createWeeklyReport(store, {
+      dateKey: session.date,
+      summary,
+      wentWell: wentWell.slice(0, 4),
+      notWell,
+      recommendations,
+      rawText: answers.map((entry) => `${entry.question} ${entry.answer}`).join('\n'),
+      now,
+    });
   }
   const updated = syncSessionSchema.parse({
     ...session,

@@ -95,6 +95,8 @@ async function launchWebApp(): Promise<{ page: Page; errors: string[] }> {
 
 test('the web build (mobile companion bundle) runs the companion flows', async () => {
   const { page, errors } = await launchWebApp();
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+  expect(csp).toMatch(/connect-src[^;]*https:/);
   await completeWelcome(page, 'sample');
 
   await expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible();

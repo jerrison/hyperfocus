@@ -5,9 +5,11 @@ import {
   activeSeason,
   applyGoalHandoff,
   createSeasonPlan,
+  createSeasonReportFromRecap,
   goalProgress,
   milestonesForGoal,
   seasonDayInfo,
+  seasonRecap,
   sortGoals,
   toDateKey,
   type Goal,
@@ -174,6 +176,11 @@ export function SeasonPage() {
     const updatedGoals = applyGoalHandoff(goals, input.handoff, now);
     for (const goal of updatedGoals) await store.goals.save(goal);
     if (active) {
+      if (!active.wrappedAt) {
+        const [blocks, focusSessions] = await Promise.all([store.blocks.list(), store.focusSessions.list()]);
+        const recap = seasonRecap({ season: active, goals: updatedGoals, tasks, milestones, blocks, focusSessions });
+        await createSeasonReportFromRecap(store, recap, now);
+      }
       await store.seasons.save({
         ...active,
         status: 'completed',

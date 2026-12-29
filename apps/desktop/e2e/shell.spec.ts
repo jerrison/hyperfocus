@@ -261,6 +261,11 @@ test('toggles the theme from the user menu and shows toasts from shell controls'
   await expect(page.locator('html')).not.toHaveClass(/dark/);
 
   await page.getByRole('button', { name: 'Kick off your Season', exact: true }).click();
+  const kickoff = page.getByRole('dialog', { name: 'Season kickoff' });
+  await expect(kickoff).toBeVisible();
+  await kickoff.getByRole('button', { name: 'Close kickoff', exact: true }).click();
+  await expect(kickoff).toBeHidden();
+  await navRail(page).getByRole('button', { name: 'Season', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Season', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Season', level: 1 })).toBeVisible();
   await setView(page, 'Day');
@@ -285,8 +290,8 @@ test('toggles the theme from the user menu and shows toasts from shell controls'
   await page.getByRole('button', { name: 'Chat with Coach /', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Coach', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Coach', level: 1 })).toBeVisible();
-  await page.getByRole('button', { name: 'Talk to Coach', exact: true }).click();
-  await expectToast(page, "Voice input isn't available in the local-first clone yet.");
+  await expect(page.getByRole('button', { name: 'Talk to Coach', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Attach photo', exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });

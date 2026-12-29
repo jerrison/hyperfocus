@@ -32,7 +32,13 @@ async function wrapAndClose(page: Page, activeSession: AppSession) {
   await expect(dialog).toHaveCount(0);
   await waitForStore(activeSession, (value) => {
     const seasons = Object.values(value.collections.seasons ?? {});
-    return seasons.some((season) => season.status === 'completed' && typeof season.wrappedAt === 'string');
+    const reports = Object.values(value.collections.coachReports ?? {});
+    const notices = Object.values(value.collections.notices ?? {});
+    return (
+      seasons.some((season) => season.status === 'completed' && typeof season.wrappedAt === 'string') &&
+      reports.some((report) => report.kind === 'season') &&
+      notices.some((notice) => notice.type === 'season_report')
+    );
   });
 }
 
@@ -59,9 +65,19 @@ test('shows the active season and wraps it into a completed season', async () =>
   await expect(region.getByRole('button', { name: 'Wrap season', exact: true })).toHaveCount(0);
   const store = await waitForStore(session, (value) => {
     const seasons = Object.values(value.collections.seasons ?? {});
-    return seasons.length === 1 && seasons[0]?.status === 'completed' && typeof seasons[0]?.wrappedAt === 'string';
+    const reports = Object.values(value.collections.coachReports ?? {});
+    return (
+      seasons.length === 1 &&
+      seasons[0]?.status === 'completed' &&
+      typeof seasons[0]?.wrappedAt === 'string' &&
+      reports.some((report) => report.kind === 'season')
+    );
   });
   expect(Object.keys(store.collections.seasons ?? {}).length).toBe(1);
+  const seasonReport = Object.values(store.collections.coachReports ?? {}).find((report) => report.kind === 'season');
+  expect(seasonReport?.title).toContain('Season report');
+  expect(seasonReport?.summary).toContain('ran 90 days');
+  expect(Object.values(store.collections.notices ?? {}).some((notice) => notice.type === 'season_report')).toBe(true);
 });
 
 test('plans a season from the empty state and creates an active season', async () => {
@@ -223,12 +239,20 @@ test('restarts the season with goal handoff and coach memory choice', async () =
 
   const store = await waitForStore(session, (value) => {
     const seasons = Object.values(value.collections.seasons ?? {});
-    return seasons.length === 2 && seasons.some((season) => season.status === 'active' && season.number === 2);
+    const reports = Object.values(value.collections.coachReports ?? {});
+    return (
+      seasons.length === 2 &&
+      seasons.some((season) => season.status === 'active' && season.number === 2) &&
+      reports.some((report) => report.kind === 'season')
+    );
   });
   const seasons = Object.values(store.collections.seasons ?? {});
   const active = seasons.find((season) => season.status === 'active');
   expect(active?.keepCoachMemory).toBe(false);
   expect(seasons.filter((season) => season.status === 'completed').length).toBe(1);
+  const seasonReport = Object.values(store.collections.coachReports ?? {}).find((report) => report.kind === 'season');
+  expect(seasonReport?.summary).toContain('of 5 tasks');
+  expect(Object.values(store.collections.notices ?? {}).some((notice) => notice.type === 'season_report')).toBe(true);
   const goals = Object.values(store.collections.goals ?? {});
   const byName = (name: string) => goals.find((goal) => goal.name === name);
   expect(byName("Get parents' OK for a limited PMT trial")?.completedAt).not.toBeNull();
@@ -279,7 +303,7 @@ test('starts planning the next season from the wrap flow with current goals pres
   });
 });
 
-test('kicks off season planning from the top bar when there is no active season', async () => {
+test('kicks off coaching from the top bar and season planning from the Season page when there is no active season', async () => {
   session = await launchApp();
   const { page } = session;
   const region = await openSeason(page);
@@ -287,6 +311,12 @@ test('kicks off season planning from the top bar when there is no active season'
   await expect(region.getByRole('heading', { name: "Let's kick off your Season" })).toBeVisible();
 
   await page.getByRole('banner').getByRole('button', { name: 'Kick off your Season', exact: true }).click();
+  const kickoff = page.getByRole('dialog', { name: 'Season kickoff' });
+  await expect(kickoff).toBeVisible();
+  await kickoff.getByRole('button', { name: 'Close kickoff', exact: true }).click();
+  await expect(kickoff).toHaveCount(0);
+
+  await region.getByRole('button', { name: 'Kick off your Season', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Plan your season' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('Step 1 of 7');

@@ -76,6 +76,16 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let userInfo = response.notification.request.content.userInfo
+        let notificationIdentifier = response.notification.request.identifier
+        if notificationIdentifier.hasPrefix(ReportNotificationPlanner.identifierPrefix),
+           let reportUrl = userInfo["url"] as? String,
+           !reportUrl.isEmpty {
+            center.removeDeliveredNotifications(withIdentifiers: [notificationIdentifier])
+            SuperfocusStore.shared.setPendingIntent(PendingIntent(action: "openUrl", url: reportUrl))
+            SuperfocusNativePlugin.dispatchIntent()
+            completionHandler()
+            return
+        }
         let blockId = userInfo["blockId"] as? String ?? ""
         let occurrenceDate = userInfo["occurrenceDate"] as? String ?? ""
         let startMinutes = userInfo["startMinutes"] as? Int ?? 0

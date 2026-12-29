@@ -1,4 +1,4 @@
-import type { MobileIntent, MobileReminder, WidgetSnapshot } from '@superfocus/core';
+import type { MobileIntent, MobileReminder, MobileReportNotification, WidgetSnapshot } from '@superfocus/core';
 
 export type NativePlatform = 'ios' | 'android' | 'web';
 
@@ -77,6 +77,7 @@ export interface MobileNative {
   updateWidgets(snapshot: WidgetSnapshot): Promise<void>;
   updateLiveActivity(state: NativeLiveActivityState): Promise<void>;
   scheduleReminders(reminders: MobileReminder[], blockIds: string[], options?: { hideDetails?: boolean }): Promise<void>;
+  scheduleReportNotifications(notifications: MobileReportNotification[]): Promise<void>;
   getLaunchIntent(): Promise<MobileIntent | null>;
   vibrate(ms?: number): Promise<void>;
   exitApp(): Promise<void>;
@@ -102,6 +103,7 @@ interface CapacitorPluginLike {
   updateWidgets?: (options: { snapshot: WidgetSnapshot }) => Promise<void>;
   updateLiveActivity?: (options: NativeLiveActivityState) => Promise<void>;
   scheduleReminders?: (options: { reminders: MobileReminder[]; blockIds: string[]; hideDetails?: boolean }) => Promise<void>;
+  scheduleReportNotifications?: (options: { notifications: MobileReportNotification[] }) => Promise<void>;
   getLaunchIntent?: () => Promise<MobileIntent | null>;
   vibrate?: (options?: { ms?: number }) => Promise<void>;
   exitApp?: () => Promise<void>;
@@ -196,6 +198,9 @@ function wrapCapacitorPlugin(plugin: CapacitorPluginLike): MobileNative {
     },
     async scheduleReminders(reminders, blockIds, options) {
       await plugin.scheduleReminders?.({ reminders, blockIds, hideDetails: options?.hideDetails });
+    },
+    async scheduleReportNotifications(notifications) {
+      await plugin.scheduleReportNotifications?.({ notifications });
     },
     async getLaunchIntent() {
       return (await plugin.getLaunchIntent?.()) ?? null;
@@ -323,6 +328,9 @@ function createWebNative(): MobileNative {
       return undefined;
     },
     async scheduleReminders() {
+      return undefined;
+    },
+    async scheduleReportNotifications() {
       return undefined;
     },
     async getLaunchIntent() {

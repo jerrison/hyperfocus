@@ -109,6 +109,14 @@ interface UiState {
   requestCoachFocus: () => void;
   selectedCoachThreadId: CoachThreadId | null;
   setSelectedCoachThreadId: (id: CoachThreadId | null) => void;
+  coachReportId: string | null;
+  setCoachReportId: (id: string | null) => void;
+  coachKickoffOpen: boolean;
+  openCoachKickoff: () => void;
+  closeCoachKickoff: () => void;
+  coachVoiceNonce: number;
+  requestCoachVoice: () => void;
+  clearCoachVoice: () => void;
   toolkitSection: ToolkitSection | null;
   requestToolkitSection: (section: ToolkitSection) => void;
   clearToolkitSection: () => void;
@@ -198,6 +206,14 @@ export const useUiStore = create<UiState>()(
       requestCoachFocus: () => set((state) => ({ coachFocusNonce: state.coachFocusNonce + 1 })),
       selectedCoachThreadId: null,
       setSelectedCoachThreadId: (selectedCoachThreadId) => set({ selectedCoachThreadId }),
+      coachReportId: null,
+      setCoachReportId: (coachReportId) => set({ coachReportId }),
+      coachKickoffOpen: false,
+      openCoachKickoff: () => set({ coachKickoffOpen: true }),
+      closeCoachKickoff: () => set({ coachKickoffOpen: false }),
+      coachVoiceNonce: 0,
+      requestCoachVoice: () => set((state) => ({ coachVoiceNonce: state.coachVoiceNonce + 1 })),
+      clearCoachVoice: () => set({ coachVoiceNonce: 0 }),
       toolkitSection: null,
       requestToolkitSection: (toolkitSection) => set({ toolkitSection }),
       clearToolkitSection: () => set({ toolkitSection: null }),

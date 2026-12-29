@@ -14,6 +14,7 @@ import { FocusSummaryDialog } from './focus/FocusSummaryDialog';
 import { OnboardingFlow } from './onboarding/OnboardingFlow';
 import { Walkthrough } from './onboarding/Walkthrough';
 import { SettingsModal } from './settings/SettingsModal';
+import { KickoffDialog } from './coach/KickoffDialog';
 import { NavRail } from './shell/NavRail';
 import { ShortcutsHelp } from './shell/ShortcutsHelp';
 import { Toaster } from './shell/Toaster';
@@ -44,6 +45,9 @@ export function AppShell() {
   const walkthroughActive = useUiStore((state) => state.walkthroughActive);
   const shortcutsHelpOpen = useUiStore((state) => state.shortcutsHelpOpen);
   const setJournalHighlightId = useUiStore((state) => state.setJournalHighlightId);
+  const setCoachReportId = useUiStore((state) => state.setCoachReportId);
+  const coachKickoffOpen = useUiStore((state) => state.coachKickoffOpen);
+  const closeCoachKickoff = useUiStore((state) => state.closeCoachKickoff);
 
   const applyNavigation = useCallback(
     async (payload: NavigatePayload) => {
@@ -67,10 +71,14 @@ export function AppShell() {
         void navigate({ to: '/' });
         return;
       }
-      const route = payload.route.split('?')[0] ?? '/';
-      void navigate({ to: route as '/' });
+      const [routePart = '/', queryPart = ''] = payload.route.split('?');
+      if (routePart === '/coach' && queryPart) {
+        const reportId = new URLSearchParams(queryPart).get('report');
+        if (reportId) setCoachReportId(reportId);
+      }
+      void navigate({ to: routePart as '/' });
     },
-    [navigate, queryClient, selectBlock, setCoachHandoff, store],
+    [navigate, queryClient, selectBlock, setCoachHandoff, setCoachReportId, store],
   );
 
   useEffect(() => {
@@ -208,6 +216,7 @@ export function AppShell() {
       <FocusSummaryDialog />
       <Toaster />
       <SettingsModal />
+      <KickoffDialog open={coachKickoffOpen} onClose={closeCoachKickoff} />
       <ShortcutsHelp />
       <Walkthrough />
       {onboardingPending ? <OnboardingFlow /> : null}

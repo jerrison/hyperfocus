@@ -103,6 +103,19 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
     if (!next.notifications) toast('Notifications are off in system settings. You can allow them here anytime.');
   };
 
+  const toggleReportNotifications = async () => {
+    const next = !(notifications?.reportNotifications ?? false);
+    if (next && !status.notifications) {
+      const permission = await native.requestPermissions({ notifications: true });
+      await refresh();
+      if (!permission.notifications) {
+        toast('Notifications are off in system settings. You can allow them here anytime.');
+        return;
+      }
+    }
+    saveMobile.mutate({ notifications: { reportNotifications: next } });
+  };
+
   const toggleReminders = async () => {
     const next = !remindersEnabled;
     if (next && !status.notifications) {
@@ -388,6 +401,31 @@ export function SettingsScreen({ onClose, onOpenBlocking }: SettingsScreenProps)
                   className={cn(
                     'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
                     (notifications?.hideDetails ?? true) ? 'justify-end bg-primary' : 'justify-start bg-secondary',
+                  )}
+                >
+                  <span className="size-6 rounded-full bg-card shadow-sm" />
+                </span>
+              </button>
+            </div>
+            <div className="mt-2 flex min-h-12 items-center justify-between gap-2 rounded-lg border border-border-subtle bg-card px-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="block text-body text-foreground">Report notifications</span>
+                <span className="block text-caption text-muted-foreground">
+                  Get notified when a weekly, season, meeting or writing report is ready.
+                </span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-label="Report notifications"
+                aria-checked={notifications?.reportNotifications ?? false}
+                onClick={() => void toggleReportNotifications()}
+                className="flex h-12 w-14 shrink-0 items-center justify-center"
+              >
+                <span
+                  className={cn(
+                    'flex h-7 w-12 items-center rounded-full p-0.5 transition-colors',
+                    (notifications?.reportNotifications ?? false) ? 'justify-end bg-primary' : 'justify-start bg-secondary',
                   )}
                 >
                   <span className="size-6 rounded-full bg-card shadow-sm" />

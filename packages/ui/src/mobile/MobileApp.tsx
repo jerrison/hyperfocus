@@ -16,6 +16,7 @@ import {
   type JournalEntryId,
   type MobileIntentResult,
   type MobileTab,
+  type Notice,
   type Task,
   type TaskId,
 } from '@superfocus/core';
@@ -28,6 +29,7 @@ import {
   useFocusSessions,
   useGoals,
   useMobileSettings,
+  useNotices,
   useSaveTask,
   useTasks,
 } from '../data/queries';
@@ -77,6 +79,7 @@ const EMPTY_BLOCKS: Block[] = [];
 const EMPTY_TASKS: Task[] = [];
 const EMPTY_GOALS: Goal[] = [];
 const EMPTY_FOCUS_SESSIONS: FocusSession[] = [];
+const EMPTY_NOTICES: Notice[] = [];
 
 export function MobileApp() {
   useApplySystemBars();
@@ -87,11 +90,13 @@ export function MobileApp() {
   const focusSessionsQuery = useFocusSessions();
   const mobileSettingsQuery = useMobileSettings();
   const calendarSettingsQuery = useCalendarSettings();
+  const noticesQuery = useNotices();
   const appSettings = appSettingsQuery.data;
   const blocks = blocksQuery.data ?? EMPTY_BLOCKS;
   const tasks = tasksQuery.data ?? EMPTY_TASKS;
   const goals = goalsQuery.data ?? EMPTY_GOALS;
   const focusSessions = focusSessionsQuery.data ?? EMPTY_FOCUS_SESSIONS;
+  const notices = noticesQuery.data ?? EMPTY_NOTICES;
   const mobileSettings = mobileSettingsQuery.data ?? defaultMobileSettings;
   const calendarSettings = calendarSettingsQuery.data ?? defaultCalendarSettings;
   const ready =
@@ -101,7 +106,8 @@ export function MobileApp() {
     goalsQuery.isSuccess &&
     focusSessionsQuery.isSuccess &&
     mobileSettingsQuery.isSuccess &&
-    calendarSettingsQuery.isSuccess;
+    calendarSettingsQuery.isSuccess &&
+    noticesQuery.isSuccess;
   const saveTask = useSaveTask();
   const { snapshot, command } = useFocus();
   const clock = useFocusClock();
@@ -115,6 +121,7 @@ export function MobileApp() {
   const selectTask = useUiStore((state) => state.selectTask);
   const journalHighlightId = useUiStore((state) => state.journalHighlightId);
   const setJournalHighlightId = useUiStore((state) => state.setJournalHighlightId);
+  const setCoachReportId = useUiStore((state) => state.setCoachReportId);
 
   const [tab, setTab] = useState<BottomTab>('calendar');
   const [overlays, setOverlays] = useState<Overlay[]>([]);
@@ -155,6 +162,7 @@ export function MobileApp() {
         result.tab ||
         result.openBlock ||
         result.openTaskId ||
+        result.openReportId ||
         result.startFocusBlockId ||
         result.toggleHabitId ||
         result.brainDumpText
@@ -183,6 +191,11 @@ export function MobileApp() {
         setTab('tasks');
         selectTask(result.openTaskId as TaskId);
       }
+      if (result.openReportId) {
+        setOverlays([]);
+        setTab('coach');
+        setCoachReportId(result.openReportId);
+      }
       if (result.startFocusBlockId) {
         const block = blocks.find((item) => item.id === result.startFocusBlockId);
         if (block) {
@@ -207,7 +220,7 @@ export function MobileApp() {
         }
       }
     },
-    [blocks, tasks, clearSelection, command, pushBraindump, pushOverlay, saveTask, selectBlock, selectTask],
+    [blocks, tasks, clearSelection, command, pushBraindump, pushOverlay, saveTask, selectBlock, selectTask, setCoachReportId],
   );
 
   useMobileSync({
@@ -217,6 +230,7 @@ export function MobileApp() {
     goals,
     focusSessions,
     mobileSettings,
+    notices,
     clock24: calendarSettings.timeFormat === '24h',
     ready,
     onIntent: handleIntent,

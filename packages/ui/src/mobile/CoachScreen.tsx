@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { History, Image as ImageIcon, Mic, Plus, Send, Sparkles, Trash2, X } from 'lucide-react';
+import { FileText, History, Image as ImageIcon, Mic, Plus, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   COACH_SUGGESTIONS,
@@ -12,6 +12,8 @@ import {
   computeCoachRead,
   deleteCoachThread,
   ensureCoachSyncs,
+  markReportNoticeRead,
+  reportKindLabel,
   startSync,
   toDateKey,
   type Block,
@@ -35,6 +37,7 @@ import {
   useBlocks,
   useCoachMemory,
   useCoachMessages,
+  useCoachReports,
   useCoachSyncs,
   useCoachThreads,
   useFocusSessions,
@@ -48,6 +51,7 @@ import { cn } from '../lib/cn';
 import { coachGoalTone, coachReadTone } from '../lib/coachTone';
 import { useUiStore } from '../state/uiStore';
 import { fileToPhotoAttachment } from './attachments';
+import { ReportDetail } from '../components/coach/ReportDetail';
 import { AvatarButton, Sheet, useNow } from './ui';
 import { useSpeechInput } from './useMobileNative';
 
@@ -67,6 +71,7 @@ function threadKindLabel(thread: CoachThread): string | null {
   if (thread.kind === 'dailySync') return 'Daily sync';
   if (thread.kind === 'weeklySync') return 'Weekly sync';
   if (thread.kind === 'loop') return 'Loop';
+  if (thread.kind === 'kickoff') return 'Kickoff';
   return null;
 }
 
@@ -153,15 +158,19 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
   const tasks = useTasks().data ?? EMPTY_TASKS;
   const blocks = useBlocks().data ?? EMPTY_BLOCKS;
   const focusSessions = useFocusSessions().data ?? EMPTY_FOCUS_SESSIONS;
-
+  const reports = useCoachReports().data ?? [];
   const selectedThreadId = useUiStore((state) => state.selectedCoachThreadId);
   const setSelectedThreadId = useUiStore((state) => state.setSelectedCoachThreadId);
+  const coachReportId = useUiStore((state) => state.coachReportId);
+  const setCoachReportId = useUiStore((state) => state.setCoachReportId);
+  const selectedReport = reports.find((report) => report.id === coachReportId) ?? null;
 
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [syncStarting, setSyncStarting] = useState(false);
   const [settlingProposalId, setSettlingProposalId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [reportsOpen, setReportsOpen] = useState(false);
   const [attachments, setAttachments] = useState<JournalAttachment[]>([]);
   const [speechError, setSpeechError] = useState<string | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -219,6 +228,18 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
     messagesEndRef.current?.scrollIntoView({ block: 'end' });
   }, [messages.length, selectedThreadId]);
 
+  const selectedReportId = selectedReport?.id ?? null;
+  useEffect(() => {
+    if (!selectedReportId) return;
+    let cancelled = false;
+    void markReportNoticeRead(store, selectedReportId, new Date()).then(async (updated) => {
+      if (updated && !cancelled) await queryClient.invalidateQueries({ queryKey: ['notices'] });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedReportId, store, queryClient]);
+
   const refresh = async () => {
     await queryClient.invalidateQueries();
   };
@@ -248,6 +269,10 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
   const sendPrompt = async (raw: string) => {
     const prompt = raw.trim();
     if ((!prompt && attachments.length === 0) || sending) return;
+    if (activeSync && attachments.length > 0) {
+      toast('Photos and voice notes can be sent after this sync.');
+      return;
+    }
     setSending(true);
     try {
       if (activeSync) {
@@ -350,14 +375,24 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-4">
         <AvatarButton name={displayName} onClick={onOpenSettings} />
         <h1 className="text-body font-semibold text-foreground">Coach</h1>
-        <button
-          type="button"
-          aria-label="Coach history"
-          onClick={() => setHistoryOpen(true)}
-          className="flex size-8 items-center justify-center rounded-full bg-secondary text-foreground"
-        >
-          <History className="size-4" aria-hidden="true" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="Coach reports"
+            onClick={() => setReportsOpen(true)}
+            className="flex size-8 items-center justify-center rounded-full bg-secondary text-foreground"
+          >
+            <FileText className="size-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Coach history"
+            onClick={() => setHistoryOpen(true)}
+            className="flex size-8 items-center justify-center rounded-full bg-secondary text-foreground"
+          >
+            <History className="size-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
@@ -468,6 +503,38 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
             </div>
 
             <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-caption font-medium text-muted-foreground">Reports</p>
+                <button
+                  type="button"
+                  onClick={() => setReportsOpen(true)}
+                  className="text-caption font-medium text-coach-text"
+                >
+                  All reports
+                </button>
+              </div>
+              {reports.length === 0 ? (
+                <p className="text-caption text-muted-foreground">
+                  Weekly, season, meeting and writing reports will show up here.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {reports.slice(0, 3).map((report) => (
+                    <button
+                      key={report.id}
+                      type="button"
+                      onClick={() => setCoachReportId(report.id)}
+                      className="flex flex-col items-start rounded-xl border border-border bg-card px-3 py-2 text-left"
+                    >
+                      <span className="w-full truncate text-body font-medium text-foreground">{report.title}</span>
+                      <span className="text-caption text-muted-foreground">{reportKindLabel(report.kind)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2">
               <p className="text-caption font-medium text-muted-foreground">Try asking</p>
               <div className="flex flex-wrap gap-2">
                 {COACH_SUGGESTIONS.map((suggestion) => (
@@ -551,20 +618,22 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
           <button
             type="button"
             aria-label="Attach photo"
+            disabled={Boolean(activeSync)}
             onClick={() => photoInputRef.current?.click()}
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-foreground disabled:opacity-40"
           >
             <ImageIcon className="size-4" aria-hidden="true" />
           </button>
           <button
             type="button"
             aria-label={speech.listening ? 'Stop voice input' : 'Voice input'}
+            disabled={Boolean(activeSync) && !speech.listening}
             onClick={() => {
               setSpeechError(null);
               void speech.toggle();
             }}
             className={cn(
-              'flex size-9 shrink-0 items-center justify-center rounded-full',
+              'flex size-9 shrink-0 items-center justify-center rounded-full disabled:opacity-40',
               speech.listening ? 'bg-destructive text-destructive-foreground' : 'bg-secondary text-foreground',
             )}
           >
@@ -639,6 +708,47 @@ export function CoachScreen({ displayName, onOpenSettings }: CoachScreenProps) {
                 ))}
             </ul>
           )}
+        </div>
+      </Sheet>
+
+      <Sheet open={reportsOpen} onClose={() => setReportsOpen(false)} title="Reports">
+        <div className="flex flex-col gap-2 p-4 pb-6">
+          {reports.length === 0 ? (
+            <p className="py-4 text-center text-body text-muted-foreground">
+              No reports yet. Weekly and season reports will show up here.
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-1.5">
+              {reports.map((report) => (
+                <li key={report.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReportsOpen(false);
+                      setCoachReportId(report.id);
+                    }}
+                    className="flex w-full flex-col items-start rounded-xl border border-border bg-card p-3 text-left"
+                  >
+                    <span className="w-full truncate text-body font-medium text-foreground">{report.title}</span>
+                    <span className="text-caption text-muted-foreground">
+                      {reportKindLabel(report.kind)} · {toDateKey(new Date(report.occurredAt))}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Sheet>
+
+      <Sheet open={Boolean(selectedReport)} onClose={() => setCoachReportId(null)} title="Report">
+        <div className="flex flex-col gap-3 p-4 pb-6">
+          {selectedReport ? (
+            <>
+              <h2 className="text-heading font-semibold text-foreground">{selectedReport.title}</h2>
+              <ReportDetail report={selectedReport} onChanged={() => void refresh()} />
+            </>
+          ) : null}
         </div>
       </Sheet>
     </section>

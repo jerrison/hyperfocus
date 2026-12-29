@@ -15,6 +15,8 @@
     <string name="notification_action_dismiss">Dismiss</string>
     <string name="notification_channel_focus_timer">Focus timer</string>
     <string name="notification_channel_focus_timer_description">Shows the active focus session timer on the lock screen.</string>
+    <string name="notification_channel_reports">Coach reports</string>
+    <string name="notification_channel_reports_description">Weekly, season, meeting and writing reports ready to review.</string>
 
     <string name="block_overlay_title">Stay focused</string>
     <string name="block_overlay_message">%1$s is blocked while you focus.</string>

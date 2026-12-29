@@ -421,3 +421,20 @@ public struct PlannedReminder: Equatable {
         self.seriesStartDate = seriesStartDate
     }
 }
+
+
+public struct MobileReportNotification: Codable, Equatable, Identifiable {
+    public var id: String
+    public var reportId: String
+    public var title: String
+    public var body: String
+    public var url: String
+
+    public init(id: String, reportId: String, title: String, body: String, url: String) {
+        self.id = id
+        self.reportId = reportId
+        self.title = title
+        self.body = body
+        self.url = url
+    }
+}

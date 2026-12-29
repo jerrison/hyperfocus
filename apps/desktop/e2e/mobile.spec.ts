@@ -144,6 +144,9 @@ async function openMobileApp(options: { onboarding?: boolean; now?: Date; platfo
       scheduleReminders: async (arg: unknown) => {
         calls.push({ name: 'scheduleReminders', arg });
       },
+      scheduleReportNotifications: async (arg: unknown) => {
+        calls.push({ name: 'scheduleReportNotifications', arg });
+      },
       getLaunchIntent: async () => {
         const intent = launchIntent;
         launchIntent = null;
@@ -1055,5 +1058,95 @@ test('mobile companion: iOS Screen Time blocking, quiet hours, Live Activity syn
   await braindump.getByRole('button', { name: 'Close brain dump' }).click();
   await expect(braindump).toBeHidden();
 
+  expect(errors).toEqual([]);
+});
+
+test('mobile companion: report notifications, report list and notification deep link', async () => {
+  const { page, errors } = await openMobileApp();
+  interface ScheduledReportNotification {
+    id: string;
+    reportId: string;
+    title: string;
+    body: string;
+    url: string;
+  }
+  async function reportNotifications(): Promise<ScheduledReportNotification[]> {
+    const calls = await nativeCalls(page, 'scheduleReportNotifications');
+    const last = calls.at(-1)?.arg as { notifications?: ScheduledReportNotification[] } | undefined;
+    return last?.notifications ?? [];
+  }
+
+  await expect
+    .poll(async () => (await nativeCalls(page, 'scheduleReportNotifications')).length)
+    .toBeGreaterThan(0);
+  expect(await reportNotifications()).toEqual([]);
+
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  const settings = page.getByTestId('overlay-settings');
+  await expect(settings).toBeVisible();
+  const reportSwitch = settings.getByRole('switch', { name: 'Report notifications' });
+  await expect(reportSwitch).toHaveAttribute('aria-checked', 'false');
+  await reportSwitch.click();
+  await expect(reportSwitch).toHaveAttribute('aria-checked', 'true');
+  await settings.getByRole('button', { name: 'Close settings' }).click();
+  await expect(settings).toBeHidden();
+
+  await openTab(page, 'Coach');
+  await expect(page.getByRole('region', { name: 'Coach' })).toBeVisible();
+  const weeklyCard = page.getByText('Weekly sync', { exact: true }).locator('..').locator('..');
+  await weeklyCard.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(page.getByText(/Ready for our weekly sync\? How did this week go/)).toBeVisible();
+  const coachInput = page.getByLabel('Talk to your coach');
+  await coachInput.fill('Protected mornings');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByText(/What will you change next week\?/)).toBeVisible();
+  await coachInput.fill('Protect mornings');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByText(/Next week: Protect mornings/)).toBeVisible();
+
+  await expect.poll(async () => (await reportNotifications())[0]?.title ?? null).toBe('Superfocus');
+  const hidden = (await reportNotifications())[0];
+  expect(hidden).toMatchObject({ title: 'Superfocus', body: 'A new report is ready.' });
+  expect(hidden?.url).toMatch(/^superfocus:\/\/report\//);
+
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await expect(settings).toBeVisible();
+  const hideDetails = settings.getByRole('switch', { name: 'Hide block details in notifications' });
+  await expect(hideDetails).toHaveAttribute('aria-checked', 'true');
+  await hideDetails.click();
+  await expect(hideDetails).toHaveAttribute('aria-checked', 'false');
+  await settings.getByRole('button', { name: 'Close settings' }).click();
+  await expect(settings).toBeHidden();
+
+  await expect.poll(async () => (await reportNotifications())[0]?.title ?? null).toBe('Weekly report ready');
+  const detailed = (await reportNotifications())[0];
+  expect(detailed).toMatchObject({ reportId: hidden?.reportId, title: 'Weekly report ready', url: hidden?.url });
+  expect(detailed?.id).not.toBe(hidden?.id);
+  expect(detailed?.body).not.toBe('A new report is ready.');
+  expect(detailed?.body).toMatch(/You finished \d+ of \d+ blocks/);
+
+  await page.evaluate((url) => {
+    (window as unknown as { __pushNativeIntent: (intent: unknown) => void }).__pushNativeIntent({
+      action: 'openUrl',
+      url,
+    });
+  }, hidden?.url ?? '');
+  const reportSheet = page.getByRole('dialog', { name: 'Report' });
+  await expect(reportSheet).toBeVisible();
+  await expect(reportSheet.getByRole('heading', { name: /^Weekly report · / })).toBeVisible();
+  await expect(reportSheet.getByTestId('report-went-well').getByText('What worked: Protected mornings')).toBeVisible();
+  await expect(reportSheet.getByTestId('report-recommendations').getByText('Next week: Protect mornings.')).toBeVisible();
+  await expect.poll(async () => (await reportNotifications()).length).toBe(0);
+  await reportSheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(reportSheet).toBeHidden();
+
+  await page.getByRole('button', { name: 'Coach reports' }).click();
+  const reportsSheet = page.getByRole('dialog', { name: 'Reports' });
+  await expect(reportsSheet).toBeVisible();
+  await reportsSheet.getByRole('button', { name: /^Weekly report · / }).click();
+  await expect(reportSheet).toBeVisible();
+  await expect(reportSheet.getByRole('heading', { name: /^Weekly report · / })).toBeVisible();
+  await reportSheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(reportSheet).toBeHidden();
   expect(errors).toEqual([]);
 });

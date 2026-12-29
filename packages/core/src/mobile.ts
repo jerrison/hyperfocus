@@ -11,6 +11,7 @@ import {
   type MobileQuietHours,
   type MobileSettings,
   type MobileWidgetSettings,
+  type Notice,
   type Task,
 } from './domain';
 import { focusedMsFromSession } from './focus';
@@ -389,6 +390,7 @@ export interface MobileIntentResult {
   openTaskId: string | null;
   focusAction: 'pause' | 'end' | null;
   quickAdd: boolean;
+  openReportId: string | null;
 }
 
 const TAB_NAMES: readonly MobileTab[] = [
@@ -440,6 +442,7 @@ export function resolveMobileIntent(intent: MobileIntent | null | undefined): Mo
     openTaskId: null,
     focusAction: null,
     quickAdd: false,
+    openReportId: null,
   };
   if (!intent) return result;
   const action = (intent.action ?? '').trim();
@@ -506,6 +509,12 @@ export function resolveMobileIntent(intent: MobileIntent | null | undefined): Mo
       result.brainDumpText = params.get('text');
     } else if (head === 'quick-add' || head === 'quickadd') {
       result.quickAdd = true;
+    } else if (head === 'report' && segments[1]) {
+      result.tab = 'coach';
+      result.openReportId = safeDecode(segments[1]);
+    } else if (head === 'coach' && params.get('report')) {
+      result.tab = 'coach';
+      result.openReportId = safeDecode(params.get('report') ?? '');
     } else {
       result.tab = asTab(head);
     }
@@ -522,6 +531,36 @@ export function resolveMobileIntent(intent: MobileIntent | null | undefined): Mo
 
 export function mobileShareUrl(text: string): string {
   return `superfocus://braindump?text=${encodeURIComponent(text)}`;
+}
+
+export function mobileReportUrl(reportId: string): string {
+  return `superfocus://report/${encodeURIComponent(reportId)}`;
+}
+
+export interface MobileReportNotification {
+  id: string;
+  reportId: string;
+  title: string;
+  body: string;
+  url: string;
+}
+
+const MOBILE_REPORT_NOTICE_TYPES = new Set(['meeting_report', 'writing_report', 'weekly_report', 'season_report']);
+
+export function mobileReportNotifications(
+  notices: readonly Notice[],
+  settings: Pick<MobileNotificationSettings, 'reportNotifications' | 'hideDetails'>,
+): MobileReportNotification[] {
+  if (!settings.reportNotifications) return [];
+  return notices
+    .filter((notice) => !notice.readAt && notice.reportId && MOBILE_REPORT_NOTICE_TYPES.has(notice.type))
+    .map((notice) => ({
+      id: `${notice.id}:${settings.hideDetails ? 'hidden' : 'detail'}`,
+      reportId: notice.reportId ?? '',
+      title: settings.hideDetails ? 'Superfocus' : notice.title,
+      body: settings.hideDetails ? 'A new report is ready.' : notice.body,
+      url: mobileReportUrl(notice.reportId ?? ''),
+    }));
 }
 
 export function mobileBlockUrl(blockId: string, occurrenceDate?: DateKey | null): string {
