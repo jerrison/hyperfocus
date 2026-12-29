@@ -72,3 +72,30 @@ test('does not resize the native main window during launch', async () => {
   );
   expect(calls).toEqual([]);
 });
+
+test('does not move or resize overlay windows during launch', async () => {
+  session = await launchApp({
+    onLaunched: async (app) => {
+      await app.evaluate(({ BrowserWindow }) => {
+        const calls: Array<{ method: string; url: string; title: string }> = [];
+        (globalThis as { __overlayFrameCalls?: typeof calls }).__overlayFrameCalls = calls;
+        const proto = BrowserWindow.prototype;
+        for (const method of ['setBounds', 'setContentSize', 'setPosition'] as const) {
+          const original = proto[method] as (...args: unknown[]) => unknown;
+          (proto as unknown as Record<string, (...args: unknown[]) => unknown>)[method] = function (
+            this: InstanceType<typeof BrowserWindow>,
+            ...args: unknown[]
+          ) {
+            calls.push({ method, url: this.webContents.getURL(), title: this.getTitle() });
+            return original.apply(this, args);
+          };
+        }
+      });
+    },
+  });
+  await session.page.waitForTimeout(1500);
+  const calls = await session.app.evaluate(
+    () => (globalThis as { __overlayFrameCalls?: unknown[] }).__overlayFrameCalls ?? [],
+  );
+  expect(calls).toEqual([]);
+});
