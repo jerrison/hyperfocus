@@ -346,7 +346,7 @@ export function JournalPage() {
                       {entry.title ? <h3 className="mt-2 text-body font-semibold text-foreground">{entry.title}</h3> : null}
                       <div
                         className="journal-body mt-2 text-body text-foreground"
-                        dangerouslySetInnerHTML={{ __html: renderJournalHtml(entry.body, entry.format) }}
+                        dangerouslySetInnerHTML={{ __html: renderJournalHtml(entry.body, entry.format, entry.attachments) }}
                       />
                       {entry.tags.length > 0 ? (
                         <div className="mt-2 flex flex-wrap gap-1.5">

@@ -21,6 +21,7 @@ import {
   type Task,
   type TimeSettings,
   type ToolkitSettings,
+  type TranscriptionProviderSettings,
 } from './domain';
 import {
   defaultShortcuts,
@@ -66,6 +67,16 @@ export async function saveCoachProviderSettings(
 ): Promise<AppSettings> {
   const current = await getAppSettings(store);
   return saveAppSettings(store, { coach: { ...current.coach, provider: { ...current.coach.provider, ...patch } } });
+}
+
+export async function saveJournalTranscriptionSettings(
+  store: LocalStore,
+  patch: Partial<TranscriptionProviderSettings>,
+): Promise<AppSettings> {
+  const current = await getAppSettings(store);
+  return saveAppSettings(store, {
+    journal: { ...current.journal, transcription: { ...current.journal.transcription, ...patch } },
+  });
 }
 
 export async function saveDesktopAppSettings(

@@ -11,12 +11,39 @@ export interface DataExport {
   collections: Record<CollectionName, unknown[]>;
 }
 
+type ProviderSlot = { section: 'coach'; key: 'provider' } | { section: 'journal'; key: 'transcription' };
+
+const PROVIDER_SLOTS: readonly ProviderSlot[] = [
+  { section: 'coach', key: 'provider' },
+  { section: 'journal', key: 'transcription' },
+];
+
+function providerIn(item: Record<string, unknown>, slot: ProviderSlot): Record<string, unknown> | null {
+  const section = item[slot.section];
+  if (!isRecord(section)) return null;
+  const provider = section[slot.key];
+  return isRecord(provider) ? provider : null;
+}
+
+function replaceProvider(
+  item: Record<string, unknown>,
+  slot: ProviderSlot,
+  provider: Record<string, unknown>,
+): Record<string, unknown> {
+  const section = item[slot.section] as Record<string, unknown>;
+  return { ...item, [slot.section]: { ...section, [slot.key]: provider } };
+}
+
 function redactSettings(item: unknown): unknown {
   if (!isRecord(item)) return item;
-  const coach = isRecord(item.coach) ? item.coach : null;
-  const provider = coach && isRecord(coach.provider) ? coach.provider : null;
-  if (!provider || typeof provider.apiKey !== 'string' || provider.apiKey.length === 0) return item;
-  return { ...item, coach: { ...coach, provider: { ...provider, apiKey: '' } } };
+  let next: Record<string, unknown> = item;
+  for (const slot of PROVIDER_SLOTS) {
+    const provider = providerIn(next, slot);
+    if (provider && typeof provider.apiKey === 'string' && provider.apiKey.length > 0) {
+      next = replaceProvider(next, slot, { ...provider, apiKey: '' });
+    }
+  }
+  return next;
 }
 
 interface ProviderIdentity {
@@ -26,10 +53,7 @@ interface ProviderIdentity {
   apiKey: string;
 }
 
-function settingsProvider(item: unknown): ProviderIdentity | null {
-  if (!isRecord(item)) return null;
-  const coach = isRecord(item.coach) ? item.coach : null;
-  const provider = coach && isRecord(coach.provider) ? coach.provider : null;
+function identityOf(provider: Record<string, unknown> | null): ProviderIdentity | null {
   if (!provider) return null;
   return {
     mode: typeof provider.mode === 'string' ? provider.mode : '',
@@ -39,17 +63,19 @@ function settingsProvider(item: unknown): ProviderIdentity | null {
   };
 }
 
-function withPreservedKey(item: unknown, existing: ProviderIdentity | null): unknown {
-  if (!isRecord(item) || !existing || !existing.apiKey) return item;
-  const incoming = settingsProvider(item);
-  if (!incoming || incoming.apiKey.length > 0) return item;
-  if (incoming.mode !== existing.mode || incoming.baseUrl !== existing.baseUrl || incoming.model !== existing.model) {
-    return item;
+function withPreservedKey(item: unknown, existingSettings: unknown): unknown {
+  if (!isRecord(item) || !isRecord(existingSettings)) return item;
+  let next: Record<string, unknown> = item;
+  for (const slot of PROVIDER_SLOTS) {
+    const existing = identityOf(providerIn(existingSettings, slot));
+    if (!existing || !existing.apiKey) continue;
+    const provider = providerIn(next, slot);
+    const incoming = identityOf(provider);
+    if (!provider || !incoming || incoming.apiKey.length > 0) continue;
+    if (incoming.mode !== existing.mode || incoming.baseUrl !== existing.baseUrl || incoming.model !== existing.model) continue;
+    next = replaceProvider(next, slot, { ...provider, apiKey: existing.apiKey });
   }
-  const coach = isRecord(item.coach) ? item.coach : null;
-  const provider = coach && isRecord(coach.provider) ? coach.provider : null;
-  if (!provider) return item;
-  return { ...item, coach: { ...coach, provider: { ...provider, apiKey: existing.apiKey } } };
+  return next;
 }
 
 export async function exportAllData(store: LocalStore, now: Date = new Date()): Promise<DataExport> {
@@ -108,7 +134,7 @@ export function parseDataExport(json: string): { collections: Partial<Record<Col
 export async function importAllData(store: LocalStore, json: string): Promise<ImportDataResult> {
   const { collections } = parseDataExport(json);
   const existingSettings = await store.appSettings.list();
-  const existingProvider = existingSettings.map(settingsProvider).find((provider) => provider && provider.apiKey.length > 0) ?? null;
+  const existingSettingsItem = existingSettings[0] ?? null;
   const validated: Partial<Record<CollectionName, { id: string }[]>> = {};
   for (const name of collectionNames) {
     const items = collections[name];
@@ -116,7 +142,7 @@ export async function importAllData(store: LocalStore, json: string): Promise<Im
     const schema = collectionSchemas[name];
     const parsedItems: { id: string }[] = [];
     for (let index = 0; index < items.length; index += 1) {
-      const candidate = name === 'appSettings' ? withPreservedKey(items[index], existingProvider) : items[index];
+      const candidate = name === 'appSettings' ? withPreservedKey(items[index], existingSettingsItem) : items[index];
       const result = schema.safeParse(candidate);
       if (!result.success) {
         throw new Error(`Collection “${name}” has an invalid item at position ${index + 1}.`);

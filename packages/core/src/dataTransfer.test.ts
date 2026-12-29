@@ -4,7 +4,12 @@ import { createBudgetLimit } from './budget';
 import { dataExportSummary, exportAllData, importAllData, parseDataExport, serializeDataExport } from './dataTransfer';
 import { createJournalEntry } from './journal';
 import { seedSampleData } from './seed';
-import { completeOnboarding, getAppSettings, saveCoachProviderSettings } from './settings';
+import {
+  completeOnboarding,
+  getAppSettings,
+  saveCoachProviderSettings,
+  saveJournalTranscriptionSettings,
+} from './settings';
 import { MemoryStorageAdapter } from './storage';
 import { createLocalStore } from './store';
 
@@ -113,5 +118,34 @@ describe('data export and import', () => {
     });
     await importAllData(other, json);
     expect((await getAppSettings(other)).coach.provider.apiKey).toBe('');
+  });
+
+  it('redacts the journal transcription API key on export and preserves it on import', async () => {
+    const source = createLocalStore(new MemoryStorageAdapter());
+    await saveJournalTranscriptionSettings(source, {
+      mode: 'openai-compatible',
+      baseUrl: 'https://speech.example/v1',
+      model: 'whisper-1',
+      apiKey: 'speech-secret-token',
+    });
+    const data = await exportAllData(source, NOW);
+    const json = serializeDataExport(data);
+    expect(json).not.toContain('speech-secret-token');
+    const exportedSettings = data.collections.appSettings[0] as { journal: { transcription: { apiKey: string } } };
+    expect(exportedSettings.journal.transcription.apiKey).toBe('');
+
+    const target = createLocalStore(new MemoryStorageAdapter());
+    await saveJournalTranscriptionSettings(target, {
+      mode: 'openai-compatible',
+      baseUrl: 'https://speech.example/v1',
+      model: 'whisper-1',
+      apiKey: 'existing-speech-token',
+    });
+    await importAllData(target, json);
+    expect((await getAppSettings(target)).journal.transcription.apiKey).toBe('existing-speech-token');
+
+    const fresh = createLocalStore(new MemoryStorageAdapter());
+    await importAllData(fresh, json);
+    expect((await getAppSettings(fresh)).journal.transcription.apiKey).toBe('');
   });
 });
