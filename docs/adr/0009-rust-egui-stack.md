@@ -2,7 +2,7 @@
 
 ## Context
 
-ADR-0003 built the clone as a shared TypeScript/React UI in `packages/ui`, wrapped by Electron for desktop and Capacitor for mobile, with the domain model and local store in `packages/core`. The app reached feature parity in TypeScript (about 59k non-test TS/TSX lines across core, ui, and desktop, plus about 7.7k native Swift/Java lines for the OS-mandated overlays: the macOS `sffocuswatch` helper, Android AccessibilityService, iOS WidgetKit/Live Activity/Screen Time/share extension) and ships to macOS, Android, and iOS.
+ADR-0003 built the clone as a shared TypeScript/React UI in `packages/ui`, wrapped by Electron for desktop and Capacitor for mobile, with the domain model and local store in `packages/core`. The app reached feature parity in TypeScript (about 59k non-test TS/TSX lines across core, ui, and desktop, plus about 7.7k native Swift/Java lines for the OS-mandated overlays: the macOS `sffocuswatch` helper, Android AccessibilityService, iOS WidgetKit/Live Activity/Screen Time/share extension), with unsigned builds wired for macOS, Android, and iOS (signing, notarization, and the Windows build remain follow-ups).
 
 An earlier Rust + egui prototype ("focusday") at `/Users/jerrison/Documents/Craft Anything/superfocus/app` (about 5.7k lines, 68 tests) proved the calendar, journal, season, toolkit, shield, music, and settings surfaces can be carried in egui with a single native binary per platform. On 2026-12-29 Jerrison settled, via grill-with-docs ("agree all", "yes to all questions", "go"), to rewrite the whole clone in Rust + egui/eframe and retire the TypeScript app once the rewrite reaches parity.
 
@@ -23,7 +23,7 @@ An earlier Rust + egui prototype ("focusday") at `/Users/jerrison/Documents/Craf
 - **Verification:** egui_kittest UI tests + wgpu snapshot renders + unit tests + a launch-and-screenshot script; Playwright is dropped.
 - **Process:** one rewrite thread at a time; umbrella GTD-402 with slices GTD-403–GTD-412.
 
-ADR-0001 (local-first client clone), ADR-0006 (pluggable LLM coach with local fallback), and ADR-0007 (local-first integrations) carry over unchanged.
+This ADR supersedes ADR-0003 (shared TypeScript stack). ADR-0001 (local-first client clone), ADR-0006 (pluggable LLM coach with local fallback), and ADR-0007 (local-first integrations) carry over unchanged.
 
 ## Consequences
 
