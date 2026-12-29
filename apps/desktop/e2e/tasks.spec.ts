@@ -85,6 +85,8 @@ test('adds a task, edits its details, subtasks, recurrence, and habit, and persi
     const tasks = Object.values(value.collections.tasks ?? {});
     const task = tasks.find((item) => item.title === 'E2E task edited');
     if (!task) return false;
+    if (task.recurrence !== 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=3') return false;
+    if (task.plannedFor === null) return false;
     const subtasks = Object.values(value.collections.subtasks ?? {}).filter((item) => item.taskId === task.id);
     return subtasks.length === 2 && subtasks.some((item) => item.title === 'Sub one' && item.completedAt !== null);
   });
