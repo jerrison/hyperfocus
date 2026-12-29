@@ -180,9 +180,18 @@ test('creates blocks, tasks with deadlines, and ritual syncs from the context me
     return tasks.some((task) => task.title === 'New task' && task.deadline === today);
   });
 
+  const monday = mondayOf(today);
+  const mondayOffset = Math.round(
+    (new Date(`${today}T12:00:00`).getTime() - new Date(`${monday}T12:00:00`).getTime()) / 86_400_000,
+  );
+
   await setView(page, 'Day');
   await page.waitForTimeout(120);
-  await openSlotMenu(page, today, 17);
+  for (let index = 0; index < mondayOffset; index += 1) {
+    await page.keyboard.press('ArrowLeft');
+  }
+  await expect(calendarHeading(page)).toContainText('Mon');
+  await openSlotMenu(page, monday, 17);
   await page.getByTestId('context-menu').getByRole('menuitem', { name: 'New daily sync' }).click();
   await waitForStore(session, (value) => {
     const blocks = Object.values(value.collections.blocks ?? {});
@@ -195,7 +204,7 @@ test('creates blocks, tasks with deadlines, and ritual syncs from the context me
     );
   });
 
-  await openSlotMenu(page, today, 18);
+  await openSlotMenu(page, monday, 18);
   await page.getByTestId('context-menu').getByRole('menuitem', { name: 'New weekly sync' }).click();
   await waitForStore(session, (value) => {
     const blocks = Object.values(value.collections.blocks ?? {});
