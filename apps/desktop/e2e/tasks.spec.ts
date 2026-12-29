@@ -81,12 +81,14 @@ test('adds a task, edits its details, subtasks, recurrence, and habit, and persi
   await detail.getByRole('button', { name: 'Add to Stack', exact: true }).click();
   await expect(detail.getByRole('button', { name: 'Remove from Stack', exact: true })).toBeVisible();
 
+  const today = await todayKey(page);
+  const recurrence = 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=3';
   const store = await waitForStore(session, (value) => {
     const tasks = Object.values(value.collections.tasks ?? {});
     const task = tasks.find((item) => item.title === 'E2E task edited');
     if (!task) return false;
-    if (task.recurrence !== 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=3') return false;
-    if (task.plannedFor === null) return false;
+    if (task.recurrence !== recurrence) return false;
+    if (task.plannedFor !== today) return false;
     const subtasks = Object.values(value.collections.subtasks ?? {}).filter((item) => item.taskId === task.id);
     return subtasks.length === 2 && subtasks.some((item) => item.title === 'Sub one' && item.completedAt !== null);
   });
@@ -99,9 +101,9 @@ test('adds a task, edits its details, subtasks, recurrence, and habit, and persi
   expect(task?.milestoneId).toBe(report?.id);
   expect(task?.estimatedMinutes).toBe(45);
   expect(task?.deadline).toBe('2026-12-31');
-  expect(task?.recurrence).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE;COUNT=3');
+  expect(task?.recurrence).toBe(recurrence);
   expect(task?.isHabit).toBe(true);
-  expect(task?.plannedFor).toBe(await todayKey(page));
+  expect(task?.plannedFor).toBe(today);
   const taskSubtasks = Object.values(store.collections.subtasks ?? {})
     .filter((item) => item.taskId === task?.id)
     .sort((a, b) => Number(a.order) - Number(b.order));

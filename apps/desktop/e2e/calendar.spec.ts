@@ -169,7 +169,6 @@ test('completes a scheduled task block together with its task and keeps it out o
   const { page } = session;
   const today = await todayKey(page);
 
-  await setView(page, 'Day');
   const monday = await goToMondayInDayView(page, today);
   await expect(page.getByRole('button', { name: 'Complete Morning run', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Complete Backtest PMT strategy v2', exact: true })).toHaveCount(1);

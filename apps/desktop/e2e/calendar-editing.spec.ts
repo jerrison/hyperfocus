@@ -181,8 +181,6 @@ test('creates blocks, tasks with deadlines, and ritual syncs from the context me
     return tasks.some((task) => task.title === 'New task' && task.deadline === today);
   });
 
-  await setView(page, 'Day');
-  await page.waitForTimeout(120);
   const monday = await goToMondayInDayView(page, today);
   await openSlotMenu(page, monday, 17);
   await page.getByTestId('context-menu').getByRole('menuitem', { name: 'New daily sync' }).click();

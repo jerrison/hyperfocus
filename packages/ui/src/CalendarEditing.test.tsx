@@ -41,8 +41,8 @@ function columnFor(dateKey: string): Element {
   return column;
 }
 
-function showDay(dateKey: string): void {
-  act(() => useUiStore.setState({ currentDate: dateKey }));
+function showDay(dateKey: string, view?: 'day' | 'week'): void {
+  act(() => useUiStore.setState(view ? { view, currentDate: dateKey } : { currentDate: dateKey }));
 }
 
 beforeEach(() => {
@@ -241,7 +241,7 @@ describe('Calendar keyboard editing', () => {
 
     renderApp({ storage });
     await screen.findByRole('region', { name: 'Calendar' });
-    act(() => useUiStore.setState({ view: 'week', currentDate: today }));
+    showDay(today, 'week');
     const chip = () => document.querySelector(`[data-stack-task-id="${run.id}"]`) as HTMLElement | null;
     await waitFor(() => expect(chip()).not.toBeNull());
     fireEvent.mouseEnter(chip()!);
@@ -615,7 +615,7 @@ describe('Calendar display toggles and protected time scope', () => {
 
     renderApp({ storage });
     await screen.findByRole('region', { name: 'Calendar' });
-    act(() => useUiStore.setState({ view: 'week', currentDate: today }));
+    showDay(today, 'week');
 
     const blockCards = () => Array.from(document.querySelectorAll('[data-block-id]'));
     const hasTitle = (title: string) => blockCards().some((card) => card.textContent?.includes(title));
@@ -703,7 +703,7 @@ describe('Calendar display toggles and protected time scope', () => {
 
     renderApp({ storage });
     await screen.findByRole('region', { name: 'Calendar' });
-    act(() => useUiStore.setState({ view: 'day', currentDate: otherDay }));
+    showDay(otherDay, 'day');
     expect(await screen.findByRole('button', { name: 'Reopen Morning run' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Display settings' }));
     fireEvent.click(await screen.findByRole('switch', { name: 'Show all finished tasks' }));
@@ -733,7 +733,7 @@ describe('Calendar display toggles and protected time scope', () => {
 
     renderApp({ storage });
     await screen.findByRole('region', { name: 'Calendar' });
-    act(() => useUiStore.setState({ view: 'day', currentDate: completedDay }));
+    showDay(completedDay, 'day');
     const allDayRow = await screen.findByTestId('all-day-row');
     await waitFor(() => {
       expect(within(allDayRow).queryByRole('button', { name: /Morning run/ })).not.toBeInTheDocument();
@@ -749,7 +749,7 @@ describe('Calendar display toggles and protected time scope', () => {
     renderApp();
     await screen.findByRole('region', { name: 'Calendar' });
     const today = todayKey();
-    act(() => useUiStore.setState({ view: 'week', currentDate: today }));
+    showDay(today, 'week');
 
     const protectedCards = () => document.querySelectorAll('[data-block-id][data-block-type="protected"]');
     await waitFor(() => expect(protectedCards()).toHaveLength(5));
