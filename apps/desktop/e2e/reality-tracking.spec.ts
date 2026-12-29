@@ -87,6 +87,11 @@ test('captures chunks locally, hides blocked titles, shows the reality lane and 
   const placeholder = page.getByText('As you make progress, what you actually did will appear here');
   await expect(placeholder).toBeVisible();
 
+  await page.evaluate(async () => {
+    for (const block of await window.superfocus!.storage.list('blocks')) {
+      await window.superfocus!.storage.delete('blocks', (block as { id: string }).id);
+    }
+  });
   await createTodayBlock(page, {
     title: 'Reality E2E block',
     startMinutesFromNow: -5,
