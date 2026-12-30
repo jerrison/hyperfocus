@@ -6,3 +6,14 @@ publish.workspace = true
 
 [dependencies]
 sf-core = { path = "../sf-core" }
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+egui.workspace = true
+eframe.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+image.workspace = true
+tempfile = "3"

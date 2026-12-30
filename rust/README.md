@@ -11,8 +11,8 @@ this workspace takes over.
 | Crate | Path | What it owns |
 | --- | --- | --- |
 | `sf-core` | `crates/sf-core` | Domain model, local JSON store (`store.json`), sample data, JSON export/import, date and id helpers. Data shapes match the TypeScript app's `packages/core`. |
-| `sf-ui` | `crates/sf-ui` | egui/eframe screens, theme, and widgets (GTD-404+; stub in GTD-403). |
-| `sf-desktop` | `crates/sf-desktop` | Desktop shell: windows, tray, shortcuts, blocking, helper bridge (GTD-404+; stub in GTD-403). |
+| `sf-ui` | `crates/sf-ui` | egui/eframe app shell, theme, widgets, and the Day/Week/Month calendar with block editing plus tasks, goals, support areas, Inbox, milestones, and seasons (GTD-404). |
+| `sf-desktop` | `crates/sf-desktop` | Desktop entry point (`--data <path>`, `--version`); windows, tray, shortcuts, blocking, and helper bridge land in later slices. |
 | `sf-helper` | `crates/sf-helper` | Rust port of the macOS `sffocuswatch` helper (GTD-406+; stub in GTD-403). |
 
 `sf-mobile` arrives with the mobile slice (GTD-410).
@@ -25,7 +25,8 @@ Requires a Rust toolchain with `cargo` (1.93 is installed on the build Mac at
 ```sh
 cargo build            # build every workspace crate
 cargo test -p sf-core  # sf-core unit tests + TypeScript compatibility fixtures
-cargo test --workspace # every crate's tests
+cargo test --workspace # every crate's tests, including egui_kittest UI tests
+SF_RENDER_DIR=/tmp/renders cargo test -p sf-ui --test renders  # write snapshot PNGs
 ```
 
 `rustfmt` and `clippy` are not installed on the build Mac (no `rustup`), so
@@ -48,7 +49,8 @@ run the Rust checks locally and record the results in the pull request.
 
 ## Data locations
 
-The Rust desktop app will use the same per-user data directory layout as the
-TypeScript app once the shell lands: `store.json` in the platform user-data
-folder (`~/Library/Application Support/superfocus-clone/store.json` on macOS).
-It never reads or writes the original Superfocus app's data.
+The Rust desktop app uses the same per-user data directory layout as the
+TypeScript app: `store.json` in the platform user-data folder
+(`~/Library/Application Support/superfocus-clone/store.json` on macOS), or the
+path passed with `--data <path>`. It never reads or writes the original
+Superfocus app's data.

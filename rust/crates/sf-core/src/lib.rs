@@ -8,34 +8,46 @@
 #[macro_use]
 mod macros;
 
+pub mod block_editing;
 pub mod collection;
 pub mod data_transfer;
 pub mod date;
 pub mod domain;
 pub mod error;
+pub mod focus_score;
 pub mod ids;
 pub mod json_file_storage;
 pub mod persisted;
+pub mod recurrence;
 pub mod seasons;
 pub mod seed;
 pub mod storage;
 pub mod store;
+pub mod tasks;
 pub mod tracking;
+pub mod undo;
 pub mod validation;
+pub mod workspace;
 
+pub use block_editing::*;
 pub use collection::*;
 pub use data_transfer::*;
 pub use date::*;
 pub use domain::*;
 pub use error::*;
+pub use focus_score::*;
 pub use ids::*;
 pub use json_file_storage::*;
 pub use persisted::*;
+pub use recurrence::*;
 pub use seasons::*;
 pub use seed::*;
 pub use storage::*;
 pub use store::*;
+pub use tasks::*;
 pub use tracking::*;
+pub use undo::*;
 pub use validation::Validate;
+pub use workspace::*;
 
 pub const CRATE_NAME: &str = "sf-core";
