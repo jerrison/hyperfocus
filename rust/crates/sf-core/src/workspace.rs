@@ -11,9 +11,9 @@ use crate::block_editing::{
 };
 use crate::date::date_key_of_timestamp;
 use crate::domain::{
-    AppSettings, Block, BlockType, CalendarSettings, DateKey, FocusSession, Goal, GoalKind,
-    JournalEntry, Milestone, Season, SeasonPlan, SeasonPlanStep, SeasonStatus, Subtask, Task,
-    Timestamp,
+    AppSettings, Block, BlockType, CalendarSettings, DateKey, DesktopSettings, FocusSession,
+    FocusSettings, Goal, GoalKind, JournalEntry, Milestone, MusicSettings, Notice, ReminderSettings,
+    Season, SeasonPlan, SeasonPlanStep, SeasonStatus, Subtask, Task, Timestamp,
 };
 use crate::error::Result;
 use crate::focus_score::{compute_focus_score, FocusScore};
@@ -50,7 +50,12 @@ pub struct Workspace {
     pub season_plans: Vec<SeasonPlan>,
     pub focus_sessions: Vec<FocusSession>,
     pub journal_entries: Vec<JournalEntry>,
+    pub notices: Vec<Notice>,
     pub calendar_settings: CalendarSettings,
+    pub focus_settings: FocusSettings,
+    pub reminder_settings: ReminderSettings,
+    pub music_settings: MusicSettings,
+    pub desktop_settings: DesktopSettings,
     pub app_settings: AppSettings,
     pub undo: UndoHistory,
     pub today: DateKey,
@@ -94,7 +99,7 @@ fn serialize_validated<T: serde::Serialize + Validate>(items: &[T]) -> Result<Ve
     serialize_items(items)
 }
 
-fn upsert<T: Clone + Entity>(items: &mut Vec<T>, item: T) {
+pub(crate) fn upsert<T: Clone + Entity>(items: &mut Vec<T>, item: T) {
     if let Some(existing) = items.iter_mut().find(|existing| existing.entity_id() == item.entity_id()) {
         *existing = item;
     } else {
@@ -102,7 +107,7 @@ fn upsert<T: Clone + Entity>(items: &mut Vec<T>, item: T) {
     }
 }
 
-fn remove_by_id<T: Entity>(items: &mut Vec<T>, id: &str) {
+pub(crate) fn remove_by_id<T: Entity>(items: &mut Vec<T>, id: &str) {
     items.retain(|item| item.entity_id() != id);
 }
 
@@ -128,7 +133,12 @@ impl Workspace {
             season_plans: Vec::new(),
             focus_sessions: Vec::new(),
             journal_entries: Vec::new(),
+            notices: Vec::new(),
             calendar_settings: crate::domain::default_calendar_settings(),
+            focus_settings: crate::domain::default_focus_settings(),
+            reminder_settings: crate::domain::default_reminder_settings(),
+            music_settings: crate::domain::default_music_settings(),
+            desktop_settings: crate::domain::default_desktop_settings(),
             app_settings: crate::domain::default_app_settings(),
             undo: UndoHistory::new(),
             today,
@@ -150,6 +160,27 @@ impl Workspace {
         self.season_plans = self.store.season_plans.list()?;
         self.focus_sessions = self.store.focus_sessions.list()?;
         self.journal_entries = self.store.journal_entries.list()?;
+        self.notices = self.store.notices.list()?;
+        self.focus_settings = self
+            .store
+            .focus_settings
+            .get("focus")?
+            .unwrap_or_else(crate::domain::default_focus_settings);
+        self.reminder_settings = self
+            .store
+            .reminder_settings
+            .get("reminders")?
+            .unwrap_or_else(crate::domain::default_reminder_settings);
+        self.music_settings = self
+            .store
+            .music_settings
+            .get("music")?
+            .unwrap_or_else(crate::domain::default_music_settings);
+        self.desktop_settings = self
+            .store
+            .desktop_settings
+            .get("desktop")?
+            .unwrap_or_else(crate::domain::default_desktop_settings);
         self.calendar_settings = self
             .store
             .settings
@@ -196,7 +227,7 @@ impl Workspace {
         self.last_error.as_deref()
     }
 
-    fn set_error(&mut self, error: crate::error::CoreError) {
+    pub(crate) fn set_error(&mut self, error: crate::error::CoreError) {
         self.last_error = Some(error.to_string());
     }
 
@@ -222,7 +253,7 @@ impl Workspace {
         adapter.replace_all(&collections)
     }
 
-    fn persist_diff(&self, _before: &PlanSnapshot) -> Result<()> {
+    pub(crate) fn persist_diff(&self, _before: &PlanSnapshot) -> Result<()> {
         self.persist_overrides(&[
             (CollectionName::Blocks, serialize_validated(&self.blocks)?),
             (CollectionName::Tasks, serialize_validated(&self.tasks)?),
@@ -241,7 +272,7 @@ impl Workspace {
         )])
     }
 
-    fn commit(&mut self, before: PlanSnapshot, description: &str) -> bool {
+    pub(crate) fn commit(&mut self, before: PlanSnapshot, description: &str) -> bool {
         if let Err(error) = self.persist_diff(&before) {
             self.apply_snapshot_memory(&before);
             self.set_error(error);
