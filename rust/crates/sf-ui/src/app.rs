@@ -20,6 +20,7 @@ pub struct SfApp {
     pub ui: UiState,
     pub fonts_installed: bool,
     pub ctx: Option<Context>,
+    pub live_today: bool,
 }
 
 impl SfApp {
@@ -30,6 +31,26 @@ impl SfApp {
             ui: UiState::new(today),
             fonts_installed: false,
             ctx: None,
+            live_today: false,
+        }
+    }
+
+    pub fn with_live_today(mut self) -> Self {
+        self.live_today = true;
+        self
+    }
+
+    pub fn refresh_today(&mut self) {
+        if !self.live_today {
+            return;
+        }
+        let today = today_key();
+        if today != self.ws.today {
+            let previous = self.ws.today.clone();
+            self.ws.today = today.clone();
+            if self.ui.current_date == previous {
+                self.ui.current_date = today;
+            }
         }
     }
 
@@ -51,6 +72,7 @@ impl SfApp {
 
     pub fn show(&mut self, ctx: &Context) {
         self.ctx = Some(ctx.clone());
+        self.refresh_today();
         if !self.fonts_installed {
             install_fonts(ctx);
             self.fonts_installed = true;
@@ -66,12 +88,23 @@ impl SfApp {
         self.ui.grid_clip = None;
         self.ui.hour_height = self.ws.calendar_settings.hour_height as f32;
         self.handle_global_shortcuts(ctx);
+        self.ui.hovered_block = None;
+        self.ui.hovered_slot = None;
+        self.ui.hovered_stack_task_id = None;
         self.render_shell(ctx, &t);
         self.render_shortcuts_help(ctx, &t);
         calendar::render_scope_dialog(self, ctx, &t);
         self.render_goal_dialogs(ctx, &t);
         season::render_season_flows(self, ctx, &t);
+        if let Some(error) = self.ws.take_error() {
+            self.ui.toast(format!("Couldn't save that change: {error}"));
+        }
         self.render_toast(ctx, &t);
+        if let Some(toast) = &self.ui.toast {
+            let remaining = (toast.until - now_secs()).max(0.05);
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
+        }
+        self.ui.text_focus = ctx.memory(|memory| memory.focused().is_some());
     }
 
     fn render_shell(&mut self, ctx: &Context, t: &Theme) {
@@ -299,15 +332,17 @@ impl SfApp {
             }
         }
         ui.add_space(4.0);
+        let rail_scroll_height = (ui.available_height() - 40.0).max(80.0);
         ScrollArea::vertical()
             .id_salt("rail-scroll")
             .auto_shrink([false, false])
+            .max_height(rail_scroll_height)
             .show(ui, |ui| {
                 self.render_goal_group(ui, t, GoalKind::Season, "Season goals", "New goal");
                 ui.add_space(8.0);
                 self.render_goal_group(ui, t, GoalKind::Support, "Support areas", "New support area");
             });
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+        ui.horizontal(|ui| {
             let display_name = if self.ws.app_settings.profile.display_name.trim().is_empty() {
                 "Friend".to_string()
             } else {
@@ -443,6 +478,7 @@ impl SfApp {
                     if icon_btn(ui, plus_rect, ("add-goal", label), I::Plus, 13.0, t, add_label).clicked() {
                         self.ui.adding_goal_kind = Some(kind);
                         self.ui.new_goal_name.clear();
+                        self.ui.new_goal_focus = true;
                         if kind == GoalKind::Season {
                             self.ui.rail_season_collapsed = false;
                         } else {
@@ -454,7 +490,13 @@ impl SfApp {
                             .ws
                             .goals
                             .iter()
-                            .filter(|goal| !goal.archived && (kind == GoalKind::Support && (goal.kind == GoalKind::Support || goal.kind == GoalKind::Inbox) || goal.kind == kind))
+                            .filter(|goal| {
+                                !goal.archived
+                                    && (self.ui.show_completed_goals || goal.completed_at.is_none())
+                                    && (kind == GoalKind::Support
+                                        && (goal.kind == GoalKind::Support || goal.kind == GoalKind::Inbox)
+                                        || goal.kind == kind)
+                            })
                             .count();
                         ui.label(rt(count.to_string(), 11.0, W::R, t.muted));
                     }
@@ -508,11 +550,20 @@ impl SfApp {
                 ui.available_width(),
                 30.0,
             );
-            if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                self.commit_new_goal(kind);
-            } else if (resp.has_focus() || resp.lost_focus()) && ui.input(|i| i.key_pressed(Key::Escape)) {
-                self.ui.adding_goal_kind = None;
-                self.ui.new_goal_name.clear();
+            if self.ui.new_goal_focus {
+                resp.request_focus();
+                self.ui.new_goal_focus = false;
+            }
+            if resp.lost_focus() {
+                if ui.input(|i| i.key_pressed(Key::Escape)) {
+                    self.ui.adding_goal_kind = None;
+                    self.ui.new_goal_name.clear();
+                } else if !self.ui.new_goal_name.trim().is_empty() {
+                    self.commit_new_goal(kind);
+                } else {
+                    self.ui.adding_goal_kind = None;
+                    self.ui.new_goal_name.clear();
+                }
             }
         }
     }
@@ -567,7 +618,6 @@ impl SfApp {
     }
 
     fn handle_global_shortcuts(&mut self, ctx: &Context) {
-        let typing = ctx.memory(|m| m.focused().is_some());
         let modal_open = self.ui.is_modal_open() || self.ui.menu.is_some();
         let (modifiers, keys) = ctx.input(|i| {
             let keys: Vec<Key> = [
@@ -587,6 +637,8 @@ impl SfApp {
             self.ui.menu = None;
             return;
         }
+        let typing = ctx.memory(|m| m.focused().is_some())
+            || (self.ui.text_focus && keys.contains(&Key::Escape));
         if typing {
             return;
         }
@@ -608,6 +660,7 @@ impl SfApp {
                         }
                     }
                     Key::B => self.ui.right_panel_visible = !self.ui.right_panel_visible,
+                    Key::J => self.ui.route = Route::Journal,
                     _ => {}
                 }
             }
@@ -678,15 +731,12 @@ impl SfApp {
                         ("d / w / m", "Day / week / month view"),
                         ("c", "Open Season"),
                         ("⌘J", "Open journal"),
-                        ("⌘⇧D", "Open Brain dump"),
                         ("/", "Open coach"),
-                        ("⌘,", "Open settings"),
                     ],
                 ),
                 (
                     "General",
                     &[
-                        ("j", "New journal entry"),
                         ("?", "Show keyboard shortcuts"),
                         ("⌘B", "Toggle side panel"),
                         ("Esc", "Close / clear selection"),

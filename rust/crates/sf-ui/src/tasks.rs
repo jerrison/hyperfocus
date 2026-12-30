@@ -120,42 +120,26 @@ fn render_bulk_bar(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
         Stroke::new(1.0, t.border_soft),
     );
     let count = app.ui.selected_task_ids.len();
-    let mut x = rect.left() + 16.0;
-    put(
-        ui.painter(),
-        pos2(x, rect.center().y),
-        Align2::LEFT_CENTER,
-        &format!("{count} selected"),
-        11.0,
-        W::M,
-        t.fg,
-    );
-    x += 86.0;
     let mut action: Option<BulkAction> = None;
-    let mut buttons: Vec<(&str, f32, BulkAction)> = vec![
+    let mut bar = ui.new_child(
+        UiBuilder::new()
+            .max_rect(rect)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    bar.spacing_mut().item_spacing.x = 6.0;
+    bar.spacing_mut().item_spacing.y = 0.0;
+    bar.add_space(16.0);
+    bar.label(rt(format!("{count} selected"), 11.0, W::M, t.fg));
+    for (label, w, act) in [
         ("Complete", 68.0, BulkAction::Complete),
         ("Reopen", 58.0, BulkAction::Reopen),
         ("Add to Stack", 88.0, BulkAction::AddToStack),
         ("Remove from Stack", 116.0, BulkAction::RemoveFromStack),
-    ];
-    for (label, w, act) in buttons.drain(..) {
-        let r = Rect::from_min_size(pos2(x, rect.center().y - 13.0), vec2(w, 26.0));
-        let resp = ui.interact(r, ui.id().with(("bulk", label)), Sense::click());
-        ui.painter().rect(
-            r,
-            7,
-            if resp.hovered() { t.hover } else { t.card },
-            Stroke::new(1.0, t.border),
-            StrokeKind::Inside,
-        );
-        put(ui.painter(), r.center(), Align2::CENTER_CENTER, label, 11.0, W::R, t.fg);
-        resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
-        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+    ] {
+        if button(&mut bar, t, None, label, Look::Outline, vec2(w, 26.0), true).clicked() {
             action = Some(act);
         }
-        x += w + 6.0;
     }
-    // Move to dropdown
     let mut options: Vec<(String, String)> = vec![("".to_string(), "Move to…".to_string())];
     for goal in sort_goals(
         &app.ws
@@ -167,18 +151,17 @@ fn render_bulk_bar(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
     ) {
         options.push((goal.id.to_string(), goal.name));
     }
-    if let Some(goal_id) = dropdown(ui, t, "bulk-move", "Move to goal", "Move to…", &options, 110.0) {
+    if let Some(goal_id) = dropdown(&mut bar, t, "bulk-move", "Move to goal", "Move to…", &options, 110.0) {
         if !goal_id.is_empty() {
             if let Some(goal) = app.ws.goals.iter().find(|goal| goal.id.to_string() == goal_id) {
                 action = Some(BulkAction::MoveTo(goal.id));
             }
         }
     }
-    ui.add_space(4.0);
-    if button(ui, t, None, "Delete", Look::Danger, vec2(58.0, 26.0), true).clicked() {
+    if button(&mut bar, t, None, "Delete", Look::Danger, vec2(58.0, 26.0), true).clicked() {
         action = Some(BulkAction::Delete);
     }
-    if button(ui, t, None, "Clear selection", Look::Ghost, vec2(110.0, 26.0), true).clicked() {
+    if button(&mut bar, t, None, "Clear selection", Look::Ghost, vec2(110.0, 26.0), true).clicked() {
         action = Some(BulkAction::Clear);
     }
     if let Some(action) = action {
@@ -285,15 +268,35 @@ fn render_stack_section(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                         14.0,
                         colors.line_color,
                     );
+                    let estimate = format_estimate(task.estimated_minutes);
+                    let estimate_w = estimate
+                        .as_ref()
+                        .map(|text| {
+                            ui.painter()
+                                .layout_no_wrap(text.clone(), font(11.0, W::R), t.muted)
+                                .size()
+                                .x
+                                + 14.0
+                        })
+                        .unwrap_or(0.0);
+                    let controls_w = 24.0 * 4.0 + 18.0 + 4.0 * 8.0 + 8.0;
+                    let title_max = (ui.available_width() - estimate_w - controls_w).max(40.0);
                     let title = rt(task.title.clone(), 12.0, W::R, t.fg);
-                    if ui
-                        .add(Button::new(title).frame(false))
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked()
-                    {
+                    let title_clicked = ui
+                        .allocate_ui_with_layout(
+                            vec2(title_max, 24.0),
+                            Layout::left_to_right(Align::Center),
+                            |ui| {
+                                ui.add(Button::new(title).frame(false).truncate())
+                                    .on_hover_cursor(CursorIcon::PointingHand)
+                                    .clicked()
+                            },
+                        )
+                        .inner;
+                    if title_clicked {
                         actions.push(StackAction::Select(task.id));
                     }
-                    if let Some(estimate) = format_estimate(task.estimated_minutes) {
+                    if let Some(estimate) = estimate {
                         ui.add_space(6.0);
                         ui.label(rt(estimate, 11.0, W::R, t.muted));
                     }
@@ -506,22 +509,28 @@ fn render_goal_card(app: &mut SfApp, ui: &mut Ui, t: &Theme, goal: &Goal, movabl
                         (ui.available_width() - 8.0).max(120.0),
                         28.0,
                     );
-                    if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                        let title = app.ui.new_task_title.trim().to_string();
-                        app.ui.new_task_title.clear();
-                        if title.is_empty() {
+                    if app.ui.new_task_focus {
+                        resp.request_focus();
+                        app.ui.new_task_focus = false;
+                    }
+                    if resp.lost_focus() {
+                        if ui.input(|i| i.key_pressed(Key::Escape)) {
                             app.ui.adding_task_goal = None;
+                            app.ui.new_task_title.clear();
                         } else {
-                            app.ws.create_task_for_goal(goal.id, &title);
+                            let title = app.ui.new_task_title.trim().to_string();
+                            app.ui.new_task_title.clear();
+                            app.ui.adding_task_goal = None;
+                            if !title.is_empty() {
+                                app.ws.create_task_for_goal(goal.id, &title);
+                            }
                         }
-                    } else if (resp.has_focus() || resp.lost_focus()) && ui.input(|i| i.key_pressed(Key::Escape)) {
-                        app.ui.adding_task_goal = None;
-                        app.ui.new_task_title.clear();
                     }
                 });
             } else if button(ui, t, Some(I::Plus), "Add task", Look::Ghost, vec2(0.0, 26.0), true).clicked() {
                 app.ui.adding_task_goal = Some(goal.id);
                 app.ui.new_task_title.clear();
+                app.ui.new_task_focus = true;
             }
         });
 }
@@ -558,7 +567,7 @@ pub(crate) fn render_milestone_list(app: &mut SfApp, ui: &mut Ui, t: &Theme, goa
                 &title_label,
                 &mut buffer,
                 "Milestone title",
-                (ui.available_width() - 300.0).max(120.0),
+                (ui.available_width() - 190.0).max(60.0),
                 26.0,
             );
             app.ui
@@ -693,7 +702,7 @@ enum MilestoneAction {
 
 fn render_task_row(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task, goal: &Goal) {
     let today = app.ws.today.clone();
-    let colors = resolve_goal_colors(Some(&goal.color), t.dark);
+    let _ = goal;
     let finishable = can_complete_task(task);
     let completed = if task.is_habit {
         is_task_completed_on(task, &today)
@@ -757,10 +766,59 @@ fn render_task_row(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task, goal: &
     let title_galley = child
         .painter()
         .layout_no_wrap(task.title.clone(), font(12.0, W::R), title_color);
-    let title_w = title_galley
-        .size()
-        .x
-        .min((row_rect.width() * 0.42).max(80.0));
+    let subtasks: Vec<Subtask> = app
+        .ws
+        .subtasks
+        .iter()
+        .filter(|item| item.task_id == task.id)
+        .cloned()
+        .collect();
+    let mut meta_candidates: Vec<(String, f32)> = Vec::new();
+    if !subtasks.is_empty() {
+        let done = subtasks.iter().filter(|item| item.completed_at.is_some()).count();
+        meta_candidates.push((format!("{done}/{}", subtasks.len()), 40.0));
+    }
+    if let Some(milestone) = task.milestone_id.and_then(|id| app.ws.milestone(id)) {
+        meta_candidates.push((milestone.title.clone(), 120.0));
+    }
+    if let Some(deadline) = &task.deadline {
+        meta_candidates.push((format_deadline(deadline, &today), 110.0));
+    }
+    if let Some(estimate) = format_estimate(task.estimated_minutes) {
+        meta_candidates.push((estimate, 50.0));
+    }
+    if let Some(label) = describe_recurrence(task.recurrence.as_deref()) {
+        meta_candidates.push((label, 110.0));
+    }
+    if task.is_habit {
+        meta_candidates.push(("Habit".to_string(), 40.0));
+    }
+    let notes_width = if task.notes.trim().is_empty() { 0.0 } else { 16.0 };
+    let min_title_width = 70.0;
+    let meta_budget = (row_rect.width()
+        - (title_pos.x - row_rect.left())
+        - notes_width
+        - min_title_width
+        - 12.0)
+        .max(0.0);
+    let mut accepted_meta: Vec<(String, f32)> = Vec::new();
+    let mut meta_used = 0.0;
+    for (text, max_width) in meta_candidates {
+        let width = child
+            .painter()
+            .layout_no_wrap(text.clone(), font(11.0, W::R), t.muted)
+            .size()
+            .x
+            .min(max_width)
+            + 12.0;
+        if meta_used + width <= meta_budget {
+            meta_used += width;
+            accepted_meta.push((text, max_width));
+        }
+    }
+    let meta_left = row_rect.right() - 4.0 - notes_width - meta_used;
+    let title_max_w = (meta_left - 8.0 - title_pos.x).max(40.0);
+    let title_w = title_galley.size().x.min(title_max_w);
     let title_resp = child.put(
         Rect::from_min_size(
             pos2(title_pos.x, row_rect.center().y - 10.0),
@@ -771,40 +829,13 @@ fn render_task_row(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task, goal: &
             .sense(Sense::click()),
     );
     let title_clicked = title_resp.on_hover_cursor(CursorIcon::PointingHand).clicked();
-    let mut meta_x = row_rect.right() - 4.0;
-    let mut right_limit = row_rect.right() - 4.0;
-    if !task.notes.trim().is_empty() {
-        meta_x -= 16.0;
-        right_limit = meta_x;
+    let mut meta_x = row_rect.right() - 4.0 - notes_width;
+    if notes_width > 0.0 {
         icon(child.painter(), I::Note, pos2(meta_x + 2.0, row_rect.center().y), 12.0, t.muted);
     }
-    let subtasks: Vec<Subtask> = app
-        .ws
-        .subtasks
-        .iter()
-        .filter(|item| item.task_id == task.id)
-        .cloned()
-        .collect();
-    if !subtasks.is_empty() {
-        let done = subtasks.iter().filter(|item| item.completed_at.is_some()).count();
-        draw_meta(child.painter(), row_rect.center().y, &mut meta_x, &format!("{done}/{}", subtasks.len()), t.muted, 40.0);
+    for (text, max_width) in &accepted_meta {
+        draw_meta(child.painter(), row_rect.center().y, &mut meta_x, text, t.muted, *max_width);
     }
-    if let Some(milestone) = task.milestone_id.and_then(|id| app.ws.milestone(id)) {
-        draw_meta(child.painter(), row_rect.center().y, &mut meta_x, &milestone.title, t.muted, 120.0);
-    }
-    if let Some(deadline) = &task.deadline {
-        draw_meta(child.painter(), row_rect.center().y, &mut meta_x, &format_deadline(deadline, &today), t.muted, 110.0);
-    }
-    if let Some(estimate) = format_estimate(task.estimated_minutes) {
-        draw_meta(child.painter(), row_rect.center().y, &mut meta_x, &estimate, t.muted, 50.0);
-    }
-    if let Some(label) = describe_recurrence(task.recurrence.as_deref()) {
-        draw_meta(child.painter(), row_rect.center().y, &mut meta_x, &label, t.muted, 110.0);
-    }
-    if task.is_habit {
-        draw_meta(child.painter(), row_rect.center().y, &mut meta_x, "Habit", t.muted, 40.0);
-    }
-    let _ = (colors, right_limit);
     if title_clicked {
         app.ui.selected_task_id = Some(task.id);
     }
@@ -818,6 +849,20 @@ fn render_task_row(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task, goal: &
     if toggle_clicked {
         toggle_task(app, &task, &today);
     }
+}
+
+fn update_task(app: &mut SfApp, task_id: TaskId, description: &str, edit: impl FnOnce(&mut Task)) {
+    if let Some(mut latest) = app.ws.task(task_id).cloned() {
+        let before = latest.clone();
+        edit(&mut latest);
+        if latest != before {
+            app.ws.save_task(latest, description);
+        }
+    }
+}
+
+fn latest_task(app: &SfApp, task_id: TaskId) -> Option<Task> {
+    app.ws.task(task_id).cloned()
 }
 
 fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
@@ -854,20 +899,15 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                         36.0,
                     );
                     if title_resp.lost_focus() {
+                        let current_title = latest_task(app, task.id).map(|item| item.title).unwrap_or_else(|| task.title.clone());
                         if ui.input(|i| i.key_pressed(Key::Escape)) {
-                            app.ui.task_title = task.title.clone();
+                            app.ui.task_title = current_title;
                         } else {
                             let next = app.ui.task_title.trim().to_string();
                             if next.is_empty() {
-                                app.ui.task_title = task.title.clone();
-                            } else if next != task.title {
-                                app.ws.save_task(
-                                    Task {
-                                        title: next,
-                                        ..task.clone()
-                                    },
-                                    "Edited task",
-                                );
+                                app.ui.task_title = current_title;
+                            } else {
+                                update_task(app, task.id, "Edited task", |item| item.title = next);
                             }
                         }
                     }
@@ -891,7 +931,9 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                             "Mark as done"
                         };
                         if button(ui, t, Some(I::Check), label, Look::Outline, vec2(330.0, 32.0), true).clicked() {
-                            app.ws.toggle_task_complete(task, !done_today, &today);
+                            if let Some(latest) = latest_task(app, task.id) {
+                                app.ws.toggle_task_complete(&latest, !done_today, &today);
+                            }
                         }
                     } else {
                         ui.label(rt(
@@ -926,20 +968,17 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                         .unwrap_or_else(|| "No goal".to_string());
                     if let Some(selected) = dropdown(ui, t, "task-goal", "Task goal", &current_goal, &goal_options, 330.0) {
                         if let Some(goal) = app.ws.goals.iter().find(|goal| goal.id.to_string() == selected).cloned() {
+                            let goal_id = goal.id;
                             let milestone_id = task.milestone_id.filter(|milestone_id| {
                                 app.ws
                                     .milestones
                                     .iter()
-                                    .any(|milestone| milestone.id == *milestone_id && milestone.goal_id == goal.id)
+                                    .any(|milestone| milestone.id == *milestone_id && milestone.goal_id == goal_id)
                             });
-                            app.ws.save_task(
-                                Task {
-                                    goal_id: Some(goal.id),
-                                    milestone_id,
-                                    ..task.clone()
-                                },
-                                "Edited task",
-                            );
+                            update_task(app, task.id, "Edited task", |item| {
+                                item.goal_id = Some(goal_id);
+                                item.milestone_id = milestone_id;
+                            });
                         }
                     }
                     ui.add_space(4.0);
@@ -956,28 +995,22 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                 158.0,
                                 30.0,
                             );
-                            if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                                let raw = app.ui.task_estimate.trim().to_string();
-                                let value = if raw.is_empty() {
-                                    Some(None)
+                            if resp.lost_focus() {
+                                let current = latest_task(app, task.id).and_then(|item| item.estimated_minutes);
+                                if ui.input(|i| i.key_pressed(Key::Escape)) {
+                                    app.ui.task_estimate = current.map(|minutes| minutes.to_string()).unwrap_or_default();
                                 } else {
-                                    raw.parse::<u32>().ok().filter(|value| *value > 0).map(Some)
-                                };
-                                if let Some(value) = value {
-                                    if value != task.estimated_minutes {
-                                        app.ws.save_task(
-                                            Task {
-                                                estimated_minutes: value,
-                                                ..task.clone()
-                                            },
-                                            "Edited task",
-                                        );
+                                    let raw = app.ui.task_estimate.trim().to_string();
+                                    let value = if raw.is_empty() {
+                                        Some(None)
+                                    } else {
+                                        raw.parse::<u32>().ok().filter(|value| *value > 0).map(Some)
+                                    };
+                                    if let Some(value) = value {
+                                        update_task(app, task.id, "Edited task", |item| item.estimated_minutes = value);
+                                    } else {
+                                        app.ui.task_estimate = current.map(|minutes| minutes.to_string()).unwrap_or_default();
                                     }
-                                } else {
-                                    app.ui.task_estimate = task
-                                        .estimated_minutes
-                                        .map(|minutes| minutes.to_string())
-                                        .unwrap_or_default();
                                 }
                             }
                         });
@@ -993,29 +1026,28 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                 158.0,
                                 30.0,
                             );
-                            if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                                let raw = app.ui.task_deadline.trim().to_string();
-                                let parsed = if raw.is_empty() {
-                                    Some(None)
-                                } else {
-                                    DateKey::new(raw).ok().map(Some)
-                                };
-                                if let Some(parsed) = parsed {
-                                    if parsed != task.deadline {
-                                        app.ws.save_task(
-                                            Task {
-                                                deadline: parsed,
-                                                ..task.clone()
-                                            },
-                                            "Edited task",
-                                        );
-                                    }
-                                } else {
-                                    app.ui.task_deadline = task
-                                        .deadline
+                            if resp.lost_focus() {
+                                let current = latest_task(app, task.id).and_then(|item| item.deadline);
+                                if ui.input(|i| i.key_pressed(Key::Escape)) {
+                                    app.ui.task_deadline = current
                                         .as_ref()
                                         .map(|date| date.as_str().to_string())
                                         .unwrap_or_default();
+                                } else {
+                                    let raw = app.ui.task_deadline.trim().to_string();
+                                    let parsed = if raw.is_empty() {
+                                        Some(None)
+                                    } else {
+                                        DateKey::new(raw).ok().map(Some)
+                                    };
+                                    if let Some(parsed) = parsed {
+                                        update_task(app, task.id, "Edited task", |item| item.deadline = parsed);
+                                    } else {
+                                        app.ui.task_deadline = current
+                                            .as_ref()
+                                            .map(|date| date.as_str().to_string())
+                                            .unwrap_or_default();
+                                    }
                                 }
                             }
                         });
@@ -1030,13 +1062,8 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                         if task.deadline.is_some() {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if button(ui, t, None, "Clear deadline", Look::Ghost, vec2(0.0, 24.0), true).clicked() {
-                                    app.ws.save_task(
-                                        Task {
-                                            deadline: None,
-                                            ..task.clone()
-                                        },
-                                        "Edited task",
-                                    );
+                                    app.ui.task_deadline.clear();
+                                    update_task(app, task.id, "Edited task", |item| item.deadline = None);
                                 }
                             });
                         }
@@ -1056,7 +1083,7 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                         .and_then(|id| app.ws.milestone(id))
                         .map(|milestone| milestone.title.clone())
                         .unwrap_or_else(|| "No milestone".to_string());
-                    if let Some(selected) = dropdown(
+                    if let Some(selected) = dropdown_enabled(
                         ui,
                         t,
                         "task-milestone",
@@ -1064,6 +1091,7 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                         &current_milestone,
                         &milestone_options,
                         330.0,
+                        !goal_milestones.is_empty(),
                     ) {
                         let milestone_id = if selected.is_empty() {
                             None
@@ -1073,15 +1101,7 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                 .find(|milestone| milestone.id.to_string() == selected)
                                 .map(|milestone| milestone.id)
                         };
-                        if milestone_id != task.milestone_id {
-                            app.ws.save_task(
-                                Task {
-                                    milestone_id,
-                                    ..task.clone()
-                                },
-                                "Edited task",
-                            );
-                        }
+                        update_task(app, task.id, "Edited task", |item| item.milestone_id = milestone_id);
                     }
                     ui.add_space(4.0);
                     ui.label(rt("Recurrence", 11.0, W::R, t.muted));
@@ -1117,26 +1137,10 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                     if let Some(selected) = dropdown(ui, t, "task-recurrence", "Recurrence", current_label, &options, 330.0) {
                         if selected == "custom" {
                             app.ui.custom_recurrence_open = true;
-                            if task.recurrence.is_none() {
-                                let rule = build_rule(RecurrenceFrequency::Weekly, 1, Some(vec![1]), None);
-                                app.ws.save_task(
-                                    Task {
-                                        recurrence: Some(rule),
-                                        ..task.clone()
-                                    },
-                                    "Edited task",
-                                );
-                            }
                         } else {
                             app.ui.custom_recurrence_open = false;
                             let next = if selected.is_empty() { None } else { Some(selected) };
-                            app.ws.save_task(
-                                Task {
-                                    recurrence: next,
-                                    ..task.clone()
-                                },
-                                "Edited task",
-                            );
+                            update_task(app, task.id, "Edited task", |item| item.recurrence = next);
                         }
                     }
                     if recurrence_value == "custom" {
@@ -1169,8 +1173,16 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                             28.0,
                                         );
                                         app.ui.task_interval = interval.clone();
-                                        if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                                            if let Ok(value) = interval.trim().parse::<u32>() {
+                                        if resp.lost_focus() {
+                                            let latest_recurrence = latest_task(app, task.id)
+                                                .and_then(|item| item.recurrence);
+                                            let latest_parsed = parse_recurrence(latest_recurrence.as_deref());
+                                            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                                                app.ui.task_interval = latest_parsed
+                                                    .as_ref()
+                                                    .map(|rule| rule.interval.to_string())
+                                                    .unwrap_or_else(|| "1".to_string());
+                                            } else if let Ok(value) = interval.trim().parse::<u32>() {
                                                 let value = value.clamp(1, 52);
                                                 let rule = build_rule(
                                                     parsed.frequency,
@@ -1178,13 +1190,14 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                                     parsed.weekdays.clone(),
                                                     current_count,
                                                 );
-                                                app.ws.save_task(
-                                                    Task {
-                                                        recurrence: Some(rule),
-                                                        ..task.clone()
-                                                    },
-                                                    "Edited task",
-                                                );
+                                                update_task(app, task.id, "Edited task", |item| {
+                                                    item.recurrence = Some(rule);
+                                                });
+                                            } else {
+                                                app.ui.task_interval = latest_parsed
+                                                    .as_ref()
+                                                    .map(|rule| rule.interval.to_string())
+                                                    .unwrap_or_else(|| "1".to_string());
                                             }
                                         }
                                     });
@@ -1212,13 +1225,9 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                                     None
                                                 };
                                                 let rule = build_rule(frequency, parsed.interval, weekdays, current_count);
-                                                app.ws.save_task(
-                                                    Task {
-                                                        recurrence: Some(rule),
-                                                        ..task.clone()
-                                                    },
-                                                    "Edited task",
-                                                );
+                                                update_task(app, task.id, "Edited task", |item| {
+                                                    item.recurrence = Some(rule);
+                                                });
                                             }
                                         }
                                     });
@@ -1265,13 +1274,9 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                                     weekdays,
                                                     current_count,
                                                 );
-                                                app.ws.save_task(
-                                                    Task {
-                                                        recurrence: Some(rule),
-                                                        ..task.clone()
-                                                    },
-                                                    "Edited task",
-                                                );
+                                                update_task(app, task.id, "Edited task", |item| {
+                                                    item.recurrence = Some(rule);
+                                                });
                                             }
                                         }
                                     });
@@ -1289,31 +1294,38 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                     28.0,
                                 );
                                 app.ui.task_count = count.clone();
-                                if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                                    let value = if count.trim().is_empty() {
-                                        Some(None)
+                                if resp.lost_focus() {
+                                    let latest_recurrence = latest_task(app, task.id)
+                                        .and_then(|item| item.recurrence);
+                                    let current_count_text = recurrence_count(latest_recurrence.as_deref())
+                                        .map(|value| value.to_string())
+                                        .unwrap_or_default();
+                                    if ui.input(|i| i.key_pressed(Key::Escape)) {
+                                        app.ui.task_count = current_count_text;
                                     } else {
-                                        count
-                                            .trim()
-                                            .parse::<u32>()
-                                            .ok()
-                                            .filter(|value| *value >= 1)
-                                            .map(Some)
-                                    };
-                                    if let Some(value) = value {
-                                        let rule = build_rule(
-                                            parsed.frequency,
-                                            parsed.interval,
-                                            parsed.weekdays.clone(),
-                                            value,
-                                        );
-                                        app.ws.save_task(
-                                            Task {
-                                                recurrence: Some(rule),
-                                                ..task.clone()
-                                            },
-                                            "Edited task",
-                                        );
+                                        let value = if count.trim().is_empty() {
+                                            Some(None)
+                                        } else {
+                                            count
+                                                .trim()
+                                                .parse::<u32>()
+                                                .ok()
+                                                .filter(|value| *value >= 1)
+                                                .map(Some)
+                                        };
+                                        if let Some(value) = value {
+                                            let rule = build_rule(
+                                                parsed.frequency,
+                                                parsed.interval,
+                                                parsed.weekdays.clone(),
+                                                value,
+                                            );
+                                            update_task(app, task.id, "Edited task", |item| {
+                                                item.recurrence = Some(rule);
+                                            });
+                                        } else {
+                                            app.ui.task_count = current_count_text;
+                                        }
                                     }
                                 }
                             });
@@ -1323,13 +1335,8 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                     }
                     ui.add_space(4.0);
                     if toggle_row(ui, t, "Habit", task.is_habit) {
-                        app.ws.save_task(
-                            Task {
-                                is_habit: !task.is_habit,
-                                ..task.clone()
-                            },
-                            "Edited task",
-                        );
+                        let next = !task.is_habit;
+                        update_task(app, task.id, "Edited task", |item| item.is_habit = next);
                     }
                     if task.is_habit {
                         ui.label(rt(
@@ -1379,14 +1386,14 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                         330.0,
                         84.0,
                     );
-                    if notes_resp.lost_focus() && app.ui.task_notes != task.notes {
-                        app.ws.save_task(
-                            Task {
-                                notes: app.ui.task_notes.clone(),
-                                ..task.clone()
-                            },
-                            "Edited task",
-                        );
+                    if notes_resp.lost_focus() {
+                        let current_notes = latest_task(app, task.id).map(|item| item.notes).unwrap_or_else(|| task.notes.clone());
+                        if ui.input(|i| i.key_pressed(Key::Escape)) {
+                            app.ui.task_notes = current_notes;
+                        } else {
+                            let next = app.ui.task_notes.clone();
+                            update_task(app, task.id, "Edited task", |item| item.notes = next);
+                        }
                     }
                     ui.add_space(6.0);
                     let subtasks = sort_subtasks(

@@ -816,3 +816,221 @@ fn raw_pointer_clicks_select_all_day_and_timed_blocks() {
     pointer_click_at(&mut h, rect.center());
     assert_eq!(h.state().ui.selected_block_id, Some(draft.id));
 }
+
+#[test]
+fn coach_bar_is_visible_and_clickable_in_day_and_week_views() {
+    for view in ["Week", "Day"] {
+        let mut h = harness_for(default_app());
+        if view == "Day" {
+            click(&mut h, "Day");
+        }
+        let bounds = h
+            .get_by_label("Chat with Coach /")
+            .raw_bounds()
+            .expect("coach bar bounds");
+        assert!(
+            bounds.y0 >= 0.0 && bounds.y1 <= 900.0,
+            "{view} coach bar must sit inside the 900px window, got {bounds:?}"
+        );
+        let center = Pos2::new(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32);
+        pointer_click_at(&mut h, center);
+        assert_eq!(
+            h.state().ui.toast.as_ref().map(|toast| toast.text.as_str()),
+            Some("Chat with Coach lands in a later Rust slice."),
+            "{view} coach bar should react to a real pointer click"
+        );
+    }
+}
+
+#[test]
+fn hover_shortcuts_clear_between_frames_and_work_on_all_day_chips() {
+    let mut app = default_app();
+    let friday = sf_core::DateKey::new("2027-01-01").unwrap();
+    let all_day_task = sf_core::create_block(sf_core::CreateBlockInput {
+        title: "All-day task".into(),
+        date_key: friday.clone(),
+        start_minutes: 0.0,
+        end_minutes: 1440.0,
+        block_type: Some(BlockType::Task),
+        is_all_day: true,
+        ..Default::default()
+    });
+    let all_day_task_id = all_day_task.id;
+    app.ws.create_block(all_day_task);
+    let mut h = harness_for(app);
+    // Hovering an all-day task block chip lets U unpin it to the Stack.
+    let bounds = h.get_by_label("All-day task").raw_bounds().expect("all-day task bounds");
+    let center = Pos2::new(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32);
+    h.input_mut().events.push(egui::Event::PointerMoved(center));
+    h.step();
+    press(&mut h, Key::U);
+    assert!(h.state().ws.block(all_day_task_id).is_none(), "U should unpin the hovered all-day block");
+    assert!(h
+        .state()
+        .ws
+        .tasks
+        .iter()
+        .any(|task| task.title == "All-day task" && task.planned_for.as_ref().map(|d| d.as_str()) == Some("2027-01-01")));
+
+    // Hovering a Stack chip then moving away must not leave a stale hover target.
+    let mut h = harness_for(default_app());
+    let chip = h
+        .get_by_label("Configuring GitHub Copilot and Stripe tax settings — Stack")
+        .raw_bounds()
+        .expect("stack chip bounds");
+    let chip_center = Pos2::new(((chip.x0 + chip.x1) / 2.0) as f32, ((chip.y0 + chip.y1) / 2.0) as f32);
+    h.input_mut().events.push(egui::Event::PointerMoved(chip_center));
+    h.step();
+    h.input_mut().events.push(egui::Event::PointerMoved(Pos2::new(1200.0, 500.0)));
+    h.step();
+    let blocks_before = h.state().ws.blocks.len();
+    press(&mut h, Key::P);
+    assert_eq!(h.state().ws.blocks.len(), blocks_before, "stale stack hover must not pin after moving away");
+
+    // Hovering the chip and pressing P twice only pins once.
+    let mut h = harness_for(default_app());
+    let chip = h
+        .get_by_label("Configuring GitHub Copilot and Stripe tax settings — Stack")
+        .raw_bounds()
+        .expect("stack chip bounds");
+    let chip_center = Pos2::new(((chip.x0 + chip.x1) / 2.0) as f32, ((chip.y0 + chip.y1) / 2.0) as f32);
+    h.input_mut().events.push(egui::Event::PointerMoved(chip_center));
+    h.step();
+    press(&mut h, Key::P);
+    let pinned_task = h
+        .state()
+        .ws
+        .tasks
+        .iter()
+        .find(|task| task.title == "Configuring GitHub Copilot and Stripe tax settings")
+        .cloned()
+        .unwrap();
+    let count_after_first = h
+        .state()
+        .ws
+        .blocks
+        .iter()
+        .filter(|block| block.task_id == Some(pinned_task.id))
+        .count();
+    assert_eq!(count_after_first, 1);
+    press(&mut h, Key::P);
+    let count_after_second = h
+        .state()
+        .ws
+        .blocks
+        .iter()
+        .filter(|block| block.task_id == Some(pinned_task.id))
+        .count();
+    assert_eq!(count_after_second, 1, "second P must not pin a duplicate block");
+}
+
+#[test]
+fn block_detail_blur_escape_and_scope_cancel_resync_buffers() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Day");
+    click(&mut h, "Draft the season plan, 14:00 - 15:00");
+    let draft = h.state().ws.blocks.iter().find(|b| b.title == "Draft the season plan").cloned().unwrap();
+
+    // Start/end commit on blur, not only Enter.
+    focus_and_replace(&mut h, "Start time", "15:00");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Block title").simulate_click();
+    h.run();
+    assert_eq!(
+        sf_core::timestamp_minutes_of_day(&h.state().ws.block(draft.id).unwrap().start_time),
+        15.0 * 60.0
+    );
+    focus_and_replace(&mut h, "End time", "16:30");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Block title").simulate_click();
+    h.run();
+    assert_eq!(
+        sf_core::timestamp_minutes_of_day(&h.state().ws.block(draft.id).unwrap().end_time),
+        16.5 * 60.0
+    );
+
+    // Escape while editing notes discards the edit and keeps the block selected.
+    focus_and_replace(&mut h, "Block notes", "Discard this note");
+    press(&mut h, Key::Escape);
+    assert_eq!(h.state().ws.block(draft.id).unwrap().notes, "");
+    assert_eq!(h.state().ui.selected_block_id, Some(draft.id), "Escape on a field should not clear selection");
+    assert_eq!(h.state().ui.block_notes, "");
+
+    // Scope cancel resets the title buffer.
+    click(&mut h, "Deep work, 09:00 - 11:00");
+    focus_and_replace(&mut h, "Block title", "Focus block");
+    press(&mut h, Key::Enter);
+    assert!(h.state().ui.scope_prompt.is_some());
+    click(&mut h, "Cancel");
+    assert!(h.state().ui.scope_prompt.is_none());
+    let deep = h.state().ws.blocks.iter().find(|b| b.title == "Deep work").cloned().unwrap();
+    assert_eq!(h.state().ws.block(deep.id).unwrap().title, "Deep work");
+    assert_eq!(h.state().ui.block_title, "Deep work", "cancelled edit must resync the title buffer");
+}
+
+#[test]
+fn context_menu_width_and_secondary_clicks_on_block_controls() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Day");
+    let draft = h.state().ws.blocks.iter().find(|b| b.title == "Draft the season plan").cloned().unwrap();
+
+    // Right-click the complete button opens the block menu.
+    let complete = h
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Reopen Draft the season plan")
+        .raw_bounds()
+        .expect("complete button bounds");
+    let complete_center = Pos2::new(
+        ((complete.x0 + complete.x1) / 2.0) as f32,
+        ((complete.y0 + complete.y1) / 2.0) as f32,
+    );
+    right_click_at(&mut h, complete_center);
+    assert!(h.state().ui.menu.is_some(), "right-click on complete button should open the block menu");
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Button, "Edit block").is_some());
+    let edit_bounds = h
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Edit block")
+        .raw_bounds()
+        .expect("edit item bounds");
+    assert!(
+        edit_bounds.x1 - edit_bounds.x0 <= 240.0,
+        "context menu should be compact, got width {}",
+        edit_bounds.x1 - edit_bounds.x0
+    );
+    press(&mut h, Key::Escape);
+    assert!(h.state().ui.menu.is_none());
+
+    // Right-click the top resize handle opens the menu too.
+    let rect = h
+        .state()
+        .ui
+        .hit_blocks
+        .iter()
+        .find(|(id, _, _)| *id == draft.id)
+        .map(|(_, _, rect)| *rect)
+        .expect("draft block rect");
+    right_click_at(&mut h, Pos2::new(rect.center().x, rect.top() + 2.0));
+    assert!(h.state().ui.menu.is_some(), "right-click on resize handle should open the block menu");
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Button, "Edit block").is_some());
+}
+
+#[test]
+fn command_shortcuts_do_not_fall_through_and_ignore_shift() {
+    let mut h = harness_for(default_app());
+    assert_eq!(h.state().ui.view, CalendarViewKind::Week);
+    click(&mut h, "Draft the season plan, 14:00 - 15:00");
+    let draft = h.state().ws.blocks.iter().find(|b| b.title == "Draft the season plan").cloned().unwrap();
+    let before = h.state().ws.blocks.len();
+
+    // Cmd+Shift+D must not duplicate or switch views.
+    h.press_key_modifiers(eframe::egui::Modifiers::COMMAND | eframe::egui::Modifiers::SHIFT, Key::D);
+    h.run();
+    assert_eq!(h.state().ws.blocks.len(), before, "Cmd+Shift+D must not duplicate a block");
+    assert_eq!(h.state().ui.view, CalendarViewKind::Week, "Cmd+Shift+D must not switch to Day view");
+
+    // Cmd+D duplicates to the next day without switching to Day view.
+    press_cmd(&mut h, Key::D);
+    assert_eq!(h.state().ws.blocks.len(), before + 1);
+    assert_eq!(h.state().ui.view, CalendarViewKind::Week, "Cmd+D must not fall through to the Day shortcut");
+    let _ = draft;
+
+    // Cmd+J opens the Journal route.
+    press_cmd(&mut h, Key::J);
+    assert_eq!(h.state().ui.route, Route::Journal);
+}

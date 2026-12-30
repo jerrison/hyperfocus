@@ -482,3 +482,245 @@ fn bulk_actions() {
     click(&mut h, "Clear selection");
     assert!(h.state().ui.selected_task_ids.is_empty());
 }
+
+#[test]
+fn task_detail_blur_commits_resyncs_and_custom_does_not_mutate() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    h.get_by_label("Backtest PMT strategy v2").click();
+    h.run();
+    let v2 = h.state().ws.tasks.iter().find(|t| t.title == "Backtest PMT strategy v2").cloned().unwrap();
+
+    // Selecting Custom… on a non-recurring task must not make it recurring.
+    pick_dropdown(&mut h, "Recurrence: None", "Custom…");
+    assert!(h.state().ws.task(v2.id).unwrap().recurrence.is_none());
+    assert!(h.state().ui.custom_recurrence_open);
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::TextInput, "Repeat interval").is_some());
+
+    // Editing a custom field creates the rule; blur commits.
+    focus_and_replace(&mut h, "Repeat interval", "2");
+    h.get_by_label("Task title").focus();
+    h.run();
+    let rule = sf_core::parse_recurrence(h.state().ws.task(v2.id).unwrap().recurrence.as_deref()).unwrap();
+    assert_eq!(rule.interval, 2);
+    assert_eq!(rule.frequency, RecurrenceFrequency::Weekly);
+
+    // Preset change resyncs the custom buffers.
+    pick_dropdown(&mut h, "Recurrence: Custom…", "Every day");
+    assert_eq!(h.state().ui.task_interval, "1");
+    assert_eq!(h.state().ui.task_count, "");
+
+    // Estimate commits on blur, not only Enter.
+    focus_and_replace(&mut h, "Estimate (minutes)", "120");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Task title").simulate_click();
+    h.run();
+    assert_eq!(h.state().ws.task(v2.id).unwrap().estimated_minutes, Some(120));
+
+    // Deadline commits on blur, and Clear deadline clears the buffer.
+    focus_and_replace(&mut h, "Deadline", "2027-02-01");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Task title").simulate_click();
+    h.run();
+    assert_eq!(h.state().ws.task(v2.id).unwrap().deadline.as_ref().map(|d| d.as_str()), Some("2027-02-01"));
+    click(&mut h, "Clear deadline");
+    assert!(h.state().ws.task(v2.id).unwrap().deadline.is_none());
+    assert_eq!(h.state().ui.task_deadline, "");
+
+    // Undo resyncs the title buffer.
+    focus_and_replace(&mut h, "Task title", "Renamed v2");
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().ws.task(v2.id).unwrap().title, "Renamed v2");
+    press_cmd(&mut h, Key::Z);
+    assert_eq!(h.state().ws.task(v2.id).unwrap().title, "Backtest PMT strategy v2");
+    assert_eq!(h.state().ui.task_title, "Backtest PMT strategy v2");
+}
+
+#[test]
+fn task_detail_title_and_completion_saves_in_one_frame_do_not_clobber() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    h.get_by_label("Backtest PMT strategy v2").click();
+    h.run();
+    let v2 = h.state().ws.tasks.iter().find(|t| t.title == "Backtest PMT strategy v2").cloned().unwrap();
+    focus_and_replace(&mut h, "Task title", "Same frame title");
+
+    let bounds = h
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Mark as done")
+        .raw_bounds()
+        .expect("done button bounds");
+    let pos = eframe::egui::Pos2::new(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        ((bounds.y0 + bounds.y1) / 2.0) as f32,
+    );
+    h.input_mut().events.push(eframe::egui::Event::PointerMoved(pos));
+    h.step();
+    h.input_mut().events.push(eframe::egui::Event::PointerButton {
+        pos,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.input_mut().events.push(eframe::egui::Event::PointerButton {
+        pos,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.step();
+    h.run();
+
+    let saved = h.state().ws.task(v2.id).unwrap();
+    assert_eq!(saved.title, "Same frame title", "title save must survive the completion save");
+    assert!(saved.completed_at.is_some(), "completion must survive the title save");
+}
+
+#[test]
+fn bulk_bar_controls_stay_inside_the_bar() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v2").click();
+    h.run();
+    let complete = h
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Complete")
+        .raw_bounds()
+        .expect("complete bounds");
+    for label in ["Reopen", "Add to Stack", "Remove from Stack", "Delete", "Clear selection"] {
+        let bounds = h
+            .get_by_role_and_label(egui::accesskit::Role::Button, label)
+            .raw_bounds()
+            .unwrap_or_else(|| panic!("missing {label}"));
+        assert!(
+            (bounds.y0 - complete.y0).abs() < 12.0 && (bounds.y1 - complete.y1).abs() < 12.0,
+            "{label} should sit in the same 42px bar as Complete: {bounds:?} vs {complete:?}"
+        );
+    }
+    let combo = h
+        .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Move to goal: Move to…")
+        .raw_bounds()
+        .expect("move combo");
+    assert!(
+        combo.y0 >= complete.y0 - 12.0 && combo.y1 <= complete.y1 + 12.0,
+        "Move to dropdown should sit in the bar: {combo:?} vs {complete:?}"
+    );
+}
+
+#[test]
+fn inline_add_inputs_focus_automatically_and_close_after_add() {
+    let mut h = harness_for(default_app());
+    // Rail inline goal input receives focus and consumes typed shortcut letters.
+    let view_before = h.state().ui.view;
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, "New goal")
+        .next()
+        .expect("rail new goal button")
+        .click();
+    h.run();
+    assert_eq!(h.state().ui.adding_goal_kind, Some(GoalKind::Season));
+    let input = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "New goal");
+    assert!(input.is_focused(), "rail inline goal input should autofocus");
+    input.type_text("Workout m");
+    h.run();
+    assert_eq!(h.state().ui.view, view_before, "typing in inline input must not trigger shortcuts");
+    assert_eq!(h.state().ui.new_goal_name, "Workout m");
+    h.press_key(Key::Enter);
+    h.run();
+    assert!(h.state().ws.goals.iter().any(|goal| goal.name == "Workout m"));
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::TextInput, "New goal").is_none());
+
+    // Tasks inline task input autofocuses and closes after adding.
+    click(&mut h, "Tasks");
+    click_last_button(&mut h, "Add task");
+    let input = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "New task for Health & Habits");
+    assert!(input.is_focused(), "inline task input should autofocus");
+    input.type_text("Inline task m");
+    h.run();
+    assert_eq!(h.state().ui.route, sf_ui::state::Route::Tasks);
+    h.press_key(Key::Enter);
+    h.run();
+    assert!(h.state().ws.tasks.iter().any(|task| task.title == "Inline task m"));
+    assert!(
+        h.query_by_role_and_label(egui::accesskit::Role::TextInput, "New task for Health & Habits").is_none(),
+        "inline task input should close after adding"
+    );
+}
+
+#[test]
+fn task_rows_fit_at_minimum_window_width_with_detail_open() {
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(eframe::egui::vec2(960.0, 640.0))
+        .with_max_steps(64)
+        .build_state(|ctx, app: &mut sf_ui::SfApp| app.show(ctx), default_app());
+    h.run();
+    click(&mut h, "Tasks");
+    h.get_by_label("Backtest PMT strategy v3").click();
+    h.run();
+    assert!(h.query_by_label("Task detail").is_some());
+    let title = h.get_by_label("Backtest PMT strategy v3").raw_bounds().expect("row title bounds");
+    assert!(title.x0 >= 240.0, "title should start inside the tasks panel, got {title:?}");
+    assert!(title.x1 <= 600.0, "title should end before the detail panel, got {title:?}");
+    assert!(title.x1 - title.x0 >= 40.0, "title should keep readable width, got {title:?}");
+    // Milestone row controls stay inside the tasks panel too.
+    let due = h
+        .get_by_role_and_label(egui::accesskit::Role::TextInput, "Milestone due date: Backtest report v1")
+        .raw_bounds()
+        .expect("milestone due bounds");
+    assert!(due.x1 <= 600.0, "milestone due field should fit in the tasks panel, got {due:?}");
+}
+
+#[test]
+fn milestone_dropdown_is_disabled_when_the_goal_has_no_milestones() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    // Inbox has no milestones.
+    h.get_by_label("Weekly review").click();
+    h.run();
+    let combo = h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Milestone: No milestone");
+    assert!(combo.is_disabled(), "milestone dropdown should be disabled without milestones");
+    combo.click();
+    h.run();
+    assert!(
+        h.query_by_role_and_label(egui::accesskit::Role::Button, "No milestone").is_none(),
+        "disabled milestone dropdown must not open"
+    );
+}
+
+#[test]
+fn narrow_tasks_layout_keeps_stack_controls_and_detail_inside_the_window() {
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(eframe::egui::vec2(960.0, 640.0))
+        .with_max_steps(64)
+        .build_state(|ctx, app: &mut sf_ui::SfApp| app.show(ctx), default_app());
+    h.run();
+    click(&mut h, "Tasks");
+    h.get_by_label("Backtest PMT strategy v3").click();
+    h.run();
+    let detail_close = h
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Close task detail")
+        .raw_bounds()
+        .expect("close detail bounds");
+    assert!(detail_close.x1 <= 960.0, "detail close button should stay inside the 960px window, got {detail_close:?}");
+    let stack_title = h
+        .get_by_role_and_label(
+            egui::accesskit::Role::Button,
+            "Configuring GitHub Copilot and Stripe tax settings",
+        )
+        .raw_bounds()
+        .expect("stack title bounds");
+    let stack_focus = h
+        .get_by_role_and_label(
+            egui::accesskit::Role::Button,
+            "Start focus on Configuring GitHub Copilot and Stripe tax settings",
+        )
+        .raw_bounds()
+        .expect("stack focus bounds");
+    assert!(
+        stack_title.x1 <= stack_focus.x0,
+        "stack title should truncate before its controls: title {stack_title:?}, focus {stack_focus:?}"
+    );
+    let remove = h
+        .get_by_role_and_label(
+            egui::accesskit::Role::Button,
+            "Remove Configuring GitHub Copilot and Stripe tax settings from Stack",
+        )
+        .raw_bounds()
+        .expect("stack remove bounds");
+    assert!(remove.x1 <= 612.0, "stack controls should stay inside the tasks panel, got {remove:?}");
+}

@@ -715,13 +715,33 @@ pub fn dropdown(
     options: &[(String, String)],
     width: f32,
 ) -> Option<String> {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
-    let r = ui.interact(rect, ui.id().with(("dd", id)), Sense::click());
-    let hot = r.hovered();
+    dropdown_enabled(ui, t, id, label, current, options, width, true)
+}
+
+pub fn dropdown_enabled(
+    ui: &mut Ui,
+    t: &Theme,
+    id: impl std::hash::Hash,
+    label: &str,
+    current: &str,
+    options: &[(String, String)],
+    width: f32,
+    enabled: bool,
+) -> Option<String> {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 32.0), sense);
+    let r = ui.interact(rect, ui.id().with(("dd", id)), sense);
+    let hot = enabled && r.hovered();
     ui.painter().rect(
         rect,
         8,
-        if hot { t.hover } else { t.card },
+        if !enabled {
+            t.surface2
+        } else if hot {
+            t.hover
+        } else {
+            t.card
+        },
         Stroke::new(1.0, t.border),
         StrokeKind::Inside,
     );
@@ -731,12 +751,21 @@ pub fn dropdown(
         current,
         12.0,
         W::R,
-        t.fg,
+        if enabled { t.fg } else { t.disabled },
         width - 32.0,
     );
-    icon(ui.painter(), I::Down, pos2(rect.right() - 14.0, rect.center().y), 13.0, t.muted);
+    icon(
+        ui.painter(),
+        I::Down,
+        pos2(rect.right() - 14.0, rect.center().y),
+        13.0,
+        if enabled { t.muted } else { t.disabled },
+    );
     let accessible = format!("{label}: {current}");
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, true, &accessible));
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, enabled, &accessible));
+    if !enabled {
+        return None;
+    }
     let r = r.on_hover_cursor(CursorIcon::PointingHand);
     let mut selected = None;
     let popup_id = r.id.with("popup");
@@ -746,7 +775,7 @@ pub fn dropdown(
     popup_below_widget(ui, popup_id, &r, PopupCloseBehavior::CloseOnClickOutside, |ui| {
         ui.set_min_width(width.max(160.0));
         for (value, text) in options {
-            let item = menu_item(ui, t, I::Check, text, "", false, *value == current);
+            let item = menu_item_full(ui, t, None, text, "", false, *value == current, true);
             if item {
                 selected = Some(value.clone());
             }
@@ -756,15 +785,47 @@ pub fn dropdown(
 }
 
 pub fn menu_item(ui: &mut Ui, t: &Theme, i: I, text: &str, key: &str, danger: bool, checked: bool) -> bool {
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width().max(190.0), 28.0), Sense::click());
-    if r.hovered() {
+    menu_item_full(ui, t, Some(i), text, key, danger, checked, true)
+}
+
+pub fn menu_item_full(
+    ui: &mut Ui,
+    t: &Theme,
+    i: Option<I>,
+    text: &str,
+    key: &str,
+    danger: bool,
+    checked: bool,
+    enabled: bool,
+) -> bool {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width().max(190.0), 28.0), sense);
+    if enabled && r.hovered() {
         ui.painter().rect_filled(rect, 6, t.overlay_hover);
     }
-    let col = if danger { t.destructive_text } else { t.fg };
+    let col = if !enabled {
+        t.disabled
+    } else if danger {
+        t.destructive_text
+    } else {
+        t.fg
+    };
     if checked {
         icon(ui.painter(), I::Check, pos2(rect.left() + 15.0, rect.center().y), 14.0, col);
-    } else {
-        icon(ui.painter(), i, pos2(rect.left() + 15.0, rect.center().y), 14.0, if danger { col } else { t.muted });
+    } else if let Some(i) = i {
+        icon(
+            ui.painter(),
+            i,
+            pos2(rect.left() + 15.0, rect.center().y),
+            14.0,
+            if !enabled {
+                t.disabled
+            } else if danger {
+                col
+            } else {
+                t.muted
+            },
+        );
     }
     put(
         ui.painter(),
@@ -783,10 +844,13 @@ pub fn menu_item(ui: &mut Ui, t: &Theme, i: I, text: &str, key: &str, danger: bo
             key,
             11.0,
             W::R,
-            t.muted,
+            if enabled { t.muted } else { t.disabled },
         );
     }
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, text));
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, text));
+    if !enabled {
+        return false;
+    }
     let hit = r.on_hover_cursor(CursorIcon::PointingHand).clicked();
     if hit {
         ui.memory_mut(|m| m.close_popup());

@@ -195,3 +195,14 @@ fn toast_dismisses_and_esc_clears() {
     h.run();
     assert!(h.state().ui.toast.is_none());
 }
+
+#[test]
+fn live_today_refreshes_the_workspace_date_at_midnight() {
+    let mut app = fixed_app("1999-01-01");
+    assert_eq!(app.ws.today.as_str(), "1999-01-01");
+    app = app.with_live_today();
+    let h = harness_for(app);
+    let real_today = sf_core::today_key();
+    assert_eq!(h.state().ws.today, real_today);
+    assert_eq!(h.state().ui.current_date, real_today);
+}

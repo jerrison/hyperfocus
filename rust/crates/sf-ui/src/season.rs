@@ -1245,13 +1245,17 @@ fn render_plan_flow(app: &mut SfApp, ctx: &Context, t: &Theme) {
                 let plan = updated_plan.clone();
                 if !plan.manifesto_text.trim().is_empty() && !plan.signer_name.trim().is_empty() {
                     let result = app.ws.sign_season_plan(&plan);
-                    let goal_count = result
-                        .goals
-                        .iter()
-                        .filter(|goal| goal.kind == GoalKind::Season && !goal.archived)
-                        .count();
-                    app.ui.plan_ui.signed = Some((result.season.clone(), goal_count));
-                    app.ui.toast(format!("{} is live.", result.season.name));
+                    if let Some(error) = app.ws.take_error() {
+                        app.ui.toast(format!("Couldn't start the season: {error}"));
+                    } else {
+                        let goal_count = result
+                            .goals
+                            .iter()
+                            .filter(|goal| goal.kind == GoalKind::Season && !goal.archived)
+                            .count();
+                        app.ui.plan_ui.signed = Some((result.season.clone(), goal_count));
+                        app.ui.toast(format!("{} is live.", result.season.name));
+                    }
                 }
             }
         }
@@ -1314,6 +1318,7 @@ fn render_wrap_flow(app: &mut SfApp, ctx: &Context, t: &Theme, season: &Season) 
         _ => "Every one of them moved something forward.".to_string(),
     };
     let mut close = false;
+    let mut dismiss = false;
     let mut plan_next = false;
     let mut prev = false;
     let mut next = false;
@@ -1335,7 +1340,7 @@ fn render_wrap_flow(app: &mut SfApp, ctx: &Context, t: &Theme, season: &Season) 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (rect, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
                     if icon_btn(ui, rect, "close-wrap", I::Close, 14.0, t, "Close season wrap").clicked() {
-                        close = true;
+                        dismiss = true;
                     }
                 });
             });
@@ -1505,15 +1510,26 @@ fn render_wrap_flow(app: &mut SfApp, ctx: &Context, t: &Theme, season: &Season) 
                 });
             });
         });
-    let _ = modal;
+    if modal.should_close() {
+        dismiss = true;
+    }
     if prev {
         app.ui.wrap_ui.index = index.saturating_sub(1);
     }
     if next {
         app.ui.wrap_ui.index = (index + 1).min(cards - 1);
     }
+    if dismiss && !close && !plan_next {
+        app.ui.season_flow = None;
+        app.ui.wrap_ui.index = 0;
+        return;
+    }
     if close || plan_next {
         app.ws.wrap_season(season.id);
+        if let Some(error) = app.ws.take_error() {
+            app.ui.toast(format!("Couldn't wrap the season: {error}"));
+            return;
+        }
         if plan_next {
             let season_goal_ids: Vec<sf_core::GoalId> = app
                 .ws
@@ -1524,6 +1540,10 @@ fn render_wrap_flow(app: &mut SfApp, ctx: &Context, t: &Theme, season: &Season) 
                 .collect();
             app.ws
                 .replace_season_plan(SeasonPlanStep::Duration, season_goal_ids, true);
+            if let Some(error) = app.ws.take_error() {
+                app.ui.toast(format!("Couldn't start planning the next season: {error}"));
+                return;
+            }
             app.ui.plan_ui = Default::default();
             app.ui.wrap_ui.index = 0;
             app.ui.season_flow = Some(SeasonFlow::Plan);
@@ -1698,6 +1718,10 @@ fn render_restart_dialog(app: &mut SfApp, ctx: &Context, t: &Theme, active: &Sea
             .collect();
         let keep_memory = app.ui.restart_ui.keep_memory;
         app.ws.restart_season(Some(active), &handoff, keep_memory);
+        if let Some(error) = app.ws.take_error() {
+            app.ui.toast(format!("Couldn't restart the season: {error}"));
+            return;
+        }
         app.ui.restart_ui = Default::default();
         app.ui.restart_ui.keep_memory = true;
         app.ui.plan_ui = Default::default();

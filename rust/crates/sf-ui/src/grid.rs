@@ -386,6 +386,9 @@ pub fn render_all_day_row(
                         Sense::click_and_drag(),
                     );
                     resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &item.title));
+                    if resp.hovered() {
+                        app.ui.hovered_block = Some((block.id, occurrence_date.clone()));
+                    }
                     if resp.clicked() {
                         pending_action = Some(AllDayAction::SelectBlock(block.id, occurrence_date.clone()));
                     } else if resp.secondary_clicked() {
@@ -838,12 +841,15 @@ pub fn render_time_grid(
         }
     }
 
-    let scroll_height = (ui.available_height() - 2.0).max(120.0);
+    let scroll_height = (ui.available_height() - 40.0).max(120.0);
     let scroll_id = Id::new("time-grid-scroll");
     let initial_scroll = ui
         .data(|d| d.get_temp::<bool>(scroll_id.with("init")))
         .unwrap_or(false);
-    let mut scroll_area = ScrollArea::vertical().id_salt("time-grid-scroll").auto_shrink([false, false]);
+    let mut scroll_area = ScrollArea::vertical()
+        .id_salt("time-grid-scroll")
+        .auto_shrink([false, false])
+        .max_height(scroll_height);
     if !initial_scroll {
         scroll_area = scroll_area.vertical_scroll_offset(8.0 * hour_height);
         ui.data_mut(|d| d.insert_temp(scroll_id.with("init"), true));
@@ -918,6 +924,9 @@ pub fn render_time_grid(
         } else {
             let now = chrono::Local::now();
             use chrono::Timelike;
+            let seconds_until_next_minute = 60u64.saturating_sub(now.second() as u64).max(1);
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(seconds_until_next_minute));
             let now_minutes = (now.hour() * 60 + now.minute()) as f32;
             let now_top = origin.y + (now_minutes / 60.0) * hour_height;
             let line_left = origin.x + TIME_COLUMN_WIDTH;
@@ -1199,8 +1208,20 @@ pub fn render_time_grid(
                             },
                         )
                     });
-                    if complete_resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                    let complete_resp = complete_resp.on_hover_cursor(CursorIcon::PointingHand);
+                    if complete_resp.clicked() {
                         toggle_complete = Some((block.clone(), occurrence.date_key.clone()));
+                    }
+                    if complete_resp.secondary_clicked() {
+                        if let Some(pos) = complete_resp.interact_pointer_pos() {
+                            block_menu = Some(ContextMenuState {
+                                pos,
+                                target: ContextTarget::Block {
+                                    block_id: block.id,
+                                    occurrence_date: occurrence.date_key.clone(),
+                                },
+                            });
+                        }
                     }
                 }
 
@@ -1216,6 +1237,17 @@ pub fn render_time_grid(
                             ui.id().with(("block-handle", block.id, occurrence.date_key.clone(), mode == TimedDragMode::ResizeStart)),
                             Sense::click_and_drag(),
                         );
+                        if handle.secondary_clicked() {
+                            if let Some(pos) = handle.interact_pointer_pos() {
+                                block_menu = Some(ContextMenuState {
+                                    pos,
+                                    target: ContextTarget::Block {
+                                        block_id: block.id,
+                                        occurrence_date: occurrence.date_key.clone(),
+                                    },
+                                });
+                            }
+                        }
                         if handle.drag_started() {
                             let pointer = ui.ctx().input(|i| i.pointer.interact_pos()).unwrap_or(rect.center());
                             start_drag = Some(ActiveTimedDrag {
@@ -1245,7 +1277,9 @@ pub fn render_time_grid(
         if pointer_pos.is_none() {
             app.ui.hovered_slot = None;
         }
-        app.ui.hovered_block = hovered_block;
+        if hovered_block.is_some() {
+            app.ui.hovered_block = hovered_block;
+        }
         if clear_selection {
             app.ui.clear_selection();
         }
@@ -1268,7 +1302,6 @@ pub fn render_time_grid(
             app.ui.drag = Some(ActiveDrag::Timed(drag));
         }
     });
-    let _ = scroll_height;
 }
 
 pub fn process_drag(app: &mut SfApp, dates: &[DateKey]) {

@@ -48,11 +48,11 @@ impl SfApp {
                 self.ui.duplicate_include_tasks = true;
                 ui.close_menu();
             }
-            if menu_item(ui, t, I::Up, "Move up", "", false, false) && can_up {
+            if menu_item_full(ui, t, Some(I::Up), "Move up", "", false, false, can_up) {
                 self.ws.move_goal(id, MoveDirection::Up);
                 ui.close_menu();
             }
-            if menu_item(ui, t, I::Down, "Move down", "", false, false) && can_down {
+            if menu_item_full(ui, t, Some(I::Down), "Move down", "", false, false, can_down) {
                 self.ws.move_goal(id, MoveDirection::Down);
                 ui.close_menu();
             }
@@ -102,6 +102,10 @@ impl SfApp {
             ui.add_space(6.0);
             ui.label(rt("Name", 11.0, W::R, t.muted));
             let resp = text_input(ui, t, "goal-name", "Goal name", &mut dialog.name, "Goal name", 380.0, 36.0);
+            if dialog.focus_name {
+                resp.request_focus();
+                dialog.focus_name = false;
+            }
             if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                 submit = true;
             }

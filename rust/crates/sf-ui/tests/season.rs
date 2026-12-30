@@ -347,3 +347,17 @@ fn restart_flow_handoff_and_cancel() {
     assert!(h.query_by_label("Let's kick off your Season").is_some());
     assert!(h.query_by_label("Past seasons").is_some());
 }
+
+#[test]
+fn wrap_header_close_cancels_without_completing_the_season() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Season");
+    let season = h.state().ws.seasons.iter().find(|s| s.status == SeasonStatus::Active).cloned().unwrap();
+    click(&mut h, "Wrap season");
+    assert_eq!(h.state().ui.season_flow, Some(SeasonFlow::Wrap));
+    click(&mut h, "Close season wrap");
+    assert_eq!(h.state().ui.season_flow, None);
+    let still_active = h.state().ws.seasons.iter().find(|s| s.id == season.id).cloned().unwrap();
+    assert_eq!(still_active.status, SeasonStatus::Active, "closing the wrap dialog must not wrap the season");
+    assert!(still_active.wrapped_at.is_none());
+}

@@ -87,4 +87,15 @@ fn render_gallery() {
     h.state_mut().ui.dark = false;
     h.run();
     save_render(&mut h, "21-day-view-light");
+
+    // Narrow window with task detail open.
+    let mut narrow = egui_kittest::Harness::builder()
+        .with_size(eframe::egui::vec2(960.0, 640.0))
+        .with_max_steps(64)
+        .build_state(|ctx, app: &mut sf_ui::SfApp| app.show(ctx), default_app());
+    narrow.run();
+    click(&mut narrow, "Tasks");
+    narrow.get_by_label("Backtest PMT strategy v3").click();
+    narrow.run();
+    save_render(&mut narrow, "22-tasks-narrow-detail");
 }

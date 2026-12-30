@@ -19,7 +19,7 @@ use crate::grid::{
 };
 use crate::icons::{icon, I};
 use crate::state::{
-    input_to_minutes, minutes_to_time_input, time_input_to_minutes,
+    input_to_minutes, minutes_to_input, minutes_to_time_input, time_input_to_minutes,
     ContextTarget, PendingScope, ScopeMode, ScopePrompt,
 };
 use crate::theme::{Theme, W};
@@ -853,20 +853,32 @@ fn render_block_detail(
                         };
                         app.calendar_queue_block_edit(block, &occurrence.date_key, changes);
                     };
-                    if start_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                        if let (Some(start), Some(end)) = (
+                    let start_lost = start_resp.lost_focus();
+                    let end_lost = end_resp.lost_focus();
+                    if start_lost || end_lost {
+                        if ui.input(|i| i.key_pressed(Key::Escape)) {
+                            app.ui.block_start = minutes_to_input(occurrence.start_minutes);
+                            app.ui.block_end = minutes_to_input(occurrence.end_minutes);
+                        } else if let (Some(start), Some(end)) = (
                             input_to_minutes(&app.ui.block_start),
                             input_to_minutes(&app.ui.block_end),
                         ) {
-                            apply(app, start, end);
-                        }
-                    }
-                    if end_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                        if let (Some(start), Some(end)) = (
-                            input_to_minutes(&app.ui.block_start),
-                            input_to_minutes(&app.ui.block_end),
-                        ) {
-                            apply(app, start, end);
+                            let start = start.clamp(0.0, 1439.0);
+                            let mut end = end.clamp(0.0, 1440.0);
+                            if end <= start {
+                                end = (start + 15.0).min(1440.0);
+                            }
+                            if (start - occurrence.start_minutes).abs() > 0.01
+                                || (end - occurrence.end_minutes).abs() > 0.01
+                            {
+                                apply(app, start, end);
+                            } else {
+                                app.ui.block_start = minutes_to_input(occurrence.start_minutes);
+                                app.ui.block_end = minutes_to_input(occurrence.end_minutes);
+                            }
+                        } else {
+                            app.ui.block_start = minutes_to_input(occurrence.start_minutes);
+                            app.ui.block_end = minutes_to_input(occurrence.end_minutes);
                         }
                     }
                 });
@@ -878,7 +890,7 @@ fn render_block_detail(
             };
             if let Some(label) = sf_core::describe_recurrence(block.recurrence.as_deref()) {
                 summary.push_str(&format!(" · {label}"));
-            } else if block.recurrence.is_some() {
+            } else if sf_core::has_recurrence(block) {
                 summary.push_str(" · Repeats");
             }
             if is_ritual {
@@ -914,15 +926,19 @@ fn render_block_detail(
                 330.0,
                 80.0,
             );
-            if notes_resp.lost_focus() && app.ui.block_notes != block.notes {
-                app.calendar_queue_block_edit(
-                    block,
-                    &occurrence.date_key,
-                    BlockChanges {
-                        notes: Some(app.ui.block_notes.clone()),
-                        ..Default::default()
-                    },
-                );
+            if notes_resp.lost_focus() {
+                if ui.input(|i| i.key_pressed(Key::Escape)) {
+                    app.ui.block_notes = block.notes.clone();
+                } else if app.ui.block_notes != block.notes {
+                    app.calendar_queue_block_edit(
+                        block,
+                        &occurrence.date_key,
+                        BlockChanges {
+                            notes: Some(app.ui.block_notes.clone()),
+                            ..Default::default()
+                        },
+                    );
+                }
             }
             ui.add_space(4.0);
             if button(ui, t, Some(I::Trash), "Delete block", Look::Danger, vec2(330.0, 32.0), true).clicked() {
@@ -1044,7 +1060,7 @@ fn render_context_menu(app: &mut SfApp, ctx: &Context, t: &Theme) {
                     ));
                 }
                 items.push((
-                    if block.recurrence.is_some() {
+                    if sf_core::has_recurrence(&block) {
                         "Delete repeating block…"
                     } else {
                         "Delete block"
@@ -1154,9 +1170,9 @@ fn render_context_menu(app: &mut SfApp, ctx: &Context, t: &Theme) {
                 .corner_radius(12)
                 .inner_margin(6)
                 .show(ui, |ui| {
-                    ui.set_min_width(210.0);
+                    ui.set_width(210.0);
                     for (label, shortcut, destructive, enabled, action) in &items {
-                        if menu_item(ui, t, I::Check, label, shortcut, *destructive, false) && *enabled {
+                        if menu_item_full(ui, t, None, label, shortcut, *destructive, false, *enabled) {
                             chosen = Some(action.clone());
                         }
                     }
@@ -1276,9 +1292,13 @@ pub(crate) fn render_scope_dialog(app: &mut SfApp, ctx: &Context, t: &Theme) {
     }
     if let Some(scope) = chosen {
         app.ui.scope_prompt = None;
+        app.ui.block_synced = None;
+        app.ui.block_time_synced = None;
         app.execute_pending(&prompt.block, &prompt.occurrence_date, &prompt.pending, scope);
     } else if cancel {
         app.ui.scope_prompt = None;
+        app.ui.block_synced = None;
+        app.ui.block_time_synced = None;
     }
 }
 
@@ -1290,7 +1310,7 @@ impl SfApp {
         occurrence_date: &DateKey,
         pending: PendingScope,
     ) {
-        if block.recurrence.is_some() {
+        if sf_core::has_recurrence(block) {
             self.ui.scope_prompt = Some(ScopePrompt {
                 mode,
                 block: block.clone(),
@@ -1329,7 +1349,7 @@ impl SfApp {
                 }
             }
             PendingScope::Delete => {
-                let description = if block.recurrence.is_none() || scope == RecurrenceScope::Series {
+                let description = if !sf_core::has_recurrence(block) || scope == RecurrenceScope::Series {
                     "Deleted block."
                 } else if scope == RecurrenceScope::Occurrence {
                     "Removed this occurrence."
@@ -1650,7 +1670,10 @@ impl SfApp {
     }
 }
 
-pub fn handle_calendar_command_shortcuts(app: &mut SfApp, ctx: &Context, keys: &[Key], _modifiers: Modifiers) {
+pub fn handle_calendar_command_shortcuts(app: &mut SfApp, ctx: &Context, keys: &[Key], modifiers: Modifiers) {
+    if modifiers.shift {
+        return;
+    }
     for key in keys {
         match key {
             Key::C => {

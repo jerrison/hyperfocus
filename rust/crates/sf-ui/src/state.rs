@@ -52,6 +52,7 @@ pub struct GoalDialogState {
     pub kind: GoalKind,
     pub color: String,
     pub icon: String,
+    pub focus_name: bool,
 }
 
 impl GoalDialogState {
@@ -62,6 +63,7 @@ impl GoalDialogState {
             kind,
             color: "blue".to_string(),
             icon: if kind == GoalKind::Season { "target" } else { "flag" }.to_string(),
+            focus_name: true,
         }
     }
 
@@ -72,6 +74,7 @@ impl GoalDialogState {
             kind: goal.kind,
             color: goal.color.clone(),
             icon: goal.icon.clone(),
+            focus_name: true,
         }
     }
 }
@@ -273,13 +276,15 @@ pub struct UiState {
     pub all_day_drop_target: Option<DateKey>,
     pub adding_goal_kind: Option<GoalKind>,
     pub new_goal_name: String,
+    pub new_goal_focus: bool,
     pub rail_season_collapsed: bool,
     pub rail_support_collapsed: bool,
     pub adding_task_goal: Option<GoalId>,
     pub new_task_title: String,
+    pub new_task_focus: bool,
     pub task_title: String,
     pub task_notes: String,
-    pub task_synced: Option<TaskId>,
+    pub task_synced: Option<Task>,
     pub new_subtask_title: String,
     pub custom_recurrence_open: bool,
     pub task_estimate: String,
@@ -305,7 +310,7 @@ pub struct UiState {
     pub hit_columns: HashMap<DateKey, Rect>,
     pub grid_clip: Option<Rect>,
     pub hour_height: f32,
-    pub repaint_at: Option<f64>,
+    pub text_focus: bool,
 }
 
 impl UiState {
@@ -347,10 +352,12 @@ impl UiState {
             all_day_drop_target: None,
             adding_goal_kind: None,
             new_goal_name: String::new(),
+            new_goal_focus: false,
             rail_season_collapsed: false,
             rail_support_collapsed: false,
             adding_task_goal: None,
             new_task_title: String::new(),
+            new_task_focus: false,
             task_title: String::new(),
             task_notes: String::new(),
             task_synced: None,
@@ -382,7 +389,7 @@ impl UiState {
             hit_columns: HashMap::new(),
             grid_clip: None,
             hour_height: 72.0,
-            repaint_at: None,
+            text_focus: false,
         }
     }
 
@@ -394,11 +401,21 @@ impl UiState {
     }
 
     pub fn clear_selection(&mut self) {
+        if self.selected_block_id.is_some() || self.selected_occurrence_date.is_some() {
+            self.block_synced = None;
+            self.block_time_synced = None;
+        }
         self.selected_block_id = None;
         self.selected_occurrence_date = None;
     }
 
     pub fn select_block(&mut self, block_id: BlockId, occurrence_date: DateKey) {
+        if self.selected_block_id != Some(block_id)
+            || self.selected_occurrence_date.as_ref() != Some(&occurrence_date)
+        {
+            self.block_synced = None;
+            self.block_time_synced = None;
+        }
         self.selected_block_id = Some(block_id);
         self.selected_occurrence_date = Some(occurrence_date);
     }
@@ -430,27 +447,32 @@ impl UiState {
     }
 
     pub fn task_detail_sync(&mut self, task: &Task) {
-        if self.task_synced != Some(task.id) {
-            self.task_synced = Some(task.id);
-            self.task_title = task.title.clone();
-            self.task_notes = task.notes.clone();
+        let same_task = self.task_synced.as_ref().is_some_and(|synced| synced.id == task.id);
+        let changed = self.task_synced.as_ref() != Some(task);
+        if !changed && same_task {
+            return;
+        }
+        self.task_synced = Some(task.clone());
+        if !same_task {
             self.new_subtask_title.clear();
             self.custom_recurrence_open = false;
-            self.task_estimate = task
-                .estimated_minutes
-                .map(|minutes| minutes.to_string())
-                .unwrap_or_default();
-            self.task_deadline = task
-                .deadline
-                .as_ref()
-                .map(|date| date.as_str().to_string())
-                .unwrap_or_default();
-            let parsed = sf_core::parse_recurrence(task.recurrence.as_deref());
-            self.task_interval = parsed.as_ref().map(|rule| rule.interval.to_string()).unwrap_or_else(|| "1".to_string());
-            self.task_count = sf_core::recurrence_count(task.recurrence.as_deref())
-                .map(|count| count.to_string())
-                .unwrap_or_default();
         }
+        self.task_title = task.title.clone();
+        self.task_notes = task.notes.clone();
+        self.task_estimate = task
+            .estimated_minutes
+            .map(|minutes| minutes.to_string())
+            .unwrap_or_default();
+        self.task_deadline = task
+            .deadline
+            .as_ref()
+            .map(|date| date.as_str().to_string())
+            .unwrap_or_default();
+        let parsed = sf_core::parse_recurrence(task.recurrence.as_deref());
+        self.task_interval = parsed.as_ref().map(|rule| rule.interval.to_string()).unwrap_or_else(|| "1".to_string());
+        self.task_count = sf_core::recurrence_count(task.recurrence.as_deref())
+            .map(|count| count.to_string())
+            .unwrap_or_default();
     }
 
     pub fn milestone_due(&mut self, id: MilestoneId, current: Option<&DateKey>) -> &mut String {
