@@ -853,6 +853,12 @@ fn render_block_detail(
                         };
                         app.calendar_queue_block_edit(block, &occurrence.date_key, changes);
                     };
+                    if start_resp.changed() {
+                        app.ui.block_start_dirty = true;
+                    }
+                    if end_resp.changed() {
+                        app.ui.block_end_dirty = true;
+                    }
                     let start_lost = start_resp.lost_focus();
                     let end_lost = end_resp.lost_focus();
                     if start_lost || end_lost {
@@ -862,15 +868,15 @@ fn render_block_detail(
                         } else {
                             let start_display = minutes_to_input(occurrence.start_minutes);
                             let end_display = minutes_to_input(occurrence.end_minutes);
-                            let parsed_start = if app.ui.block_start == start_display {
-                                Some(occurrence.start_minutes)
-                            } else {
+                            let parsed_start = if app.ui.block_start_dirty {
                                 input_to_minutes(&app.ui.block_start)
-                            };
-                            let parsed_end = if app.ui.block_end == end_display {
-                                Some(occurrence.end_minutes)
                             } else {
+                                Some(occurrence.start_minutes)
+                            };
+                            let parsed_end = if app.ui.block_end_dirty {
                                 input_to_minutes(&app.ui.block_end)
+                            } else {
+                                Some(occurrence.end_minutes)
                             };
                             if let (Some(start), Some(end)) = (parsed_start, parsed_end) {
                                 let start = start.clamp(0.0, 1439.0);
@@ -891,6 +897,8 @@ fn render_block_detail(
                                 app.ui.block_end = end_display;
                             }
                         }
+                        app.ui.block_start_dirty = false;
+                        app.ui.block_end_dirty = false;
                     }
                 });
             }

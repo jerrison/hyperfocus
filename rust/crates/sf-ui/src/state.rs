@@ -299,6 +299,8 @@ pub struct UiState {
     pub block_synced: Option<(BlockId, DateKey, String, String)>,
     pub block_start: String,
     pub block_end: String,
+    pub block_start_dirty: bool,
+    pub block_end_dirty: bool,
     pub block_time_synced: Option<(BlockId, DateKey, f64, f64)>,
     pub new_milestone_by_goal: HashMap<GoalId, String>,
     pub milestone_titles: HashMap<MilestoneId, String>,
@@ -379,6 +381,8 @@ impl UiState {
             block_synced: None,
             block_start: String::new(),
             block_end: String::new(),
+            block_start_dirty: false,
+            block_end_dirty: false,
             block_time_synced: None,
             new_milestone_by_goal: HashMap::new(),
             milestone_titles: HashMap::new(),
@@ -518,6 +522,8 @@ impl UiState {
             self.block_time_synced = Some(time_key);
             self.block_start = minutes_to_input(start);
             self.block_end = minutes_to_input(end);
+            self.block_start_dirty = false;
+            self.block_end_dirty = false;
         }
     }
 }

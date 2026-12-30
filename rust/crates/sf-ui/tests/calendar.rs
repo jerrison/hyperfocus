@@ -1151,6 +1151,30 @@ fn midnight_ending_block_keeps_end_time_when_fields_blur() {
         sf_core::date_key_of_timestamp(&edited.end_time).as_str(),
         "2026-12-30"
     );
+
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "End time")
+        .focus();
+    h.run();
+    h.press_key_modifiers(eframe::egui::Modifiers::COMMAND, Key::A);
+    h.run();
+    h.press_key(Key::Backspace);
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "End time")
+        .type_text("23:59");
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Start time")
+        .focus();
+    h.run();
+    let shortened = h.state().ws.block(block_id).cloned().unwrap();
+    assert_eq!(
+        sf_core::timestamp_minutes_of_day(&shortened.end_time),
+        23.0 * 60.0 + 59.0,
+        "typing 23:59 must shorten a midnight-ending block"
+    );
+    assert_eq!(
+        sf_core::date_key_of_timestamp(&shortened.end_time).as_str(),
+        "2026-12-29"
+    );
 }
 
 #[test]
