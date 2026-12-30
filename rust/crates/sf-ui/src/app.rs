@@ -37,6 +37,7 @@ impl SfApp {
 
     pub fn with_live_today(mut self) -> Self {
         self.live_today = true;
+        self.ws.clock = std::sync::Arc::new(sf_core::SystemClock);
         self
     }
 
@@ -44,7 +45,7 @@ impl SfApp {
         if !self.live_today {
             return;
         }
-        let today = today_key();
+        let today = self.ws.clock.today();
         if today != self.ws.today {
             let previous = self.ws.today.clone();
             self.ws.today = today.clone();

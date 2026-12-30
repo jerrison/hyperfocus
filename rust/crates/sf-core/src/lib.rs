@@ -9,6 +9,7 @@
 mod macros;
 
 pub mod block_editing;
+pub mod clock;
 pub mod collection;
 pub mod data_transfer;
 pub mod date;
@@ -30,6 +31,7 @@ pub mod validation;
 pub mod workspace;
 
 pub use block_editing::*;
+pub use clock::*;
 pub use collection::*;
 pub use data_transfer::*;
 pub use date::*;

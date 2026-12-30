@@ -1516,7 +1516,7 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                     let completed_at = if subtask.completed_at.is_some() {
                                         None
                                     } else {
-                                        Some(sf_core::Timestamp::now())
+                                        Some(app.ws.now())
                                     };
                                     app.ws.save_subtask(
                                         Subtask {

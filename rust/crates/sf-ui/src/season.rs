@@ -1170,7 +1170,7 @@ fn render_plan_flow(app: &mut SfApp, ctx: &Context, t: &Theme) {
         });
     let _ = modal;
     if changed {
-        updated_plan.updated_at = sf_core::Timestamp::now();
+        updated_plan.updated_at = app.ws.now();
         save_plan(app, updated_plan.clone());
     }
     if let Some(step) = back_step {
@@ -1190,10 +1190,7 @@ fn render_plan_flow(app: &mut SfApp, ctx: &Context, t: &Theme) {
                 let ramble = plan.ramble_text.trim().to_string();
                 if !ramble.is_empty() {
                     let existing_names = plan_goal_names(app, &plan);
-                    let now_ms = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis())
-                        .unwrap_or(0);
+                    let now_ms = app.ws.now().to_millis();
                     let suggested: Vec<SeasonPlanDraftGoal> = draft_goals_from_ramble(&ramble, &existing_names)
                         .into_iter()
                         .enumerate()
@@ -1286,10 +1283,7 @@ fn make_draft_goal(app: &mut SfApp, plan: &SeasonPlan) -> Option<SeasonPlanDraft
         return None;
     }
     let suggestion = draft_goals_from_ramble(&name, &[]).into_iter().next();
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+    let now_ms = app.ws.now().to_millis();
     Some(SeasonPlanDraftGoal {
         key: format!("draft-{now_ms}-{}", plan.draft_goals.len()),
         name,
