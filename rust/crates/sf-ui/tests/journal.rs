@@ -64,6 +64,12 @@ fn png() -> Vec<u8> {
     cursor.into_inner()
 }
 
+fn click_step(h: &mut egui_kittest::Harness<'_, sf_ui::SfApp>, label: &str) {
+    h.get_by_label(label).click();
+    h.step();
+    h.step();
+}
+
 fn wav() -> Vec<u8> {
     let mut bytes = b"RIFF".to_vec();
     bytes.extend(36u32.to_le_bytes());
@@ -110,9 +116,9 @@ fn gtd_330_composer_saves_markdown_photos_and_voice_notes() {
     click(&mut h, "Journal");
     focus_and_replace(&mut h, "Journal entry", "**Shipped** the journal slice");
     click(&mut h, "Add photo");
-    click(&mut h, "Start recording");
+    click_step(&mut h, "Start recording");
     assert!(h.state().ui.journal.recording);
-    click(&mut h, "Stop recording");
+    click_step(&mut h, "Stop recording");
     assert!(!h.state().ui.journal.recording);
     assert_eq!(h.state().ui.journal.composer.attachments.len(), 2);
     click(&mut h, "Add note");
@@ -172,8 +178,8 @@ fn gtd_330_braindump_voice_notes_save_to_journal_without_creating_tasks() {
     let mut h = harness_for(app);
     click(&mut h, "Journal");
     click(&mut h, "Brain dump");
-    click(&mut h, "Start braindump recording");
-    click(&mut h, "Stop braindump recording");
+    click_step(&mut h, "Start braindump recording");
+    click_step(&mut h, "Stop braindump recording");
     assert_eq!(h.state().ui.journal.braindump_attachments.len(), 1);
     click(&mut h, "Save to Journal");
     assert!(h.state().ws.journal_entries.iter().any(|entry| {
@@ -191,8 +197,8 @@ fn gtd_330_create_tasks_preserves_braindump_media_in_the_journal() {
     click(&mut h, "Journal");
     click(&mut h, "Brain dump");
     focus_and_replace(&mut h, "Brain dump text", "Call Sam tomorrow");
-    click(&mut h, "Start braindump recording");
-    click(&mut h, "Stop braindump recording");
+    click_step(&mut h, "Start braindump recording");
+    click_step(&mut h, "Stop braindump recording");
     click(&mut h, "Parse tasks");
     click(&mut h, "Create tasks");
 
@@ -218,12 +224,30 @@ fn gtd_330_leaving_journal_stops_the_microphone() {
     let app = default_app().with_journal_host(Box::new(host));
     let mut h = harness_for(app);
     click(&mut h, "Journal");
-    click(&mut h, "Start recording");
+    click_step(&mut h, "Start recording");
     assert!(*recording.borrow());
 
-    click(&mut h, "Tasks");
+    click_step(&mut h, "Tasks");
     assert!(!h.state().ui.journal.recording);
     assert!(!*recording.borrow(), "the native input stream must stop with the Journal route");
+}
+
+#[test]
+fn gtd_330_idle_recording_schedules_repaints_and_stops_at_two_minutes() {
+    let mut host = FakeJournalHost::default();
+    host.voice = Some(JournalImportFile { name: "voice-note.wav".to_string(), bytes: wav() });
+    let recording = host.recording.clone();
+    let app = default_app().with_journal_host(Box::new(host));
+    let mut h = harness_for(app);
+    click(&mut h, "Journal");
+    click_step(&mut h, "Start recording");
+    h.step();
+    assert!(h.ctx.requested_repaint_last_pass(), "an idle recording must schedule its next tick");
+
+    h.state_mut().ui.journal.recording_started -= 121.0;
+    h.step();
+    assert!(!h.state().ui.journal.recording);
+    assert!(!*recording.borrow());
 }
 
 #[test]

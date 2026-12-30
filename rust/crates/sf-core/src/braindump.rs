@@ -124,7 +124,8 @@ fn split_lines(text: &str) -> Vec<TextSegment> {
             .into_owned();
         let protected = numbered
             .replace(&protected, |captures: &regex::Captures<'_>| {
-                format!("{}\u{1}", &captures[1])
+                let whitespace_bytes = captures[0].len() - captures[1].len();
+                format!("{}{}", &captures[1], "\u{1}".repeat(whitespace_bytes))
             })
             .into_owned();
         let push_part = |from: usize, to: usize, segments: &mut Vec<TextSegment>| {
@@ -233,8 +234,8 @@ struct EstimateResult {
 fn parse_estimate(text: &str) -> EstimateResult {
     let hours = Regex::new(r"(?i)\b(?:for\s+)?(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b").unwrap();
     if let Some(captures) = hours.captures(text) {
-        let minutes = (captures[1].parse::<f64>().unwrap() * 60.0).round();
-        if minutes > 0.0 {
+        let minutes = captures[1].parse::<f64>().ok().map(|hours| (hours * 60.0).round());
+        if let Some(minutes) = minutes.filter(|minutes| *minutes > 0.0 && *minutes <= u32::MAX as f64) {
             let matched = captures.get(0).unwrap();
             return EstimateResult {
                 minutes: Some(minutes as u32),
@@ -244,8 +245,8 @@ fn parse_estimate(text: &str) -> EstimateResult {
     }
     let minutes = Regex::new(r"(?i)\b(?:for\s+)?(\d+)\s*(?:m|min|mins|minute|minutes)\b").unwrap();
     if let Some(captures) = minutes.captures(text) {
-        let value = captures[1].parse::<u32>().unwrap();
-        if value > 0 {
+        let value = captures[1].parse::<u32>().ok();
+        if let Some(value) = value.filter(|value| *value > 0) {
             let matched = captures.get(0).unwrap();
             return EstimateResult {
                 minutes: Some(value),
@@ -661,6 +662,23 @@ mod tests {
             assert!(!(date.start < goal.end && date.end > goal.start));
             assert!(!date.text.contains("#health"));
         }
+    }
+
+    #[test]
+    fn gtd_407_oversized_estimates_do_not_panic_and_numbered_highlights_keep_offsets() {
+        let oversized = parse("Write the report for 999999999999999999999999 minutes");
+        assert_eq!(oversized.drafts.len(), 1);
+        assert_eq!(oversized.drafts[0].estimated_minutes, None);
+
+        let input = "1.  Call Sam tomorrow";
+        let result = parse(input);
+        let title = result
+            .highlights
+            .iter()
+            .find(|highlight| highlight.kind == BraindumpHighlightKind::Title)
+            .unwrap();
+        assert_eq!(title.start, input.find("Call Sam").unwrap());
+        assert_eq!(&input[title.start..title.end], "Call Sam");
     }
 
     #[test]

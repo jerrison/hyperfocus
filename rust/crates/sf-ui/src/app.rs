@@ -539,7 +539,9 @@ impl SfApp {
             let remaining = (toast.until - now_secs()).max(0.05);
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
         }
-        if self.live_today && self.ui.focus.snapshot.status != DesktopStatus::Idle {
+        if (self.live_today && self.ui.focus.snapshot.status != DesktopStatus::Idle)
+            || self.ui.journal.recording
+        {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         self.ui.text_focus = ctx.memory(|memory| memory.focused().is_some());

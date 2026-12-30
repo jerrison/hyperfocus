@@ -268,6 +268,18 @@ fn finalize_output(
     }
 }
 
+fn read_archive_entry(reader: impl Read, remaining: usize) -> Result<Vec<u8>> {
+    let mut data = Vec::new();
+    reader
+        .take(remaining.saturating_add(1) as u64)
+        .read_to_end(&mut data)
+        .map_err(|_| CoreError::import("That archive could not be opened."))?;
+    if data.len() > remaining {
+        return Err(CoreError::import("That archive is too large."));
+    }
+    Ok(data)
+}
+
 pub fn expand_journal_import_files(files: &[JournalImportFile]) -> Result<BTreeMap<String, Vec<u8>>> {
     fn add(
         output: &mut BTreeMap<String, Vec<u8>>,
@@ -289,7 +301,7 @@ pub fn expand_journal_import_files(files: &[JournalImportFile]) -> Result<BTreeM
                 .map_err(|_| CoreError::import("That archive could not be opened."))?;
             let mut entries = Vec::new();
             for index in 0..archive.len() {
-                let mut file = archive
+                let file = archive
                     .by_index(index)
                     .map_err(|_| CoreError::import("That archive could not be opened."))?;
                 if file.name().ends_with('/') {
@@ -298,13 +310,13 @@ pub fn expand_journal_import_files(files: &[JournalImportFile]) -> Result<BTreeM
                 *budget_entries = budget_entries
                     .checked_sub(1)
                     .ok_or_else(|| CoreError::import("That archive has too many files."))?;
-                *budget_bytes = budget_bytes
-                    .checked_sub(file.size() as usize)
-                    .ok_or_else(|| CoreError::import("That archive is too large."))?;
-                let mut data = Vec::new();
-                file.read_to_end(&mut data)
-                    .map_err(|_| CoreError::import("That archive could not be opened."))?;
-                entries.push((file.name().to_string(), data));
+                if file.size() > *budget_bytes as u64 {
+                    return Err(CoreError::import("That archive is too large."));
+                }
+                let entry_name = file.name().to_string();
+                let data = read_archive_entry(file, *budget_bytes)?;
+                *budget_bytes -= data.len();
+                entries.push((entry_name, data));
             }
             let parent = dirname(&name).to_string();
             let mut prefix = parent.clone();
@@ -475,9 +487,9 @@ fn default_date_order_for_locale(locale: Option<&str>) -> DateOrder {
     let mut parts = normalized.split('-');
     let language = parts.next().unwrap_or("");
     let region = parts.find(|part| part.len() == 2 && part.chars().all(|ch| ch.is_ascii_alphabetic()));
-    match normalized.as_str() {
-        "en-ca" | "en-za" | "fr-ca" => return DateOrder::MonthFirst,
-        "zh-hk" => return DateOrder::DayFirst,
+    match (language, region) {
+        ("en", Some("ca" | "za")) | ("fr", Some("ca")) => return DateOrder::MonthFirst,
+        ("zh", Some("hk")) => return DateOrder::DayFirst,
         _ => {}
     }
     match language {
@@ -2350,6 +2362,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn gtd_407_archive_reads_enforce_the_actual_decompressed_size() {
+        assert!(read_archive_entry(Cursor::new(b"actual bytes".to_vec()), 3).is_err());
+        assert_eq!(read_archive_entry(Cursor::new(b"abc".to_vec()), 3).unwrap(), b"abc");
+    }
+
+    #[test]
     fn gtd_407_ambiguous_markdown_dates_follow_the_system_date_order() {
         assert_eq!(default_date_order_for_locale(Some("en-US")), DateOrder::MonthFirst);
         assert_eq!(default_date_order_for_locale(Some("en_GB")), DateOrder::DayFirst);
@@ -2358,6 +2376,8 @@ mod tests {
         assert_eq!(default_date_order_for_locale(Some("en-ZA")), DateOrder::MonthFirst);
         assert_eq!(default_date_order_for_locale(Some("fr-CA")), DateOrder::MonthFirst);
         assert_eq!(default_date_order_for_locale(Some("zh-HK")), DateOrder::DayFirst);
+        assert_eq!(default_date_order_for_locale(Some("zh-Hant-HK")), DateOrder::DayFirst);
+        assert_eq!(default_date_order_for_locale(Some("en-Latn-CA")), DateOrder::MonthFirst);
         let files = BTreeMap::from([("01.02.2026.md".to_string(), b"A day-first note".to_vec())]);
         let result = parse_markdown_files_with_date_order(&files, JournalImportSource::Markdown, DateOrder::DayFirst);
         assert_eq!(result.entries[0].date.as_str(), "2026-02-01");
