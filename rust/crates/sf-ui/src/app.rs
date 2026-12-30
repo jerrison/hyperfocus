@@ -14,7 +14,7 @@ use crate::calendar;
 use crate::focus;
 use crate::icons::{icon, I};
 use crate::season;
-use crate::state::{now_secs, Route, SeasonFlow, SummaryDraft, UiState};
+use crate::state::{now_secs, Route, SeasonFlow, SettingsTab, SummaryDraft, UiState};
 use crate::tasks;
 use crate::theme::{apply, install_fonts, Theme, W};
 use crate::widgets::*;
@@ -150,6 +150,7 @@ impl SfApp {
             }
         }
         if result.changed {
+            self.ui.blocking_refresh_requested = true;
             if self.ui.focus.floating.mini != self.ws.focus_settings.widget_mini {
                 self.ui.focus.floating.mini = self.ws.focus_settings.widget_mini;
                 self.ui.focus.floating.hover_expanded = false;
@@ -516,12 +517,15 @@ impl SfApp {
         self.render_goal_dialogs(ctx, &t);
         season::render_season_flows(self, ctx, &t);
         focus::render_summary_modal(self, ctx, &t);
+        crate::blocking::top_thing_done_dialog(self, ctx, &t);
+        crate::blocking::settings_dialog(self, ctx, &t);
         if self.detached_windows {
             self.render_detached_windows(ctx, &t);
         } else {
             windows::floating_window(self, ctx, &t);
             windows::reminder_window(self, ctx, &t);
             windows::spotlight_window(self, ctx, &t);
+            crate::shield::shield_overlay(self, ctx, &t);
         }
         if let Some(error) = self.ws.take_error() {
             self.ui.toast(format!("Couldn't save that change: {error}"));
@@ -835,7 +839,7 @@ impl SfApp {
                     let settings_label = "Settings";
                     let (rect, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
                     if icon_btn(ui, rect, "nav-settings", I::Gear, 16.0, t, settings_label).clicked() {
-                        self.ui.toast("Settings land in a later Rust slice.");
+                        self.ui.settings.open_tab(SettingsTab::Blocking);
                     }
                 }
                 let user_label = format!("Menu — {display_name}");
@@ -913,7 +917,7 @@ impl SfApp {
                         ui.close_menu();
                     }
                     if menu_item(ui, t, I::Gear, "Settings", "", false, false) {
-                        self.ui.toast("Settings land in a later Rust slice.");
+                        self.ui.settings.open_tab(SettingsTab::Blocking);
                         ui.close_menu();
                     }
                 });
@@ -1465,6 +1469,48 @@ impl SfApp {
                 },
             );
         }
+        if self.ui.shield.visible && self.ui.shield.data.is_some() {
+            let dark = match &self.ui.shield.data {
+                Some(sf_core::ShieldWindowData::Lock(lock)) => lock.theme == DesktopTheme::Dark,
+                Some(sf_core::ShieldWindowData::Budget(budget)) => budget.theme == DesktopTheme::Dark,
+                None => self.ui.dark,
+            };
+            let width = sf_core::SHIELD_WIDTH as f32;
+            let height = self.ui.shield.height.max(140.0) as f32;
+            let work = work_area(ctx);
+            let point = sf_core::shield_position(work, sf_core::SHIELD_WIDTH, height as f64);
+            let viewport = ViewportBuilder::default()
+                .with_title("Shield")
+                .with_inner_size([width, height])
+                .with_position(pos2(point.x as f32, point.y as f32))
+                .with_decorations(false)
+                .with_always_on_top()
+                .with_resizable(false)
+                .with_transparent(true);
+            ctx.show_viewport_immediate(
+                ViewportId::from_hash_of("superfocus-shield"),
+                viewport,
+                |ctx, _class| {
+                    let t = Theme::new(dark);
+                    apply(ctx, &t);
+                    if let Some(rect) = ctx.input(|input| input.viewport().inner_rect) {
+                        if (rect.width() - width).abs() > 0.5 || (rect.height() - height).abs() > 0.5 {
+                            ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(width, height)));
+                        }
+                    }
+                    if let Some(rect) = ctx.input(|input| input.viewport().outer_rect) {
+                        if (rect.min.x - point.x as f32).abs() > 0.5 || (rect.min.y - point.y as f32).abs() > 0.5 {
+                            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(point.x as f32, point.y as f32)));
+                        }
+                    }
+                    CentralPanel::default()
+                        .frame(Frame::new().fill(Color32::TRANSPARENT))
+                        .show(ctx, |ui| {
+                            crate::shield::shield_viewport(self, ui);
+                        });
+                },
+            );
+        }
         let _ = t;
     }
 
@@ -1492,7 +1538,7 @@ impl SfApp {
     }
 }
 
-fn work_area(ctx: &Context) -> sf_core::Rect {
+pub fn work_area(ctx: &Context) -> sf_core::Rect {
     let screen = ctx.screen_rect();
     let monitor = ctx.input(|input| input.viewport().monitor_size);
     let width = monitor.map(|size| size.x).filter(|width| *width > 0.0).unwrap_or(screen.width());

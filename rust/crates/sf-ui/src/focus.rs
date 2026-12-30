@@ -1091,6 +1091,10 @@ pub fn focus_page(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                         }
                         ui.columns(2, |cols| {
                             start_focus_card(app, &mut cols[0], t);
+                            crate::blocking::top_thing_card(app, &mut cols[1], t);
+                            cols[1].add_space(12.0);
+                            crate::blocking::blocking_card(app, &mut cols[1], t);
+                            cols[1].add_space(12.0);
                             pomodoro_controls(app, &mut cols[1], t);
                             cols[1].add_space(12.0);
                             music_controls(app, &mut cols[1], t);
