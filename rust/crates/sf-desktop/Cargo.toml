@@ -7,3 +7,9 @@ publish.workspace = true
 [dependencies]
 sf-core = { path = "../sf-core" }
 sf-ui = { path = "../sf-ui" }
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+egui.workspace = true
+eframe.workspace = true
+image.workspace = true
