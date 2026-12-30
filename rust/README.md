@@ -11,9 +11,9 @@ this workspace takes over.
 | Crate | Path | What it owns |
 | --- | --- | --- |
 | `sf-core` | `crates/sf-core` | Domain model, local JSON store (`store.json`), sample data, JSON export/import, date and id helpers. Data shapes match the TypeScript app's `packages/core`. |
-| `sf-ui` | `crates/sf-ui` | egui/eframe app shell, theme, widgets, and the Day/Week/Month calendar with block editing plus tasks, goals, support areas, Inbox, milestones, and seasons (GTD-404). |
-| `sf-desktop` | `crates/sf-desktop` | Desktop entry point (`--data <path>`, `--version`); windows, tray, shortcuts, blocking, and helper bridge land in later slices. |
-| `sf-helper` | `crates/sf-helper` | Rust port of the macOS `sffocuswatch` helper (GTD-406+; stub in GTD-403). |
+| `sf-ui` | `crates/sf-ui` | egui/eframe app shell, theme, widgets, Day/Week/Month calendar with block editing, tasks, goals, support areas, Inbox, milestones, seasons (GTD-404), focus timer, Top Thing and Blocking cards, the Blocking/Attention Budget/Top Thing settings dialog and the Shield window (GTD-405, GTD-406). |
+| `sf-desktop` | `crates/sf-desktop` | Desktop entry point (`--data <path>`, `--version`); native tray/shortcuts/notifications, blocking/budget/shield/website-blocking controllers, the helper bridge and the eframe wrapper. |
+| `sf-helper` | `crates/sf-helper` | Rust port of the macOS `sffocuswatch` helper (GTD-406): installed/list apps, shield, watch, screenshots, composite, request-screen, privacy rules and dry-run modes via objc2. |
 
 `sf-mobile` arrives with the mobile slice (GTD-410).
 
@@ -26,7 +26,8 @@ Requires a Rust toolchain with `cargo` (1.93 is installed on the build Mac at
 cargo build            # build every workspace crate
 cargo test -p sf-core  # sf-core unit tests + TypeScript compatibility fixtures
 cargo test --workspace # every crate's tests, including egui_kittest UI tests
-SF_RENDER_DIR=/tmp/renders cargo test -p sf-ui --test renders  # write snapshot PNGs
+SF_RENDER_DIR=/tmp/renders cargo test -p sf-ui --test renders          # write snapshot PNGs
+SF_RENDER_DIR=/tmp/renders cargo test -p sf-ui --test renders_blocking # blocking/shield PNGs
 ```
 
 `rustfmt` and `clippy` are not installed on the build Mac (no `rustup`), so

@@ -2,12 +2,14 @@
 
 pub mod app;
 pub mod audio;
+pub mod blocking;
 pub mod calendar;
 pub mod focus;
 pub mod goals;
 pub mod grid;
 pub mod icons;
 pub mod season;
+pub mod shield;
 pub mod state;
 pub mod tasks;
 pub mod theme;

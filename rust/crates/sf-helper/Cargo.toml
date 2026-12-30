@@ -6,3 +6,92 @@ publish.workspace = true
 
 [dependencies]
 sf-core = { path = "../sf-core" }
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "libc",
+  "NSApplication",
+  "NSBitmapImageRep",
+  "NSGraphics",
+  "NSGraphicsContext",
+  "NSImage",
+  "NSImageRep",
+  "NSRunningApplication",
+  "NSWorkspace",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "block2",
+  "libc",
+  "NSArray",
+  "NSBundle",
+  "NSData",
+  "NSDate",
+  "NSDictionary",
+  "NSEnumerator",
+  "NSError",
+  "NSGeometry",
+  "NSNotification",
+  "NSNull",
+  "NSObject",
+  "NSOperation",
+  "NSRunLoop",
+  "NSString",
+  "NSTimer",
+  "NSURL",
+  "NSValue",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "CFArray",
+  "CFBase",
+  "CFCGTypes",
+  "CFDictionary",
+  "CFNumber",
+  "CFString",
+] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+  "std",
+  "CGBitmapContext",
+  "CGColor",
+  "CGColorSpace",
+  "CGContext",
+  "CGDirectDisplay",
+  "CGDisplayConfiguration",
+  "CGEvent",
+  "CGEventSource",
+  "CGEventTypes",
+  "CGGeometry",
+  "CGImage",
+  "CGSession",
+  "CGWindow",
+] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMBase", "CMTime"] }
+objc2-core-video = { version = "0.3", default-features = false, features = [
+  "std",
+  "CVBase",
+  "CVBuffer",
+  "CVImageBuffer",
+  "CVPixelBuffer",
+  "CVPixelBufferPool",
+  "CVReturn",
+] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "block2",
+  "AVAssetWriter",
+  "AVAssetWriterInput",
+  "AVBase",
+  "AVMediaFormat",
+  "AVVideoSettings",
+  "objc2-core-media",
+  "objc2-core-video",
+] }

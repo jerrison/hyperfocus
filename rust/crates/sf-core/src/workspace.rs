@@ -11,9 +11,11 @@ use crate::block_editing::{
 };
 use crate::date::date_key_of_timestamp;
 use crate::domain::{
-    AppSettings, Block, BlockType, CalendarSettings, DateKey, DesktopSettings, FocusSession,
+    AppSettings, AttentionBudgetDay, AttentionBudgetSettings, Block, BlockType, BlockingPreset,
+    BlockingSettings, BlockingUnlock, CalendarSettings, DateKey, DesktopSettings, FocusSession,
     FocusSettings, Goal, GoalKind, JournalEntry, Milestone, MusicSettings, Notice, ReminderSettings,
-    Season, SeasonPlan, SeasonPlanStep, SeasonStatus, Subtask, Task, Timestamp,
+    Season, SeasonPlan, SeasonPlanStep, SeasonStatus, Subtask, Task, Timestamp, ToolkitSettings,
+    TopThingDay, TopThingSettings,
 };
 use crate::error::Result;
 use crate::focus_score::{compute_focus_score, FocusScore};
@@ -57,6 +59,14 @@ pub struct Workspace {
     pub music_settings: MusicSettings,
     pub desktop_settings: DesktopSettings,
     pub app_settings: AppSettings,
+    pub blocking_presets: Vec<BlockingPreset>,
+    pub blocking_settings: BlockingSettings,
+    pub blocking_unlocks: Vec<BlockingUnlock>,
+    pub attention_budget_settings: AttentionBudgetSettings,
+    pub attention_budget_days: Vec<AttentionBudgetDay>,
+    pub top_thing_settings: TopThingSettings,
+    pub top_thing_days: Vec<TopThingDay>,
+    pub toolkit_settings: ToolkitSettings,
     pub undo: UndoHistory,
     pub today: DateKey,
     pub clock: Arc<dyn Clock>,
@@ -140,6 +150,14 @@ impl Workspace {
             music_settings: crate::domain::default_music_settings(),
             desktop_settings: crate::domain::default_desktop_settings(),
             app_settings: crate::domain::default_app_settings(),
+            blocking_presets: Vec::new(),
+            blocking_settings: crate::domain::default_blocking_settings(),
+            blocking_unlocks: Vec::new(),
+            attention_budget_settings: crate::domain::default_attention_budget_settings(),
+            attention_budget_days: Vec::new(),
+            top_thing_settings: crate::domain::default_top_thing_settings(),
+            top_thing_days: Vec::new(),
+            toolkit_settings: ToolkitSettings::default(),
             undo: UndoHistory::new(),
             today,
             clock,
@@ -197,6 +215,7 @@ impl Workspace {
             .into_iter()
             .next()
             .unwrap_or_else(crate::domain::default_app_settings);
+        self.reload_blocking_cache()?;
         Ok(())
     }
 

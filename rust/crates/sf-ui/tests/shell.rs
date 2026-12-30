@@ -79,9 +79,11 @@ fn navigation_rail_routes_and_inline_goal_add() {
     assert!(h.state().ui.adding_goal_kind.is_none());
     assert_eq!(h.state().ws.goals.len(), goals_before);
 
-    // Settings icon button shows a toast.
+    // Settings icon button opens the settings dialog on the Blocking tab.
     click(&mut h, "Settings");
-    assert!(h.state().ui.toast.as_ref().is_some_and(|toast| toast.text.contains("Settings land")));
+    assert!(h.state().ui.settings.open);
+    assert_eq!(h.state().ui.settings.tab, sf_ui::state::SettingsTab::Blocking);
+    assert!(h.query_by_label("Distraction Blocking").is_some());
 }
 
 #[test]
@@ -114,7 +116,10 @@ fn user_menu_theme_toggle_and_placeholders() {
 
     click(&mut h, "Menu — Friend");
     click_last_button(&mut h, "Settings");
-    assert!(h.state().ui.toast.as_ref().is_some_and(|toast| toast.text.contains("Settings land")));
+    assert!(h.state().ui.settings.open);
+    assert_eq!(h.state().ui.settings.tab, sf_ui::state::SettingsTab::Blocking);
+    click(&mut h, "Close settings");
+    assert!(!h.state().ui.settings.open);
 
     click(&mut h, "Menu — Friend");
     click(&mut h, "Keyboard shortcuts");

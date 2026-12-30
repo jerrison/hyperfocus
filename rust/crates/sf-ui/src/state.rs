@@ -2,10 +2,11 @@
 
 use eframe::egui::{Pos2, Rect};
 use sf_core::{
-    Block, BlockChanges, BlockId, BlockMoveTarget, DateKey, DesktopSnapshot, DesktopSummary,
-    DesktopTheme, EnergyRating, FocusAssessmentRating, FocusSessionId, Goal, GoalHandoffAction,
-    GoalId, GoalKind, MilestoneId, NoticeId, ReminderWindowData, Season, SeasonPlanFollowup, SeasonPlanId,
-    SpotlightMode, SubtaskId, Task, TaskId,
+    AttentionBudgetLimitId, Block, BlockChanges, BlockId, BlockMoveTarget, BlockingPresetId, DateKey,
+    DesktopAppRef, DesktopSnapshot, DesktopSummary, DesktopTheme, EnergyRating, FocusAssessmentRating,
+    FocusSessionId, Goal, GoalHandoffAction, GoalId, GoalKind, MilestoneId, NoticeId,
+    ReminderWindowData, Season, SeasonPlanFollowup, SeasonPlanId, ShieldCommand, ShieldUnlockState, ShieldWindowData, SpotlightMode, SubtaskId, Task, TaskId,
+    SHIELD_HOLD_ANNOUNCE_CANCEL, SHIELD_HOLD_ANNOUNCE_HALF, SHIELD_HOLD_ANNOUNCE_START,
 };
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -370,6 +371,280 @@ impl SpotlightUi {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsTab {
+    #[default]
+    Blocking,
+    Budget,
+    TopThing,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WebsiteStatus {
+    pub extension_dir: String,
+    pub hosts_file_path: String,
+    pub hosts_applied: bool,
+    pub extension_generated_at: Option<String>,
+}
+
+impl Default for WebsiteStatus {
+    fn default() -> Self {
+        Self {
+            extension_dir: String::new(),
+            hosts_file_path: "/etc/hosts".to_string(),
+            hosts_applied: false,
+            extension_generated_at: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WebsiteAction {
+    ApplyHosts,
+    RemoveHosts,
+    GenerateExtension,
+}
+
+#[derive(Clone, Debug)]
+pub struct SettingsUi {
+    pub open: bool,
+    pub tab: SettingsTab,
+    pub helper_available: bool,
+    pub hosts_supported: bool,
+    pub installed_apps: Vec<DesktopAppRef>,
+    pub installed_apps_loaded: bool,
+    pub website_status: WebsiteStatus,
+    pub pending_website_action: Option<WebsiteAction>,
+    pub selected_preset: Option<BlockingPresetId>,
+    pub selected_limit: Option<AttentionBudgetLimitId>,
+    pub preset_name: String,
+    pub preset_synced: Option<BlockingPresetId>,
+    pub preset_website_input: String,
+    pub preset_app_selection: String,
+    pub preset_manual_app_name: String,
+    pub preset_manual_bundle_id: String,
+    pub limit_name: String,
+    pub limit_minutes: String,
+    pub limit_synced: Option<AttentionBudgetLimitId>,
+    pub limit_website_input: String,
+    pub limit_app_selection: String,
+    pub limit_manual_app_name: String,
+    pub limit_manual_bundle_id: String,
+}
+
+impl Default for SettingsUi {
+    fn default() -> Self {
+        Self {
+            open: false,
+            tab: SettingsTab::Blocking,
+            helper_available: true,
+            hosts_supported: true,
+            installed_apps: Vec::new(),
+            installed_apps_loaded: false,
+            website_status: WebsiteStatus::default(),
+            pending_website_action: None,
+            selected_preset: None,
+            selected_limit: None,
+            preset_name: String::new(),
+            preset_synced: None,
+            preset_website_input: String::new(),
+            preset_app_selection: String::new(),
+            preset_manual_app_name: String::new(),
+            preset_manual_bundle_id: String::new(),
+            limit_name: String::new(),
+            limit_minutes: String::new(),
+            limit_synced: None,
+            limit_website_input: String::new(),
+            limit_app_selection: String::new(),
+            limit_manual_app_name: String::new(),
+            limit_manual_bundle_id: String::new(),
+        }
+    }
+}
+
+impl SettingsUi {
+    pub fn open_tab(&mut self, tab: SettingsTab) {
+        self.open = true;
+        self.tab = tab;
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct TopThingDoneUi {
+    pub open: bool,
+    pub task_title: String,
+    pub note: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShieldStage {
+    #[default]
+    Locked,
+    Reason,
+    Offline,
+}
+
+#[derive(Clone, Debug)]
+pub struct ShieldUi {
+    pub visible: bool,
+    pub data: Option<ShieldWindowData>,
+    pub identity: Option<String>,
+    pub stage: ShieldStage,
+    pub reason: String,
+    pub holding: bool,
+    pub hold_started_ms: Option<f64>,
+    pub hold_seconds: f64,
+    pub hold_total_ms: f64,
+    pub hold_progress: f64,
+    pub hold_remaining: i64,
+    pub announcement: String,
+    pub last_command: Option<ShieldCommand>,
+    pub pending_command: Option<ShieldCommand>,
+    pub requested_height: f32,
+    pub height: f32,
+}
+
+impl Default for ShieldUi {
+    fn default() -> Self {
+        Self {
+            visible: false,
+            data: None,
+            identity: None,
+            stage: ShieldStage::Locked,
+            reason: String::new(),
+            holding: false,
+            hold_started_ms: None,
+            hold_seconds: 0.0,
+            hold_total_ms: 0.0,
+            hold_progress: 0.0,
+            hold_remaining: 0,
+            announcement: String::new(),
+            last_command: None,
+            pending_command: None,
+            requested_height: 340.0,
+            height: 340.0,
+        }
+    }
+}
+
+impl ShieldUi {
+    pub fn sync_data(&mut self, next: Option<ShieldWindowData>) {
+        let next_identity = next.as_ref().map(|data| data.identity());
+        if next.is_none() {
+            self.data = None;
+            self.identity = None;
+            self.stage = ShieldStage::Locked;
+            self.reset_interaction();
+            return;
+        }
+        let offline = matches!(
+            next.as_ref().map(|data| data.unlock_state()),
+            Some(ShieldUnlockState::Offline | ShieldUnlockState::Failed)
+        );
+        if next_identity != self.identity || self.data.is_none() {
+            self.data = next;
+            self.identity = next_identity;
+            self.reset_interaction();
+            if offline {
+                self.stage = ShieldStage::Offline;
+            } else {
+                self.stage = ShieldStage::Locked;
+                self.last_command = None;
+            }
+        } else {
+            self.data = next;
+            if offline {
+                self.stage = ShieldStage::Offline;
+            }
+        }
+    }
+
+    fn reset_interaction(&mut self) {
+        self.reason.clear();
+        self.holding = false;
+        self.hold_started_ms = None;
+        self.hold_seconds = 0.0;
+        self.hold_total_ms = 0.0;
+        self.hold_progress = 0.0;
+        self.hold_remaining = 0;
+        self.announcement.clear();
+    }
+
+    pub fn hold_seconds(&self) -> Option<u32> {
+        self.data.as_ref().and_then(|data| data.hold_seconds()).map(|seconds| seconds as u32)
+    }
+
+    pub fn start_hold(&mut self, now_ms: f64) {
+        if self.holding {
+            return;
+        }
+        let Some(seconds) = self.hold_seconds() else {
+            return;
+        };
+        self.holding = true;
+        self.hold_started_ms = Some(now_ms);
+        self.hold_seconds = seconds as f64;
+        self.hold_total_ms = seconds as f64 * 1000.0;
+        self.hold_progress = 0.0;
+        self.hold_remaining = seconds as i64;
+        self.announcement = SHIELD_HOLD_ANNOUNCE_START.to_string();
+    }
+
+    pub fn tick_hold(&mut self, now_ms: f64) -> bool {
+        if !self.holding {
+            return false;
+        }
+        let Some(started) = self.hold_started_ms else {
+            return false;
+        };
+        let elapsed = (now_ms - started).max(0.0);
+        let progress = (elapsed / self.hold_total_ms.max(1.0)).clamp(0.0, 1.0);
+        let remaining = (((self.hold_total_ms - elapsed) / 1000.0).ceil()).max(0.0) as i64;
+        self.hold_progress = progress;
+        self.hold_remaining = remaining;
+        if remaining == 5 && progress < 1.0 {
+            self.announcement = SHIELD_HOLD_ANNOUNCE_HALF.to_string();
+        }
+        if elapsed >= self.hold_total_ms {
+            self.stop_hold();
+            self.announcement.clear();
+            self.stage = ShieldStage::Reason;
+            return true;
+        }
+        false
+    }
+
+    pub fn stop_hold(&mut self) {
+        self.holding = false;
+        self.hold_started_ms = None;
+        self.hold_progress = 0.0;
+        self.hold_remaining = 0;
+    }
+
+    pub fn cancel_hold(&mut self) {
+        if !self.holding {
+            return;
+        }
+        self.stop_hold();
+        self.announcement = SHIELD_HOLD_ANNOUNCE_CANCEL.to_string();
+    }
+
+    pub fn send(&mut self, command: ShieldCommand) {
+        self.last_command = Some(command.clone());
+        self.pending_command = Some(command);
+    }
+
+    pub fn retry(&mut self) {
+        if let Some(command) = self.last_command.clone() {
+            self.pending_command = Some(command);
+        }
+    }
+
+    pub fn hold_active(&self) -> bool {
+        self.holding && self.hold_progress > 0.0
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ReminderUi {
     pub current: Option<ReminderWindowData>,
@@ -486,6 +761,13 @@ pub struct UiState {
     pub hour_height: f32,
     pub text_focus: bool,
     pub focus: FocusUi,
+    pub settings: SettingsUi,
+    pub top_thing_done: TopThingDoneUi,
+    pub shield: ShieldUi,
+    pub show_shield_requested: bool,
+    pub blocking_refresh_requested: bool,
+    pub top_thing_selection: String,
+    pub top_thing_lock: bool,
 }
 
 impl UiState {
@@ -569,6 +851,13 @@ impl UiState {
             hour_height: 72.0,
             text_focus: false,
             focus: FocusUi::default(),
+            settings: SettingsUi::default(),
+            top_thing_done: TopThingDoneUi::default(),
+            shield: ShieldUi::default(),
+            show_shield_requested: false,
+            blocking_refresh_requested: false,
+            top_thing_selection: String::new(),
+            top_thing_lock: true,
         }
     }
 
@@ -613,6 +902,8 @@ impl UiState {
             || self.season_flow.is_some()
             || self.focus.spotlight.open
             || self.focus.summary_draft.is_some()
+            || self.settings.open
+            || self.top_thing_done.open
     }
 
     pub fn milestone_title(&mut self, id: MilestoneId, current: &str) -> &mut String {
@@ -731,4 +1022,116 @@ pub fn time_input_to_minutes(value: &str) -> Option<u32> {
     let hours: u32 = parts.next()?.trim().parse().ok()?;
     let mins: u32 = parts.next()?.trim().parse().ok()?;
     Some((hours * 60 + mins).min(1440))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_core::{
+        BlockingPresetMode, DateKey, DesktopTheme, HoldSeconds, ShieldLockData, ShieldLockWindowInfo,
+        ShieldWindowKind, SHIELD_HOLD_ANNOUNCE_CANCEL, SHIELD_HOLD_ANNOUNCE_HALF,
+        SHIELD_HOLD_ANNOUNCE_START,
+    };
+
+    fn lock_data(hold_seconds: Option<HoldSeconds>) -> ShieldWindowData {
+        ShieldWindowData::Lock(ShieldLockData {
+            window: ShieldLockWindowInfo {
+                id: "lock-1".to_string(),
+                kind: ShieldWindowKind::TopThing,
+                mode: BlockingPresetMode::Block,
+                preset_name: "Deep work".to_string(),
+                title: "Write the report".to_string(),
+                end_ms: None,
+            },
+            app_name: "Slack".to_string(),
+            app_icon: None,
+            hold_seconds,
+            unlock_state: ShieldUnlockState::Idle,
+            error: None,
+            theme: DesktopTheme::Dark,
+        })
+    }
+
+    #[test]
+    fn shield_hold_progresses_announces_half_and_reaches_the_reason_stage() {
+        let mut shield = ShieldUi::default();
+        shield.sync_data(Some(lock_data(Some(HoldSeconds::Ten))));
+        assert_eq!(shield.stage, ShieldStage::Locked);
+        shield.start_hold(1_000.0);
+        assert!(shield.holding);
+        assert_eq!(shield.announcement, SHIELD_HOLD_ANNOUNCE_START);
+        assert_eq!(shield.hold_remaining, 10);
+        assert!(!shield.hold_active());
+        assert!(!shield.tick_hold(3_000.0));
+        assert!((shield.hold_progress - 0.2).abs() < 1e-6);
+        assert_eq!(shield.hold_remaining, 8);
+        assert!(shield.hold_active());
+        assert!(!shield.tick_hold(6_000.0));
+        assert_eq!(shield.hold_remaining, 5);
+        assert_eq!(shield.announcement, SHIELD_HOLD_ANNOUNCE_HALF);
+        assert!(!shield.tick_hold(10_999.0));
+        assert_eq!(shield.hold_remaining, 1);
+        assert!(shield.tick_hold(11_000.0));
+        assert_eq!(shield.stage, ShieldStage::Reason);
+        assert!(!shield.holding);
+        assert_eq!(shield.hold_progress, 0.0);
+        assert!(shield.announcement.is_empty());
+    }
+
+    #[test]
+    fn cancelling_a_hold_keeps_the_lock_stage_and_announces_the_cancel() {
+        let mut shield = ShieldUi::default();
+        shield.sync_data(Some(lock_data(Some(HoldSeconds::Twenty))));
+        shield.start_hold(0.0);
+        assert!(!shield.tick_hold(2_000.0));
+        shield.cancel_hold();
+        assert!(!shield.holding);
+        assert_eq!(shield.stage, ShieldStage::Locked);
+        assert_eq!(shield.announcement, SHIELD_HOLD_ANNOUNCE_CANCEL);
+        assert_eq!(shield.hold_progress, 0.0);
+        shield.cancel_hold();
+        assert_eq!(shield.announcement, SHIELD_HOLD_ANNOUNCE_CANCEL);
+    }
+
+    #[test]
+    fn syncing_data_resets_interaction_on_new_identity_and_tracks_offline() {
+        let mut shield = ShieldUi::default();
+        let data = lock_data(Some(HoldSeconds::Ten));
+        shield.sync_data(Some(data.clone()));
+        shield.reason = "draft".to_string();
+        shield.start_hold(0.0);
+        shield.send(ShieldCommand::UnlockTimed);
+        shield.sync_data(Some(data.clone()));
+        assert_eq!(shield.reason, "draft", "same identity keeps the draft");
+        assert!(shield.holding);
+        assert_eq!(shield.stage, ShieldStage::Locked);
+        let offline = data.clone().with_offline();
+        shield.sync_data(Some(offline));
+        assert_eq!(shield.stage, ShieldStage::Offline);
+        assert!(shield.data.as_ref().is_some_and(|current| current.unlock_state() == ShieldUnlockState::Offline));
+        shield.sync_data(None);
+        assert!(shield.data.is_none());
+        assert_eq!(shield.stage, ShieldStage::Locked);
+        assert!(shield.reason.is_empty());
+        assert!(!shield.holding);
+        assert!(shield.last_command.is_some(), "last command survives while offline retry state is kept");
+        let fresh = lock_data(None);
+        shield.sync_data(Some(fresh));
+        assert!(shield.last_command.is_none(), "fresh data clears the last command");
+        assert_eq!(shield.stage, ShieldStage::Locked);
+    }
+
+    #[test]
+    fn retry_resends_the_last_command_only_when_there_is_one() {
+        let mut shield = ShieldUi::default();
+        shield.retry();
+        assert!(shield.pending_command.is_none());
+        shield.send(ShieldCommand::Unlock {
+            reason: "Urgent".to_string(),
+        });
+        assert_eq!(shield.pending_command.take(), Some(ShieldCommand::Unlock { reason: "Urgent".to_string() }));
+        shield.retry();
+        assert_eq!(shield.pending_command, Some(ShieldCommand::Unlock { reason: "Urgent".to_string() }));
+        let _ = DateKey::new("2026-12-29").unwrap();
+    }
 }
