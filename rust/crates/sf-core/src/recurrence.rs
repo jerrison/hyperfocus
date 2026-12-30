@@ -2,8 +2,9 @@
 //! plus the series helpers from `blockEditing.ts`).
 
 use crate::date::{
-    add_days, date_key_of_timestamp, from_date_key, minutes_between, start_of_week, timestamp_for,
-    timestamp_minutes_of_day, try_add_days,
+    add_days, date_key_of_timestamp, date_key_of_timestamp_in, from_date_key, minutes_between,
+    start_of_week, timestamp_for, timestamp_for_in_checked, timestamp_minutes_of_day,
+    timestamp_minutes_of_day_in, try_add_days,
 };
 use crate::domain::{Block, DateKey, Timestamp};
 use crate::ids::BlockId;
@@ -199,11 +200,25 @@ pub fn matches_recurrence(rule: &RecurrenceRule, date_key: &DateKey, series_star
 }
 
 pub fn expand_block(block: &Block, range_start: &DateKey, range_end: &DateKey) -> Vec<BlockOccurrence> {
-    let series_start_key = date_key_of_timestamp(&block.start_time);
+    expand_block_in(&Local, block, range_start, range_end)
+}
+
+pub fn expand_block_in<Tz: TimeZone>(
+    timezone: &Tz,
+    block: &Block,
+    range_start: &DateKey,
+    range_end: &DateKey,
+) -> Vec<BlockOccurrence> {
+    if Timestamp::new(block.start_time.as_str()).is_err()
+        || Timestamp::new(block.end_time.as_str()).is_err()
+    {
+        return Vec::new();
+    }
+    let series_start_key = date_key_of_timestamp_in(timezone, &block.start_time);
     let start_minutes = if block.is_all_day {
         0.0
     } else {
-        timestamp_minutes_of_day(&block.start_time)
+        timestamp_minutes_of_day_in(timezone, &block.start_time)
     };
     let duration = if block.is_all_day {
         minutes_between(&block.start_time, &block.end_time).max(1440.0)
@@ -236,27 +251,19 @@ pub fn expand_block(block: &Block, range_start: &DateKey, range_end: &DateKey) -
     let limit = recurrence_count(block.recurrence.as_deref());
     let mut occurrences = Vec::new();
     let push_occurrence = |occurrences: &mut Vec<BlockOccurrence>, cursor: &DateKey| {
-        let wall_in_range = |minutes: f64| -> bool {
-            let rounded = (minutes + 0.5).floor() as i64;
-            let Some(midnight) = from_date_key(cursor).and_hms_opt(0, 0, 0) else {
-                return false;
-            };
-            let Some(offset) = Duration::try_minutes(rounded) else {
-                return false;
-            };
-            let Some(wall) = midnight.checked_add_signed(offset) else {
-                return false;
-            };
-            (0..=9999).contains(&wall.year())
-        };
-        if !wall_in_range(start_minutes) || !wall_in_range(start_minutes + duration) {
+        let Some(start_time) = timestamp_for_in_checked(timezone, cursor, start_minutes) else {
             return;
-        }
+        };
+        let Some(end_time) =
+            timestamp_for_in_checked(timezone, cursor, start_minutes + duration)
+        else {
+            return;
+        };
         occurrences.push(BlockOccurrence {
             block: block.clone(),
             date_key: cursor.clone(),
-            start_time: timestamp_for(cursor, start_minutes),
-            end_time: timestamp_for(cursor, start_minutes + duration),
+            start_time,
+            end_time,
             start_minutes,
             end_minutes: start_minutes + duration,
             is_recurring: true,
@@ -473,6 +480,17 @@ fn resolve_local_timestamp_in<Tz: TimeZone>(
             Utc.from_utc_datetime(&local) - Duration::seconds(offset as i64)
         }
     };
+    timestamp_from_utc_clamped(instant)
+}
+
+fn timestamp_from_utc_clamped(instant: chrono::DateTime<Utc>) -> Timestamp {
+    let year = instant.year();
+    if year > 9999 {
+        return Timestamp::new("9999-12-31T23:59:59.999Z").expect("valid max timestamp");
+    }
+    if year < 0 {
+        return Timestamp::new("0000-01-01T00:00:00.000Z").expect("valid min timestamp");
+    }
     Timestamp::from_utc(instant)
 }
 
@@ -493,7 +511,13 @@ pub fn shift_timestamp_in<Tz: TimeZone>(
     let day_instant = if delta_days == 0 {
         timestamp.clone()
     } else {
-        resolve_local_timestamp_in(timezone, local + Duration::days(delta_days))
+        match Duration::try_days(delta_days).and_then(|offset| local.checked_add_signed(offset)) {
+            Some(shifted) => resolve_local_timestamp_in(timezone, shifted),
+            None if delta_days > 0 => {
+                Timestamp::new("9999-12-31T23:59:59.999Z").expect("valid max timestamp")
+            }
+            None => Timestamp::new("0000-01-01T00:00:00.000Z").expect("valid min timestamp"),
+        }
     };
     if delta_minutes == 0.0 {
         return day_instant;
@@ -507,7 +531,13 @@ pub fn shift_timestamp_in<Tz: TimeZone>(
     let Some(offset) = Duration::try_minutes(minute_delta) else {
         return day_instant;
     };
-    resolve_local_timestamp_in(timezone, after_days + offset)
+    match after_days.checked_add_signed(offset) {
+        Some(shifted) => resolve_local_timestamp_in(timezone, shifted),
+        None if minute_delta > 0 => {
+            Timestamp::new("9999-12-31T23:59:59.999Z").expect("valid max timestamp")
+        }
+        None => Timestamp::new("0000-01-01T00:00:00.000Z").expect("valid min timestamp"),
+    }
 }
 
 pub fn count_occurrences_before(block: &Block, occurrence_date: &DateKey) -> u32 {
@@ -1025,6 +1055,78 @@ mod tests {
         assert!(occurrences
             .iter()
             .all(|occurrence| DateKey::new(occurrence.date_key.as_str()).is_ok()));
+    }
+
+    #[test]
+    fn expansion_checks_utc_year_bounds_in_the_given_timezone() {
+        use chrono_tz::America::Los_Angeles;
+        use chrono_tz::Asia::Tokyo;
+        let make_block_at = |title: &str, start: &str, end: &str, recurrence: Option<&str>| Block {
+            id: BlockId::new(),
+            title: title.into(),
+            notes: String::new(),
+            block_type: BlockType::Task,
+            start_time: Timestamp::new(start).unwrap(),
+            end_time: Timestamp::new(end).unwrap(),
+            goal_id: None,
+            task_id: None,
+            is_completed: false,
+            is_all_day: false,
+            ritual: None,
+            recurrence: recurrence.map(str::to_string),
+            recurrence_exceptions: vec![],
+            excluded_from_focus_score: false,
+            energy_rating: None,
+            reflection: None,
+            source: BlockSource::Local,
+            external_id: None,
+        };
+        let la = make_block_at(
+            "LA late",
+            "9999-12-31T07:00:00.000Z",
+            "9999-12-31T07:30:00.000Z",
+            Some("FREQ=DAILY"),
+        );
+        let occurrences = expand_block_in(&Los_Angeles, &la, &dk("9999-12-30"), &dk("9999-12-31"));
+        assert_eq!(
+            occurrences.len(),
+            1,
+            "the occurrence that would resolve to year 10000 UTC must be skipped"
+        );
+        assert_eq!(occurrences[0].date_key.as_str(), "9999-12-30");
+        assert!(occurrences.iter().all(|occurrence| {
+            Timestamp::new(occurrence.start_time.as_str()).is_ok()
+                && Timestamp::new(occurrence.end_time.as_str()).is_ok()
+        }));
+
+        let tokyo = make_block_at(
+            "Tokyo late",
+            "9999-12-31T14:00:00.000Z",
+            "9999-12-31T15:30:00.000Z",
+            Some("FREQ=DAILY"),
+        );
+        let occurrences = expand_block_in(&Tokyo, &tokyo, &dk("9999-12-31"), &dk("9999-12-31"));
+        assert_eq!(
+            occurrences.len(),
+            1,
+            "a Tokyo occurrence ending after local midnight but within UTC 9999 must be kept"
+        );
+        assert_eq!(occurrences[0].start_minutes, 23.0 * 60.0);
+        assert_eq!(occurrences[0].end_minutes, 24.0 * 60.0 + 30.0);
+        assert!(Timestamp::new(occurrences[0].start_time.as_str()).is_ok());
+        assert!(Timestamp::new(occurrences[0].end_time.as_str()).is_ok());
+    }
+
+    #[test]
+    fn shift_timestamp_clamps_utc_years_outside_four_digits() {
+        let max = Timestamp::new("9999-12-31T23:00:00.000Z").unwrap();
+        let shifted = shift_timestamp_in(&Utc, &max, 1, 0.0);
+        assert!(Timestamp::new(shifted.as_str()).is_ok(), "{shifted}");
+        assert!(shifted.as_str().starts_with("9999-12-31"));
+        let min = Timestamp::new("0000-01-01T00:30:00.000Z").unwrap();
+        let shifted = shift_timestamp_in(&Utc, &min, -1, 0.0);
+        assert!(Timestamp::new(shifted.as_str()).is_ok(), "{shifted}");
+        assert!(shifted.as_str().starts_with("0000-01-01"));
     }
 
     #[test]

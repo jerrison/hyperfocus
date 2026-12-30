@@ -1053,7 +1053,7 @@ mod tests {
             goal.id,
             &[done, habit, open],
             &[milestone],
-            &dk("2026-12-21"),
+            &date_key_of_timestamp(&now),
         );
         assert_eq!(progress.total_tasks, 3);
         assert_eq!(progress.completed_tasks, 1);
@@ -1077,7 +1077,10 @@ mod tests {
         assert!(completed[0].completed_at.is_some());
         assert!(completed[1].completed_at.is_none());
         assert!(completed[2].completed_at.is_some());
-        assert_eq!(completed[2].completion_dates, vec![dk("2026-12-21")]);
+        assert_eq!(
+            completed[2].completion_dates,
+            vec![date_key_of_timestamp(&now)]
+        );
         assert!(!can_complete_task(&recurring));
         assert!(can_complete_task(&habit));
         let mut empty_rule = create_task(CreateTaskInput::new("Empty rule"));

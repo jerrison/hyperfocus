@@ -32,9 +32,12 @@ pub fn add_months(key: &DateKey, months: i32) -> DateKey {
         date.checked_add_months(Months::new(months as u32))
     } else {
         date.checked_sub_months(Months::new(months.unsigned_abs()))
+    };
+    match next {
+        Some(next) if (0..=9999).contains(&next.year()) => to_date_key(next),
+        _ if months >= 0 => DateKey::new("9999-12-31").expect("max date key is valid"),
+        _ => DateKey::new("0000-01-01").expect("min date key is valid"),
     }
-    .expect("date key out of supported range");
-    to_date_key(next)
 }
 
 pub fn start_of_week_on(key: &DateKey, week_starts_on: WeekStart) -> DateKey {
@@ -64,10 +67,11 @@ pub fn start_of_month(key: &DateKey) -> DateKey {
 }
 
 pub fn end_of_month(key: &DateKey) -> DateKey {
-    let next_month = from_date_key(&start_of_month(key))
-        .checked_add_months(Months::new(1))
-        .expect("next month in range");
-    add_days(&to_date_key(next_month), -1)
+    let start = from_date_key(&start_of_month(key));
+    match start.checked_add_months(Months::new(1)) {
+        Some(next) if next.year() <= 9999 => add_days(&to_date_key(next), -1),
+        _ => DateKey::new("9999-12-31").expect("max date key is valid"),
+    }
 }
 
 pub fn month_grid_keys_on(key: &DateKey, week_starts_on: WeekStart) -> Vec<DateKey> {
@@ -98,7 +102,11 @@ pub fn date_key_of_timestamp(timestamp: &Timestamp) -> DateKey {
     to_date_key(timestamp.to_datetime().with_timezone(&Local).date_naive())
 }
 
-pub fn minutes_of_day(date: DateTime<Local>) -> f64 {
+pub fn date_key_of_timestamp_in<Tz: TimeZone>(timezone: &Tz, timestamp: &Timestamp) -> DateKey {
+    to_date_key(timestamp.to_datetime().with_timezone(timezone).date_naive())
+}
+
+pub fn minutes_of_day<Tz: TimeZone>(date: DateTime<Tz>) -> f64 {
     date.hour() as f64 * 60.0 + date.minute() as f64 + date.second() as f64 / 60.0
 }
 
@@ -106,17 +114,18 @@ pub fn timestamp_for(date_key: &DateKey, minutes: f64) -> Timestamp {
     timestamp_for_in(&Local, date_key, minutes)
 }
 
-/// Mirrors the TypeScript `timestampFor`: adds the rounded minutes to the local
-/// wall-clock midnight of `date_key`, then resolves that wall-clock time in
-/// `timezone`. Ambiguous fall-back times pick the earlier offset; nonexistent
-/// spring-forward times resolve with the pre-transition offset, as JavaScript's
-/// `Date` does.
-pub fn timestamp_for_in<Tz: TimeZone>(timezone: &Tz, date_key: &DateKey, minutes: f64) -> Timestamp {
-    let midnight = from_date_key(date_key)
-        .and_hms_opt(0, 0, 0)
-        .expect("midnight is a valid time");
-    let rounded = (minutes + 0.5).floor() as i64;
-    let wall_clock = midnight + Duration::minutes(rounded);
+fn resolve_wall_clock_in<Tz: TimeZone>(
+    timezone: &Tz,
+    date_key: &DateKey,
+    minutes: f64,
+) -> Option<DateTime<Utc>> {
+    let midnight = from_date_key(date_key).and_hms_opt(0, 0, 0)?;
+    let rounded = (minutes + 0.5).floor();
+    if !rounded.is_finite() {
+        return None;
+    }
+    let offset = Duration::try_minutes(rounded as i64)?;
+    let wall_clock = midnight.checked_add_signed(offset)?;
     let instant = match timezone.from_local_datetime(&wall_clock) {
         LocalResult::Single(local) => local.with_timezone(&Utc),
         LocalResult::Ambiguous(earliest, _) => earliest.with_timezone(&Utc),
@@ -129,11 +138,38 @@ pub fn timestamp_for_in<Tz: TimeZone>(timezone: &Tz, date_key: &DateKey, minutes
             Utc.from_utc_datetime(&wall_clock) - Duration::seconds(pre_transition_offset as i64)
         }
     };
+    Some(instant)
+}
+
+/// Mirrors the TypeScript `timestampFor`: adds the rounded minutes to the local
+/// wall-clock midnight of `date_key`, then resolves that wall-clock time in
+/// `timezone`. Ambiguous fall-back times pick the earlier offset; nonexistent
+/// spring-forward times resolve with the pre-transition offset, as JavaScript's
+/// `Date` does.
+pub fn timestamp_for_in<Tz: TimeZone>(timezone: &Tz, date_key: &DateKey, minutes: f64) -> Timestamp {
+    let instant = resolve_wall_clock_in(timezone, date_key, minutes)
+        .expect("timestamp out of supported range");
     Timestamp::from_utc(instant)
+}
+
+pub fn timestamp_for_in_checked<Tz: TimeZone>(
+    timezone: &Tz,
+    date_key: &DateKey,
+    minutes: f64,
+) -> Option<Timestamp> {
+    let instant = resolve_wall_clock_in(timezone, date_key, minutes)?;
+    if !(0..=9999).contains(&instant.year()) {
+        return None;
+    }
+    Some(Timestamp::from_utc(instant))
 }
 
 pub fn timestamp_minutes_of_day(timestamp: &Timestamp) -> f64 {
     minutes_of_day(timestamp.to_datetime().with_timezone(&Local))
+}
+
+pub fn timestamp_minutes_of_day_in<Tz: TimeZone>(timezone: &Tz, timestamp: &Timestamp) -> f64 {
+    minutes_of_day(timestamp.to_datetime().with_timezone(timezone))
 }
 
 pub fn minutes_between(start_time: &Timestamp, end_time: &Timestamp) -> f64 {
@@ -231,6 +267,14 @@ mod tests {
         let end = Timestamp::new("2026-12-26T18:30:30.000Z").unwrap();
         assert_eq!(minutes_between(&start, &end), 30.5);
         assert_eq!(minutes_between(&end, &start), 0.0);
+    }
+
+    #[test]
+    fn month_arithmetic_stays_in_representable_range() {
+        assert_eq!(add_months(&dk("9999-12-15"), 1).as_str(), "9999-12-31");
+        assert_eq!(add_months(&dk("0000-01-15"), -1).as_str(), "0000-01-01");
+        assert_eq!(end_of_month(&dk("9999-12-15")).as_str(), "9999-12-31");
+        assert!(DateKey::new(add_months(&dk("2026-01-15"), -1).as_str()).is_ok());
     }
 
     #[test]

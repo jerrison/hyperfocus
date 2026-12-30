@@ -952,7 +952,7 @@ mod tests {
         });
         assert_eq!(plan.step, SeasonPlanStep::Intro);
         assert_eq!(plan.duration_weeks, 12);
-        assert_eq!(plan.start_date, dk("2026-12-26"));
+        assert_eq!(plan.start_date, crate::date::date_key_of_timestamp(&now));
         assert!(plan.selected_goal_ids.is_empty());
         assert!(plan.draft_goals.is_empty());
         assert!(plan.ramble_text.is_empty());

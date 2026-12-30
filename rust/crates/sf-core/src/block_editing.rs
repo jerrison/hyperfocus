@@ -2257,14 +2257,14 @@ pub fn apply_contained_block_moves(
             }
             None => 366,
         };
-        let Some(horizon_end) = try_add_days(&split_date, horizon_days) else {
-            continue;
-        };
+        let horizon_end =
+            try_add_days(&split_date, horizon_days).unwrap_or_else(|| add_days(&split_date, horizon_days));
         let mut block_affected_dates = affected_dates.clone();
         let mut block_affected_date_set = affected_date_set.clone();
         if remaining_count.is_some() && delta_days != 0 {
             if let Some(moved) = &moved_protected_block {
-                let moved_end = try_add_days(&horizon_end, delta_days).unwrap_or_else(|| horizon_end.clone());
+                let moved_end = try_add_days(&horizon_end, delta_days)
+                    .unwrap_or_else(|| add_days(&horizon_end, delta_days));
                 let moved_dates: HashSet<DateKey> =
                     expand_block(moved, &split_date, &moved_end)
                         .into_iter()
@@ -2288,7 +2288,7 @@ pub fn apply_contained_block_moves(
         for occurrence in expand_block(&block, &split_date, &horizon_end) {
             let mapped_date = if block_affected_date_set.contains(&occurrence.date_key) {
                 try_add_days(&occurrence.date_key, delta_days)
-                    .unwrap_or_else(|| occurrence.date_key.clone())
+                    .unwrap_or_else(|| add_days(&occurrence.date_key, delta_days))
             } else {
                 occurrence.date_key.clone()
             };
@@ -3074,7 +3074,7 @@ mod tests {
         let mut habit = create_task(CreateTaskInput {
             title: "Morning run".into(),
             is_habit: true,
-            completed_at: Some(ts("2026-12-21T15:00:00.000Z")),
+            completed_at: Some(timestamp_for(&dk("2026-12-21"), 15.0 * 60.0)),
             ..Default::default()
         });
         habit.order = 0;
@@ -3100,7 +3100,7 @@ mod tests {
 
         let mut earlier = create_task(CreateTaskInput {
             title: "Daily report".into(),
-            completed_at: Some(ts("2026-12-22T20:00:00.000Z")),
+            completed_at: Some(timestamp_for(&dk("2026-12-22"), 20.0 * 60.0)),
             ..Default::default()
         });
         earlier.order = 0;
@@ -3118,7 +3118,7 @@ mod tests {
 
         let mut past = create_task(CreateTaskInput {
             title: "Past block".into(),
-            completed_at: Some(ts("2026-12-23T20:00:00.000Z")),
+            completed_at: Some(timestamp_for(&dk("2026-12-23"), 20.0 * 60.0)),
             ..Default::default()
         });
         past.order = 0;
@@ -3599,6 +3599,45 @@ mod tests {
         assert!(!mutation.save.iter().any(|b| b.id == thursday.id));
         let moved_friday = mutation.save.iter().find(|b| b.id == friday.id).unwrap();
         assert_eq!(local_day(&moved_friday.start_time), 28);
+    }
+
+    #[test]
+    fn contained_moves_clamp_horizon_near_max_date() {
+        let protected_block = create_block(CreateBlockInput {
+            title: "Protected".into(),
+            date_key: dk("9999-12-20"),
+            start_minutes: 9.0 * 60.0,
+            end_minutes: 11.0 * 60.0,
+            block_type: Some(BlockType::Protected),
+            recurrence: Some("FREQ=DAILY".into()),
+            ..Default::default()
+        });
+        let contained = create_block(CreateBlockInput {
+            title: "Standup".into(),
+            date_key: dk("9999-12-21"),
+            start_minutes: 9.0 * 60.0 + 30.0,
+            end_minutes: 10.0 * 60.0 + 30.0,
+            recurrence: Some("FREQ=DAILY".into()),
+            ..Default::default()
+        });
+        let mutation = apply_contained_block_moves(
+            &[protected_block.clone(), contained.clone()],
+            &protected_block,
+            &dk("9999-12-21"),
+            &BlockMoveTarget {
+                date_key: dk("9999-12-22"),
+                start_minutes: 10.0 * 60.0,
+                end_minutes: 12.0 * 60.0,
+            },
+            RecurrenceScope::Following,
+        );
+        assert!(!mutation.save.is_empty());
+        for saved in &mutation.save {
+            assert!(DateKey::new(date_key_of_timestamp(&saved.start_time).as_str().to_string()).is_ok());
+            assert!(DateKey::new(date_key_of_timestamp(&saved.end_time).as_str().to_string()).is_ok());
+            assert!(saved.start_time.as_str().starts_with("9999-"));
+            assert!(saved.end_time.as_str().starts_with("9999-"));
+        }
     }
 
     #[test]
