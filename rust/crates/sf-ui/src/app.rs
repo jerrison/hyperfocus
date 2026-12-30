@@ -1388,11 +1388,7 @@ impl SfApp {
             );
         }
         if self.ui.focus.spotlight.open {
-            let width = if self.ui.focus.spotlight.mode == SpotlightMode::Coach {
-                720.0
-            } else {
-                sf_core::SPOTLIGHT_WIDTH as f32
-            };
+            let width = windows::spotlight_viewport_width(self.ui.focus.spotlight.mode);
             let height = 360.0;
             let work = work_area(ctx);
             let point = sf_core::spotlight_position(work, width as f64);

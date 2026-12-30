@@ -59,6 +59,7 @@ impl DesktopApp {
                     self.app.show_main();
                 }
                 DesktopCommand::Quit => {
+                    self.app.flush_floating_notes();
                     self.quitting = true;
                     if let Some(ctx) = &self.app.ctx {
                         ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
@@ -190,6 +191,28 @@ mod tests {
         native::push_command(DesktopCommand::OpenMain);
         desktop.process_commands();
         assert_eq!(desktop.app.ui.route, Route::Calendar);
+    }
+
+    #[test]
+    fn quit_flushes_pending_floating_notes() {
+        let _ = native::take_commands();
+        let mut desktop = DesktopApp::new(test_app());
+        let task_id = desktop
+            .app
+            .ws
+            .tasks
+            .iter()
+            .find(|task| task.title == "Configuring GitHub Copilot and Stripe tax settings")
+            .unwrap()
+            .id;
+        desktop.app.start_focus_task(task_id);
+        let session_id = desktop.app.ui.focus.snapshot.session_id.expect("session");
+        desktop.app.ui.focus.floating.notes_pending = Some((session_id, "Final note".to_string()));
+        desktop.app.ui.focus.floating.notes_deadline_ms = Some(desktop.app.ws.now().to_millis() + 600);
+        native::push_command(DesktopCommand::Quit);
+        desktop.process_commands();
+        assert_eq!(desktop.app.ws.task(task_id).unwrap().notes, "Final note");
+        assert!(desktop.app.ui.focus.floating.notes_pending.is_none());
     }
 
     #[test]

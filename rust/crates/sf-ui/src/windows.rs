@@ -1207,15 +1207,19 @@ pub fn floating_viewport(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
     }
 }
 
+pub fn spotlight_viewport_width(mode: SpotlightMode) -> f32 {
+    if mode == SpotlightMode::Coach {
+        720.0 + 24.0
+    } else {
+        sf_core::SPOTLIGHT_WIDTH as f32 + 24.0
+    }
+}
+
 pub fn spotlight_viewport(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
     if !app.ui.focus.spotlight.open {
         return;
     }
-    let width = if app.ui.focus.spotlight.mode == SpotlightMode::Coach {
-        720.0
-    } else {
-        480.0
-    };
+    let width = spotlight_viewport_width(app.ui.focus.spotlight.mode) - 24.0;
     Frame::new()
         .fill(t.card)
         .stroke(Stroke::new(1.0, t.border))
@@ -1244,6 +1248,13 @@ pub fn spotlight_viewport(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spotlight_viewport_leaves_room_for_its_frame_margin() {
+        assert_eq!(spotlight_viewport_width(SpotlightMode::Task), 504.0);
+        assert_eq!(spotlight_viewport_width(SpotlightMode::Journal), 504.0);
+        assert_eq!(spotlight_viewport_width(SpotlightMode::Coach), 744.0);
+    }
 
     #[test]
     fn reminder_occurrence_date_uses_the_block_start_date() {
