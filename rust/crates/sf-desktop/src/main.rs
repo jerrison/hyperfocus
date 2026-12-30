@@ -96,6 +96,7 @@ fn main() -> eframe::Result<()> {
     let app = SfApp::new(workspace)
         .with_live_today()
         .with_detached_windows()
+        .with_journal_host(Box::new(sf_desktop::journal::NativeJournalHost::new()))
         .with_audio(Box::new(RodioAudio::new()));
     let app = DesktopApp::new(app);
 
