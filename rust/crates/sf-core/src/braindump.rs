@@ -177,7 +177,12 @@ fn parse_deadline(text: &str, today: &DateKey) -> DeadlineResult {
         let day = captures[2].parse::<u32>().unwrap();
         let candidate = DateKey::new(format!("{year:04}-{month:02}-{day:02}")).ok();
         if let Some(candidate) = candidate {
-            let date = if candidate < *today { add_days(&candidate, 365) } else { candidate };
+            let date = if candidate < *today {
+                DateKey::new(format!("{:04}-{month:02}-{day:02}", year + 1))
+                    .unwrap_or_else(|_| add_days(&candidate, 365))
+            } else {
+                candidate
+            };
             let matched = captures.get(0).unwrap();
             return DeadlineResult {
                 deadline: Some(date),
@@ -703,6 +708,19 @@ mod tests {
         );
         assert_eq!(friday.drafts[0].deadline.as_ref().unwrap().as_str(), "2026-12-25");
         assert_eq!(friday.drafts[1].deadline.as_ref().unwrap().as_str(), "2027-01-01");
+    }
+
+    #[test]
+    fn gtd_407_slash_deadlines_roll_to_the_same_date_next_leap_year() {
+        let result = parse_braindump(
+            "File taxes by 2/28",
+            ParseBraindumpInput {
+                goals: &goals(),
+                today_key: DateKey::new("2028-12-26").unwrap(),
+                auto_assign_goals: false,
+            },
+        );
+        assert_eq!(result.drafts[0].deadline.as_ref().unwrap().as_str(), "2029-02-28");
     }
 
     #[test]
