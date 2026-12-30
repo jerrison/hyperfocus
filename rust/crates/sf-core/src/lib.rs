@@ -9,6 +9,9 @@
 mod macros;
 
 pub mod block_editing;
+pub mod blocking;
+pub mod blocking_store;
+pub mod budget;
 pub mod clock;
 pub mod collection;
 pub mod data_transfer;
@@ -32,12 +35,16 @@ pub mod storage;
 pub mod store;
 pub mod synth;
 pub mod tasks;
+pub mod top_thing;
 pub mod tracking;
 pub mod undo;
 pub mod validation;
+pub mod websites;
 pub mod workspace;
 
 pub use block_editing::*;
+pub use blocking::*;
+pub use budget::*;
 pub use clock::*;
 pub use collection::*;
 pub use data_transfer::*;
@@ -61,9 +68,11 @@ pub use storage::*;
 pub use store::*;
 pub use synth::*;
 pub use tasks::*;
+pub use top_thing::*;
 pub use tracking::*;
 pub use undo::*;
 pub use validation::Validate;
+pub use websites::*;
 pub use workspace::*;
 
 pub const CRATE_NAME: &str = "sf-core";
