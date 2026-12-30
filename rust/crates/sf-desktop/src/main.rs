@@ -7,12 +7,40 @@ use sf_core::{
 use sf_ui::SfApp;
 use std::path::PathBuf;
 
+fn user_data_dir() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+        home.join("Library")
+            .join("Application Support")
+            .join("superfocus-clone")
+    } else if cfg!(target_os = "windows") {
+        let base = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .map(PathBuf::from)
+                    .unwrap_or_default()
+                    .join("AppData")
+                    .join("Roaming")
+            });
+        base.join("superfocus-clone")
+    } else {
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| {
+                std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or_default()
+                    .join(".local")
+                    .join("share")
+            });
+        base.join("superfocus-clone")
+    }
+}
+
 fn default_data_path() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    home.join("Library")
-        .join("Application Support")
-        .join("superfocus-clone")
-        .join("store.json")
+    user_data_dir().join("store.json")
 }
 
 fn parse_data_path() -> PathBuf {
@@ -49,7 +77,7 @@ fn main() -> eframe::Result<()> {
             std::process::exit(1);
         }
     };
-    let app = SfApp::new(workspace);
+    let app = SfApp::new(workspace).with_live_today();
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
