@@ -378,7 +378,7 @@ pub fn goal_progress(
 }
 
 pub fn can_complete_task(task: &Task) -> bool {
-    task.recurrence.is_none() || task.is_habit
+    task.is_habit || task.recurrence.as_deref().is_none_or(|rule| rule.trim().is_empty())
 }
 
 pub fn is_task_completed_on(task: &Task, date_key: &DateKey) -> bool {
@@ -1080,6 +1080,12 @@ mod tests {
         assert_eq!(completed[2].completion_dates, vec![dk("2026-12-21")]);
         assert!(!can_complete_task(&recurring));
         assert!(can_complete_task(&habit));
+        let mut empty_rule = create_task(CreateTaskInput::new("Empty rule"));
+        empty_rule.recurrence = Some(String::new());
+        let mut blank_rule = create_task(CreateTaskInput::new("Blank rule"));
+        blank_rule.recurrence = Some("   ".into());
+        assert!(can_complete_task(&empty_rule));
+        assert!(can_complete_task(&blank_rule));
 
         let mut habit_done = habit.clone();
         habit_done.completed_at = Some(ts("2026-12-20T15:00:00.000Z"));

@@ -13,8 +13,17 @@ pub fn today_key() -> DateKey {
     to_date_key(Local::now().date_naive())
 }
 
+pub fn try_add_days(key: &DateKey, days: i64) -> Option<DateKey> {
+    let duration = Duration::try_days(days)?;
+    let date = from_date_key(key).checked_add_signed(duration)?;
+    DateKey::new(date.format("%Y-%m-%d").to_string()).ok()
+}
+
 pub fn add_days(key: &DateKey, days: i64) -> DateKey {
-    to_date_key(from_date_key(key) + Duration::days(days))
+    try_add_days(key, days).unwrap_or_else(|| {
+        DateKey::new(if days >= 0 { "9999-12-31" } else { "0000-01-01" })
+            .expect("clamped date key is valid")
+    })
 }
 
 pub fn add_months(key: &DateKey, months: i32) -> DateKey {
@@ -69,7 +78,10 @@ pub fn month_grid_keys_on(key: &DateKey, week_starts_on: WeekStart) -> Vec<DateK
     let mut cursor = start;
     while from_date_key(&cursor) <= end_date {
         keys.push(cursor.clone());
-        cursor = add_days(&cursor, 1);
+        let Some(next) = try_add_days(&cursor, 1) else {
+            break;
+        };
+        cursor = next;
     }
     keys
 }
@@ -219,6 +231,17 @@ mod tests {
         let end = Timestamp::new("2026-12-26T18:30:30.000Z").unwrap();
         assert_eq!(minutes_between(&start, &end), 30.5);
         assert_eq!(minutes_between(&end, &start), 0.0);
+    }
+
+    #[test]
+    fn try_add_days_rejects_out_of_range_and_add_days_clamps() {
+        assert_eq!(try_add_days(&dk("9999-12-31"), 1), None);
+        assert_eq!(add_days(&dk("9999-12-31"), 1).as_str(), "9999-12-31");
+        assert_eq!(try_add_days(&dk("0001-01-01"), -1).unwrap().as_str(), "0000-12-31");
+        assert_eq!(try_add_days(&dk("0000-01-01"), -1), None);
+        assert_eq!(add_days(&dk("0000-01-01"), -1).as_str(), "0000-01-01");
+        assert_eq!(try_add_days(&dk("2026-12-31"), 1).unwrap().as_str(), "2027-01-01");
+        assert_eq!(try_add_days(&dk("2026-01-01"), -1).unwrap().as_str(), "2025-12-31");
     }
 
     #[test]

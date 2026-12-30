@@ -2,8 +2,8 @@
 //! and contained moves (port of `blockEditing.ts`).
 
 use crate::date::{
-    add_days, date_key_of_timestamp, from_date_key, minutes_between, start_of_week,
-    timestamp_for, timestamp_minutes_of_day,
+    add_days, date_key_of_timestamp, minutes_between, start_of_week,
+    timestamp_for, timestamp_minutes_of_day, try_add_days,
 };
 use crate::domain::{
     Block, BlockSource, BlockType, CalendarSettings, DateKey, EnergyRating, ProtectedTimeScope,
@@ -19,7 +19,6 @@ use crate::recurrence::{
 };
 use crate::seasons::diff_days;
 use crate::tasks::is_task_completed_on;
-use chrono::Duration;
 use std::collections::{HashMap, HashSet};
 
 pub const RITUAL_BLOCK_DURATION_MINUTES: f64 = 30.0;
@@ -885,12 +884,6 @@ pub fn find_free_slot(
 }
 
 // ---- contained moves (moving a protected block carries the blocks inside it) ----
-
-fn try_add_days(key: &DateKey, days: i64) -> Option<DateKey> {
-    let duration = Duration::try_days(days)?;
-    let date = from_date_key(key).checked_add_signed(duration)?;
-    DateKey::new(date.format("%Y-%m-%d").to_string()).ok()
-}
 
 fn rule_weekday_offsets(rule: &RecurrenceRule, series_start_key: &DateKey) -> Vec<u8> {
     let mut weekdays = match &rule.weekdays {
@@ -2264,21 +2257,27 @@ pub fn apply_contained_block_moves(
             }
             None => 366,
         };
+        let Some(horizon_end) = try_add_days(&split_date, horizon_days) else {
+            continue;
+        };
         let mut block_affected_dates = affected_dates.clone();
         let mut block_affected_date_set = affected_date_set.clone();
         if remaining_count.is_some() && delta_days != 0 {
             if let Some(moved) = &moved_protected_block {
-                let block_end = add_days(&split_date, horizon_days);
+                let moved_end = try_add_days(&horizon_end, delta_days).unwrap_or_else(|| horizon_end.clone());
                 let moved_dates: HashSet<DateKey> =
-                    expand_block(moved, &split_date, &add_days(&block_end, delta_days))
+                    expand_block(moved, &split_date, &moved_end)
                         .into_iter()
                         .map(|occurrence| occurrence.date_key)
                         .collect();
-                block_affected_dates = expand_block(protected_block, &split_date, &block_end)
+                block_affected_dates = expand_block(protected_block, &split_date, &horizon_end)
                     .into_iter()
                     .filter(|occurrence| occurrence.block.id == protected_block.id)
                     .map(|occurrence| occurrence.date_key)
-                    .filter(|date| moved_dates.contains(&add_days(date, delta_days)))
+                    .filter(|date| {
+                        try_add_days(date, delta_days)
+                            .is_some_and(|mapped| moved_dates.contains(&mapped))
+                    })
                     .collect();
                 block_affected_date_set = block_affected_dates.iter().cloned().collect();
             }
@@ -2286,9 +2285,10 @@ pub fn apply_contained_block_moves(
         let mut mapped_dates: HashSet<DateKey> = HashSet::new();
         let mut following_start_date: Option<DateKey> = None;
         let mut following_end_date: Option<DateKey> = None;
-        for occurrence in expand_block(&block, &split_date, &add_days(&split_date, horizon_days)) {
+        for occurrence in expand_block(&block, &split_date, &horizon_end) {
             let mapped_date = if block_affected_date_set.contains(&occurrence.date_key) {
-                add_days(&occurrence.date_key, delta_days)
+                try_add_days(&occurrence.date_key, delta_days)
+                    .unwrap_or_else(|| occurrence.date_key.clone())
             } else {
                 occurrence.date_key.clone()
             };

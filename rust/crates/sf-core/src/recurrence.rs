@@ -3,11 +3,11 @@
 
 use crate::date::{
     add_days, date_key_of_timestamp, from_date_key, minutes_between, start_of_week, timestamp_for,
-    timestamp_minutes_of_day,
+    timestamp_minutes_of_day, try_add_days,
 };
 use crate::domain::{Block, DateKey, Timestamp};
 use crate::ids::BlockId;
-use chrono::{Datelike, Duration, Local, LocalResult, Offset, TimeZone, Utc};
+use chrono::{Datelike, Duration, Local, LocalResult, Offset, TimeZone, Timelike, Utc};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,6 +236,22 @@ pub fn expand_block(block: &Block, range_start: &DateKey, range_end: &DateKey) -
     let limit = recurrence_count(block.recurrence.as_deref());
     let mut occurrences = Vec::new();
     let push_occurrence = |occurrences: &mut Vec<BlockOccurrence>, cursor: &DateKey| {
+        let wall_in_range = |minutes: f64| -> bool {
+            let rounded = (minutes + 0.5).floor() as i64;
+            let Some(midnight) = from_date_key(cursor).and_hms_opt(0, 0, 0) else {
+                return false;
+            };
+            let Some(offset) = Duration::try_minutes(rounded) else {
+                return false;
+            };
+            let Some(wall) = midnight.checked_add_signed(offset) else {
+                return false;
+            };
+            (0..=9999).contains(&wall.year())
+        };
+        if !wall_in_range(start_minutes) || !wall_in_range(start_minutes + duration) {
+            return;
+        }
         occurrences.push(BlockOccurrence {
             block: block.clone(),
             date_key: cursor.clone(),
@@ -258,7 +274,10 @@ pub fn expand_block(block: &Block, range_start: &DateKey, range_end: &DateKey) -
                 if !exceptions.contains(&cursor) && matches_recurrence(&rule, &cursor, &series_start_key) {
                     push_occurrence(&mut occurrences, &cursor);
                 }
-                cursor = add_days(&cursor, 1);
+                let Some(next) = try_add_days(&cursor, 1) else {
+                    break;
+                };
+                cursor = next;
             }
         }
         Some(limit) => {
@@ -274,7 +293,10 @@ pub fn expand_block(block: &Block, range_start: &DateKey, range_end: &DateKey) -
                         push_occurrence(&mut occurrences, &cursor);
                     }
                 }
-                cursor = add_days(&cursor, 1);
+                let Some(next) = try_add_days(&cursor, 1) else {
+                    break;
+                };
+                cursor = next;
             }
         }
     }
@@ -435,12 +457,15 @@ pub fn shift_contained_weekdays(rule: &str, delta_days: i64, affected_dates: &[D
     parts.join(";")
 }
 
-fn resolve_local_timestamp(local: chrono::NaiveDateTime) -> Timestamp {
-    let instant = match Local.from_local_datetime(&local) {
+fn resolve_local_timestamp_in<Tz: TimeZone>(
+    timezone: &Tz,
+    local: chrono::NaiveDateTime,
+) -> Timestamp {
+    let instant = match timezone.from_local_datetime(&local) {
         LocalResult::Single(dt) => dt.with_timezone(&Utc),
         LocalResult::Ambiguous(earliest, _) => earliest.with_timezone(&Utc),
         LocalResult::None => {
-            let offset = Local
+            let offset = timezone
                 .from_local_datetime(&(local - Duration::days(1)))
                 .earliest()
                 .map(|local| local.offset().fix().local_minus_utc())
@@ -452,21 +477,37 @@ fn resolve_local_timestamp(local: chrono::NaiveDateTime) -> Timestamp {
 }
 
 pub fn shift_timestamp(timestamp: &Timestamp, delta_days: i64, delta_minutes: f64) -> Timestamp {
+    shift_timestamp_in(&Local, timestamp, delta_days, delta_minutes)
+}
+
+pub fn shift_timestamp_in<Tz: TimeZone>(
+    timezone: &Tz,
+    timestamp: &Timestamp,
+    delta_days: i64,
+    delta_minutes: f64,
+) -> Timestamp {
     if delta_days == 0 && delta_minutes == 0.0 {
         return timestamp.clone();
     }
-    let local = timestamp.to_datetime().with_timezone(&Local).naive_local();
+    let local = timestamp.to_datetime().with_timezone(timezone).naive_local();
     let day_instant = if delta_days == 0 {
         timestamp.clone()
     } else {
-        resolve_local_timestamp(local + Duration::days(delta_days))
+        resolve_local_timestamp_in(timezone, local + Duration::days(delta_days))
     };
-    let minutes = delta_minutes.trunc() as i64;
-    if minutes == 0 {
+    if delta_minutes == 0.0 {
         return day_instant;
     }
-    let after_days = day_instant.to_datetime().with_timezone(&Local).naive_local();
-    resolve_local_timestamp(after_days + Duration::minutes(minutes))
+    let after_days = day_instant.to_datetime().with_timezone(timezone).naive_local();
+    let minute_target = (after_days.minute() as f64 + delta_minutes).trunc() as i64;
+    let minute_delta = minute_target - after_days.minute() as i64;
+    if minute_delta == 0 {
+        return day_instant;
+    }
+    let Some(offset) = Duration::try_minutes(minute_delta) else {
+        return day_instant;
+    };
+    resolve_local_timestamp_in(timezone, after_days + offset)
 }
 
 pub fn count_occurrences_before(block: &Block, occurrence_date: &DateKey) -> u32 {
@@ -487,7 +528,10 @@ pub fn count_occurrences_before(block: &Block, occurrence_date: &DateKey) -> u32
                 break;
             }
         }
-        cursor = add_days(&cursor, 1);
+        let Some(next) = try_add_days(&cursor, 1) else {
+            break;
+        };
+        cursor = next;
     }
     count
 }
@@ -937,12 +981,50 @@ mod tests {
 
     #[test]
     fn shift_timestamp_matches_js_dst_and_fractional_minutes() {
+        use chrono::FixedOffset;
+        use chrono_tz::America::Los_Angeles;
         let spring = Timestamp::new("2026-03-07T10:30:00.000Z").unwrap();
-        let shifted = shift_timestamp(&spring, 1, -60.0);
+        let shifted = shift_timestamp_in(&Los_Angeles, &spring, 1, -60.0);
         assert_eq!(shifted.as_str(), "2026-03-08T10:30:00.000Z");
         let fractional = Timestamp::new("2026-12-21T17:00:30.000Z").unwrap();
-        let shifted = shift_timestamp(&fractional, 0, 59.5);
+        let shifted = shift_timestamp_in(&Los_Angeles, &fractional, 0, 59.5);
         assert_eq!(shifted.as_str(), "2026-12-21T17:59:30.000Z");
+        let pacific = FixedOffset::west_opt(8 * 3600).unwrap();
+        let base = Timestamp::new("2026-12-21T17:30:30.000Z").unwrap();
+        for (delta, expected) in [
+            (-0.5, "2026-12-21T17:29:30.000Z"),
+            (-1.5, "2026-12-21T17:28:30.000Z"),
+            (59.5, "2026-12-21T18:29:30.000Z"),
+        ] {
+            assert_eq!(
+                shift_timestamp_in(&pacific, &base, 0, delta).as_str(),
+                expected,
+                "delta {delta}"
+            );
+        }
+        let local = shift_timestamp(&fractional, 0, 59.5);
+        assert_eq!(local.as_str(), "2026-12-21T17:59:30.000Z");
+    }
+
+    #[test]
+    fn expansion_and_counts_terminate_at_max_date() {
+        let max = dk("9999-12-31");
+        let daily = make_block("Daily", "9999-12-30", 540.0, 600.0, Some("FREQ=DAILY"));
+        let occurrences = expand_block(&daily, &dk("9999-12-01"), &max);
+        assert_eq!(occurrences.len(), 2);
+        assert_eq!(occurrences[0].date_key.as_str(), "9999-12-30");
+        assert_eq!(occurrences[1].date_key.as_str(), "9999-12-31");
+        assert!(occurrences
+            .iter()
+            .all(|occurrence| DateKey::new(occurrence.date_key.as_str()).is_ok()));
+        assert_eq!(count_occurrences_before(&daily, &max), 1);
+        let late = make_block("Late", "9999-12-31", 9.0 * 60.0, 10.0 * 60.0, Some("FREQ=DAILY"));
+        let occurrences = expand_block(&late, &max, &max);
+        assert_eq!(occurrences.len(), 1);
+        assert_eq!(occurrences[0].date_key.as_str(), "9999-12-31");
+        assert!(occurrences
+            .iter()
+            .all(|occurrence| DateKey::new(occurrence.date_key.as_str()).is_ok()));
     }
 
     #[test]

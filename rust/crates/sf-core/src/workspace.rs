@@ -33,6 +33,7 @@ use crate::tasks::{
     MoveDirection,
 };
 use crate::undo::{PlanSnapshot, UndoEntry, UndoHistory};
+use crate::validation::Validate;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -52,6 +53,7 @@ pub struct Workspace {
     pub undo: UndoHistory,
     pub today: DateKey,
     last_error: Option<String>,
+    plans_dirty: bool,
 }
 
 fn plan_snapshot(
@@ -80,6 +82,13 @@ fn serialize_items<T: serde::Serialize>(items: &[T]) -> Result<Vec<Value>> {
         .map(serde_json::to_value)
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(Into::into)
+}
+
+fn serialize_validated<T: serde::Serialize + Validate>(items: &[T]) -> Result<Vec<Value>> {
+    for item in items {
+        item.validate()?;
+    }
+    serialize_items(items)
 }
 
 fn upsert<T: Clone + Entity>(items: &mut Vec<T>, item: T) {
@@ -112,6 +121,7 @@ impl Workspace {
             undo: UndoHistory::new(),
             today,
             last_error: None,
+            plans_dirty: false,
         };
         workspace.reload()?;
         Ok(workspace)
@@ -192,20 +202,20 @@ impl Workspace {
 
     fn persist_diff(&self, _before: &PlanSnapshot) -> Result<()> {
         self.persist_overrides(&[
-            (CollectionName::Blocks, serialize_items(&self.blocks)?),
-            (CollectionName::Tasks, serialize_items(&self.tasks)?),
-            (CollectionName::Subtasks, serialize_items(&self.subtasks)?),
-            (CollectionName::Goals, serialize_items(&self.goals)?),
-            (CollectionName::Milestones, serialize_items(&self.milestones)?),
-            (CollectionName::Seasons, serialize_items(&self.seasons)?),
-            (CollectionName::SeasonPlans, serialize_items(&self.season_plans)?),
+            (CollectionName::Blocks, serialize_validated(&self.blocks)?),
+            (CollectionName::Tasks, serialize_validated(&self.tasks)?),
+            (CollectionName::Subtasks, serialize_validated(&self.subtasks)?),
+            (CollectionName::Goals, serialize_validated(&self.goals)?),
+            (CollectionName::Milestones, serialize_validated(&self.milestones)?),
+            (CollectionName::Seasons, serialize_validated(&self.seasons)?),
+            (CollectionName::SeasonPlans, serialize_validated(&self.season_plans)?),
         ])
     }
 
     fn persist_plans(&self) -> Result<()> {
         self.persist_overrides(&[(
             CollectionName::SeasonPlans,
-            serialize_items(&self.season_plans)?,
+            serialize_validated(&self.season_plans)?,
         )])
     }
 
@@ -215,6 +225,7 @@ impl Workspace {
             self.set_error(error);
             return false;
         }
+        self.plans_dirty = false;
         let after = self.snapshot();
         if after != before {
             self.undo.push(description, before, after);
@@ -232,6 +243,7 @@ impl Workspace {
             self.set_error(error);
             return None;
         }
+        self.plans_dirty = false;
         Some(entry)
     }
 
@@ -245,6 +257,7 @@ impl Workspace {
             self.set_error(error);
             return None;
         }
+        self.plans_dirty = false;
         Some(entry)
     }
 
@@ -1002,25 +1015,40 @@ impl Workspace {
 
     pub fn save_season_plan(&mut self, plan: SeasonPlan) {
         let previous = self.season_plans.clone();
+        let was_dirty = self.plans_dirty;
         self.season_plans = vec![plan];
         if let Err(error) = self.persist_plans() {
             self.season_plans = previous;
+            self.plans_dirty = was_dirty;
             self.set_error(error);
+        } else {
+            self.plans_dirty = false;
         }
     }
 
     pub fn delete_season_plan(&mut self, plan_id: SeasonPlanId) {
         let previous = self.season_plans.clone();
+        let was_dirty = self.plans_dirty;
         self.season_plans.retain(|plan| plan.id != plan_id);
         if let Err(error) = self.persist_plans() {
             self.season_plans = previous;
+            self.plans_dirty = was_dirty;
             self.set_error(error);
+        } else {
+            self.plans_dirty = false;
         }
     }
 
     pub fn ensure_season_plan(&mut self) -> SeasonPlan {
-        if let Some(plan) = self.season_plans.first() {
-            return plan.clone();
+        if let Some(plan) = self.season_plans.first().cloned() {
+            if self.plans_dirty {
+                if let Err(error) = self.persist_plans() {
+                    self.set_error(error);
+                } else {
+                    self.plans_dirty = false;
+                }
+            }
+            return plan;
         }
         let plan = create_season_plan(CreateSeasonPlanInput {
             now: Some(Timestamp::now()),
@@ -1028,7 +1056,10 @@ impl Workspace {
         });
         self.season_plans = vec![plan.clone()];
         if let Err(error) = self.persist_plans() {
+            self.plans_dirty = true;
             self.set_error(error);
+        } else {
+            self.plans_dirty = false;
         }
         plan
     }
@@ -1090,6 +1121,39 @@ impl Workspace {
             },
         );
         self.commit(before, "Wrapped season");
+    }
+
+    pub fn wrap_season_and_start_plan(
+        &mut self,
+        season_id: crate::ids::SeasonId,
+        step: SeasonPlanStep,
+        selected_goal_ids: Vec<GoalId>,
+        keep_coach_memory: bool,
+    ) -> Option<SeasonPlan> {
+        let season = self.seasons.iter().find(|season| season.id == season_id).cloned()?;
+        let before = self.snapshot();
+        let now = Timestamp::now();
+        upsert(
+            &mut self.seasons,
+            Season {
+                status: SeasonStatus::Completed,
+                wrapped_at: season.wrapped_at.clone().or(Some(now.clone())),
+                ..season
+            },
+        );
+        let plan = create_season_plan(CreateSeasonPlanInput {
+            now: Some(now),
+            step: Some(step),
+            selected_goal_ids: Some(selected_goal_ids),
+            keep_coach_memory: Some(keep_coach_memory),
+            ..Default::default()
+        });
+        self.season_plans = vec![plan.clone()];
+        if self.commit(before, "Wrapped season and started planning the next") {
+            Some(plan)
+        } else {
+            None
+        }
     }
 
     pub fn season_recap(&self, season: &Season) -> SeasonRecap {
@@ -1584,6 +1648,113 @@ mod tests {
         assert_eq!(ws.calendar_settings.hour_height, previous_height);
         assert!(ws.take_error().is_some());
         fail.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[test]
+    fn invalid_edits_fail_validation_before_persisting() {
+        let mut ws = workspace();
+        let before_tasks = ws.tasks.clone();
+        let task = ws.tasks[0].clone();
+        ws.save_task(
+            Task {
+                title: String::new(),
+                ..task
+            },
+            "Edited task",
+        );
+        assert_eq!(ws.tasks, before_tasks, "invalid task edit rolls back memory");
+        assert!(ws.take_error().unwrap().contains("task.title"));
+        let stored = ws.store.tasks.list().unwrap();
+        assert!(stored.iter().all(|item| !item.title.is_empty()));
+        assert_eq!(stored, before_tasks);
+
+        let plan = ws.ensure_season_plan();
+        let before_plans = ws.season_plans.clone();
+        ws.save_season_plan(SeasonPlan {
+            duration_weeks: 0,
+            ..plan
+        });
+        assert_eq!(ws.season_plans, before_plans, "invalid plan rolls back memory");
+        assert!(ws.take_error().unwrap().contains("durationWeeks"));
+        assert_eq!(ws.store.season_plans.list().unwrap(), before_plans);
+
+        let reopened = Workspace::open(ws.store, today()).unwrap();
+        assert_eq!(reopened.tasks, before_tasks);
+        assert_eq!(reopened.season_plans, before_plans);
+    }
+
+    #[test]
+    fn failed_initial_season_plan_persists_on_retry() {
+        let (mut ws, fail, _calls) = failing_workspace();
+        fail.store(true, std::sync::atomic::Ordering::SeqCst);
+        let first = ws.ensure_season_plan();
+        assert_eq!(ws.season_plans.len(), 1);
+        assert!(ws.store.season_plans.list().unwrap().is_empty());
+        assert!(ws.take_error().is_some());
+
+        let second = ws.ensure_season_plan();
+        assert_eq!(second.id, first.id);
+        assert!(ws.store.season_plans.list().unwrap().is_empty(), "still failing");
+        assert!(ws.take_error().is_some());
+
+        fail.store(false, std::sync::atomic::Ordering::SeqCst);
+        let third = ws.ensure_season_plan();
+        assert_eq!(third.id, first.id);
+        assert_eq!(ws.store.season_plans.list().unwrap()[0].id, first.id);
+        assert!(ws.last_error().is_none());
+        assert!(ws.ensure_season_plan().id == first.id);
+    }
+
+    #[test]
+    fn wrap_and_start_plan_is_atomic_and_retries() {
+        let (mut ws, fail, _calls) = failing_workspace();
+        let active = ws
+            .seasons
+            .iter()
+            .find(|season| season.status == SeasonStatus::Active)
+            .cloned()
+            .unwrap();
+        let before_seasons = ws.seasons.clone();
+        let before_plans = ws.season_plans.clone();
+        let goal_ids: Vec<GoalId> = ws
+            .goals
+            .iter()
+            .filter(|goal| goal.kind == GoalKind::Season)
+            .map(|goal| goal.id)
+            .collect();
+
+        fail.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(ws
+            .wrap_season_and_start_plan(active.id, SeasonPlanStep::Duration, goal_ids.clone(), true)
+            .is_none());
+        assert_eq!(ws.seasons, before_seasons);
+        assert_eq!(ws.season_plans, before_plans);
+        assert_eq!(ws.store.seasons.list().unwrap(), before_seasons);
+        assert_eq!(ws.store.season_plans.list().unwrap(), before_plans);
+        assert!(ws.take_error().is_some());
+
+        fail.store(false, std::sync::atomic::Ordering::SeqCst);
+        let plan = ws
+            .wrap_season_and_start_plan(active.id, SeasonPlanStep::Duration, goal_ids, true)
+            .unwrap();
+        assert_eq!(plan.step, SeasonPlanStep::Duration);
+        assert_eq!(
+            ws.seasons.iter().find(|season| season.id == active.id).unwrap().status,
+            SeasonStatus::Completed
+        );
+        assert_eq!(
+            ws.store
+                .seasons
+                .list()
+                .unwrap()
+                .iter()
+                .find(|season| season.id == active.id)
+                .unwrap()
+                .status,
+            SeasonStatus::Completed
+        );
+        assert_eq!(ws.store.season_plans.list().unwrap(), ws.season_plans);
+        assert!(ws.last_error().is_none());
     }
 
     #[test]
