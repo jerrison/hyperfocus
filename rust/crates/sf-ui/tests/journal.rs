@@ -242,7 +242,10 @@ fn gtd_330_idle_recording_schedules_repaints_and_stops_at_two_minutes() {
     click(&mut h, "Journal");
     click_step(&mut h, "Start recording");
     h.step();
-    assert!(h.ctx.requested_repaint_last_pass(), "an idle recording must schedule its next tick");
+    assert!(
+        h.ctx.repaint_causes().iter().any(|cause| cause.file.ends_with("sf-ui/src/app.rs")),
+        "an idle recording must schedule its next tick"
+    );
 
     h.state_mut().ui.journal.recording_started -= 121.0;
     h.step();
