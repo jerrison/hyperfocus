@@ -3,8 +3,8 @@ mod common;
 use common::*;
 use egui_kittest::kittest::Queryable;
 use sf_core::{
-    create_journal_entry, CreateJournalEntryInput, JournalAttachmentKind, JournalEntryKind,
-    JournalImportFile,
+    create_journal_entry, CreateJournalEntryInput, JournalAttachmentKind, JournalEntryFormat,
+    JournalEntryKind, JournalImportFile,
 };
 use sf_ui::journal::JournalHost;
 use std::collections::VecDeque;
@@ -147,6 +147,7 @@ fn gtd_283_braindump_drafts_become_real_tasks() {
     click(&mut h, "Journal");
     click(&mut h, "Brain dump");
     focus_and_replace(&mut h, "Brain dump text", "Write the Rust importer for 45 min tomorrow #backtest");
+    assert!(h.get_by_label("Save to Journal").is_disabled());
     click(&mut h, "Parse tasks");
     assert_eq!(h.state().ui.journal.braindump_drafts.len(), 1);
     assert_eq!(h.state().ui.journal.braindump_drafts[0].estimated_minutes, Some(45));
@@ -204,6 +205,7 @@ fn gtd_330_create_tasks_preserves_braindump_media_in_the_journal() {
         .find(|entry| entry.title.as_deref() == Some("Brain dump"))
         .expect("brain-dump media must be persisted before creating tasks");
     assert_eq!(entry.body, "Call Sam tomorrow");
+    assert_eq!(entry.format, JournalEntryFormat::Plain);
     assert_eq!(entry.attachments.len(), 1);
     assert_eq!(entry.attachments[0].kind, JournalAttachmentKind::Voice);
 }
@@ -235,6 +237,8 @@ fn gtd_283_braindump_respects_goal_preference_and_invalidates_stale_drafts() {
     click(&mut h, "Parse tasks");
     assert_eq!(h.state().ui.journal.braindump_drafts.len(), 1);
     assert_eq!(h.state().ui.journal.braindump_drafts[0].goal_name.as_deref(), Some("Inbox"));
+    pick_dropdown(&mut h, "Task goal: Inbox", "No goal");
+    assert_eq!(h.state().ui.journal.braindump_drafts[0].goal_id, None);
 
     focus_and_replace(&mut h, "Brain dump text", "A different thought");
     assert!(h.state().ui.journal.braindump_drafts.is_empty());
@@ -251,6 +255,20 @@ fn gtd_283_braindump_deadlines_are_editable() {
     click(&mut h, "Create tasks");
     let task = h.state().ws.tasks.iter().find(|task| task.title == "Call Sam").unwrap();
     assert_eq!(task.deadline.as_ref().unwrap().as_str(), "2027-01-05");
+}
+
+#[test]
+fn gtd_283_invalid_braindump_deadlines_block_task_creation() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Journal");
+    click(&mut h, "Brain dump");
+    focus_and_replace(&mut h, "Brain dump text", "Call Sam");
+    click(&mut h, "Parse tasks");
+    focus_and_replace(&mut h, "Task deadline", "next Friday");
+    click(&mut h, "Create tasks");
+    assert!(!h.state().ws.tasks.iter().any(|task| task.title == "Call Sam"));
+    assert!(h.state().ui.journal.braindump_open);
+    assert_eq!(h.state().ui.journal.braindump_drafts.len(), 1);
 }
 
 #[test]
@@ -290,7 +308,8 @@ fn gtd_330_composer_toolbar_formats_the_current_selection() {
     click(&mut h, "Journal");
     focus_and_replace(&mut h, "Journal entry", "hello world");
     press_cmd(&mut h, egui::Key::A);
-    click(&mut h, "Bold");
+    h.get_by_label("Bold").simulate_click();
+    h.run();
     assert_eq!(h.state().ui.journal.composer.body, "**hello world**");
 }
 

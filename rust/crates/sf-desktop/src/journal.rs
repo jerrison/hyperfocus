@@ -130,13 +130,7 @@ impl JournalHost for NativeJournalHost {
             .map_err(|error| format!("Couldn't open audio playback: {error}"))?;
         let sink = rodio::Sink::try_new(&handle)
             .map_err(|error| format!("Couldn't open audio playback: {error}"))?;
-        if attachment.mime_type == "audio/webm" {
-            sink.append(decode_webm_voice_note(bytes)?);
-        } else {
-            let decoder = rodio::Decoder::new(Cursor::new(bytes))
-                .map_err(|error| format!("Couldn't play that voice note: {error}"))?;
-            sink.append(decoder);
-        }
+        sink.append(decode_voice_note_pcm(bytes, &attachment.mime_type)?);
         sink.play();
         if let Some((_, previous)) = self.playback.replace((stream, sink)) {
             previous.stop();
@@ -169,8 +163,7 @@ where
         .map_err(|error| format!("Couldn't start recording: {error}"))
 }
 
-fn decode_webm_voice_note(bytes: Vec<u8>) -> std::result::Result<rodio::buffer::SamplesBuffer<f32>, String> {
-    use symphonia::core::audio::{Audio, GenericAudioBufferRef};
+fn decode_voice_note_pcm(bytes: Vec<u8>, mime_type: &str) -> std::result::Result<rodio::buffer::SamplesBuffer<f32>, String> {
     use symphonia::core::codecs::audio::AudioDecoderOptions;
     use symphonia::core::codecs::registry::CodecRegistry;
     use symphonia::core::common::Tier;
@@ -185,53 +178,59 @@ fn decode_webm_voice_note(bytes: Vec<u8>) -> std::result::Result<rodio::buffer::
     codecs.register_audio_decoder_at_tier::<symphonia_opus::OpusDecoder>(Tier::Fallback);
     let source = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
     let mut hint = Hint::new();
-    hint.with_extension("webm");
+    hint.with_extension(match mime_type {
+        "audio/wav" => "wav",
+        "audio/mpeg" => "mp3",
+        "audio/mp4" => "m4a",
+        "audio/ogg" => "ogg",
+        "audio/webm" => "webm",
+        _ => return Err("That voice note format is not supported.".to_string()),
+    });
     let mut format = symphonia::default::get_probe()
         .probe(&hint, source, FormatOptions::default(), MetadataOptions::default())
-        .map_err(|error| format!("Couldn't read that WebM voice note: {error}"))?;
+        .map_err(|error| format!("Couldn't read that voice note: {error}"))?;
     let track = format
         .default_track(TrackType::Audio)
-        .ok_or_else(|| "That WebM voice note has no audio track.".to_string())?;
+        .ok_or_else(|| "That voice note has no audio track.".to_string())?;
     let track_id = track.id;
     let mut params = track
         .codec_params
         .as_ref()
         .and_then(|params| params.audio())
-        .ok_or_else(|| "That WebM voice note has no audio format.".to_string())?
+        .ok_or_else(|| "That voice note has no audio format.".to_string())?
         .clone();
-    params.with_sample_rate(48_000);
+    if params.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS
+        || params.sample_rate.is_none()
+    {
+        params.with_sample_rate(48_000);
+    }
     let mut decoder = codecs
         .make_audio_decoder(&params, &AudioDecoderOptions::default())
-        .map_err(|error| format!("Couldn't decode that WebM voice note: {error}"))?;
+        .map_err(|error| format!("Couldn't decode that voice note: {error}"))?;
     let mut samples = Vec::new();
     let mut rate = 0;
     let mut channels = 0;
     while let Some(packet) = format
         .next_packet()
-        .map_err(|error| format!("Couldn't read that WebM voice note: {error}"))?
+        .map_err(|error| format!("Couldn't read that voice note: {error}"))?
     {
         if packet.track_id != track_id {
             continue;
         }
         match decoder.decode(&packet) {
             Ok(decoded) => {
-                let GenericAudioBufferRef::F32(decoded) = decoded else {
-                    return Err("The WebM decoder returned an unsupported sample format.".to_string());
-                };
                 rate = decoded.spec().rate();
                 channels = decoded.num_planes();
-                for frame in 0..decoded.frames() {
-                    for channel in 0..channels {
-                        samples.push(decoded.plane(channel).expect("decoded channel")[frame]);
-                    }
-                }
+                let mut packet_samples: Vec<f32> = Vec::new();
+                decoded.copy_to_vec_interleaved(&mut packet_samples);
+                samples.extend(packet_samples);
             }
             Err(Error::DecodeError(_)) => continue,
-            Err(error) => return Err(format!("Couldn't decode that WebM voice note: {error}")),
+            Err(error) => return Err(format!("Couldn't decode that voice note: {error}")),
         }
     }
     if samples.is_empty() || rate == 0 || channels == 0 {
-        return Err("That WebM voice note has no decodable audio.".to_string());
+        return Err("That voice note has no decodable audio.".to_string());
     }
     Ok(rodio::buffer::SamplesBuffer::new(channels as u16, rate, samples))
 }
@@ -291,12 +290,25 @@ mod tests {
     use rodio::Source as _;
 
     #[test]
-    fn gtd_330_webm_opus_voice_notes_decode_for_playback() {
-        let bytes = include_bytes!("../tests/fixtures/voice-note.webm").to_vec();
-        let decoded = decode_webm_voice_note(bytes).unwrap();
-        assert_eq!(decoded.channels(), 1);
-        assert_eq!(decoded.sample_rate(), 48_000);
-        assert!(decoded.count() > 1_000);
+    fn gtd_330_accepted_voice_note_formats_decode_for_playback() {
+        for (fixture, mime_type) in [
+            ("voice-note.webm", "audio/webm"),
+            ("voice-note.mp3", "audio/mpeg"),
+            ("voice-note.m4a", "audio/mp4"),
+            ("voice-note.ogg", "audio/ogg"),
+        ] {
+            let bytes = std::fs::read(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures")
+                    .join(fixture),
+            )
+            .unwrap();
+            let decoded = decode_voice_note_pcm(bytes, mime_type)
+                .unwrap_or_else(|error| panic!("{fixture} did not decode: {error}"));
+            assert_eq!(decoded.channels(), 1, "{fixture}");
+            assert_eq!(decoded.sample_rate(), 48_000, "{fixture}");
+            assert!(decoded.count() > 1_000, "{fixture}");
+        }
     }
 
     #[test]
@@ -317,7 +329,8 @@ mod tests {
         assert_eq!(reader.spec().sample_rate, 8_000);
         assert_eq!(reader.spec().bits_per_sample, 8);
         assert_eq!(reader.samples::<i8>().count(), 960_000);
-        rodio::Decoder::new(Cursor::new(decoded)).expect("the saved voice note must remain playable");
+        let decoded = decode_voice_note_pcm(decoded, "audio/wav").expect("the saved voice note must remain playable");
+        assert_eq!(decoded.count(), 960_000);
     }
 
     #[test]

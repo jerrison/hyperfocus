@@ -497,7 +497,7 @@ pub fn apply_braindump(
     now: Timestamp,
 ) -> Result<Vec<Task>> {
     let mut existing = store.tasks.list()?;
-    let mut created = Vec::new();
+    let mut created: Vec<Task> = Vec::new();
     for draft in drafts {
         let title = draft.title.trim();
         if title.is_empty() {
@@ -523,7 +523,22 @@ pub fn apply_braindump(
             now: Some(now.clone()),
             ..CreateTaskInput::default()
         });
-        store.tasks.save(&task)?;
+        if let Err(error) = store.tasks.save(&task) {
+            let mut rollback_errors = Vec::new();
+            for created_task in created.iter().rev() {
+                if let Err(rollback_error) = store.tasks.delete(&created_task.id.to_string()) {
+                    rollback_errors.push(rollback_error.to_string());
+                }
+            }
+            return if rollback_errors.is_empty() {
+                Err(error)
+            } else {
+                Err(crate::error::CoreError::Io(format!(
+                    "{error}; rollback also failed: {}",
+                    rollback_errors.join("; ")
+                )))
+            };
+        }
         existing.push(task.clone());
         created.push(task);
     }

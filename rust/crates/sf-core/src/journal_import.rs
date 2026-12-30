@@ -475,6 +475,11 @@ fn default_date_order_for_locale(locale: Option<&str>) -> DateOrder {
     let mut parts = normalized.split('-');
     let language = parts.next().unwrap_or("");
     let region = parts.find(|part| part.len() == 2 && part.chars().all(|ch| ch.is_ascii_alphabetic()));
+    match normalized.as_str() {
+        "en-ca" | "en-za" | "fr-ca" => return DateOrder::MonthFirst,
+        "zh-hk" => return DateOrder::DayFirst,
+        _ => {}
+    }
     match language {
         "en" if region.is_none_or(|region| region == "us") => DateOrder::MonthFirst,
         "en" => DateOrder::DayFirst,
@@ -2349,6 +2354,10 @@ mod tests {
         assert_eq!(default_date_order_for_locale(Some("en-US")), DateOrder::MonthFirst);
         assert_eq!(default_date_order_for_locale(Some("en_GB")), DateOrder::DayFirst);
         assert_eq!(default_date_order_for_locale(Some("fr-FR")), DateOrder::DayFirst);
+        assert_eq!(default_date_order_for_locale(Some("en-CA")), DateOrder::MonthFirst);
+        assert_eq!(default_date_order_for_locale(Some("en-ZA")), DateOrder::MonthFirst);
+        assert_eq!(default_date_order_for_locale(Some("fr-CA")), DateOrder::MonthFirst);
+        assert_eq!(default_date_order_for_locale(Some("zh-HK")), DateOrder::DayFirst);
         let files = BTreeMap::from([("01.02.2026.md".to_string(), b"A day-first note".to_vec())]);
         let result = parse_markdown_files_with_date_order(&files, JournalImportSource::Markdown, DateOrder::DayFirst);
         assert_eq!(result.entries[0].date.as_str(), "2026-02-01");

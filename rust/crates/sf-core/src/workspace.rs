@@ -1121,6 +1121,9 @@ impl Workspace {
                 Some(created)
             }
             Err(error) => {
+                if let Ok(tasks) = self.store.tasks.list() {
+                    self.tasks = tasks;
+                }
                 self.set_error(error);
                 None
             }
@@ -1618,6 +1621,8 @@ mod tests {
         inner: std::sync::Arc<MemoryStorageAdapter>,
         fail: std::sync::Arc<std::sync::atomic::AtomicBool>,
         replace_all_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        task_puts: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        fail_task_put_at: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     }
 
     impl crate::storage::StorageAdapter for FailingAdapter {
@@ -1626,6 +1631,14 @@ mod tests {
         }
 
         fn put(&self, collection: CollectionName, id: &str, value: &Value) -> Result<()> {
+            if collection == CollectionName::Tasks {
+                let call = self.task_puts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let fail_at = self.fail_task_put_at.load(std::sync::atomic::Ordering::SeqCst);
+                if fail_at > 0 && call == fail_at {
+                    self.fail_task_put_at.store(0, std::sync::atomic::Ordering::SeqCst);
+                    return Err(crate::error::CoreError::Io("disk full".into()));
+                }
+            }
             if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(crate::error::CoreError::Io("disk full".into()));
             }
@@ -1670,6 +1683,8 @@ mod tests {
             inner: std::sync::Arc::new(MemoryStorageAdapter::new()),
             fail: fail.clone(),
             replace_all_calls: calls.clone(),
+            task_puts: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            fail_task_put_at: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         };
         let store = create_local_store(adapter);
         let now = Timestamp::now();
@@ -1891,6 +1906,46 @@ mod tests {
         );
         assert_eq!(ws.store.season_plans.list().unwrap(), ws.season_plans);
         assert!(ws.last_error().is_none());
+    }
+
+    #[test]
+    fn gtd_407_partial_braindump_failure_rolls_back_and_retries_without_duplicates() {
+        let fail = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let fail_task_put_at = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let task_puts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let adapter = FailingAdapter {
+            inner: std::sync::Arc::new(MemoryStorageAdapter::new()),
+            fail,
+            replace_all_calls: calls,
+            task_puts: task_puts.clone(),
+            fail_task_put_at: fail_task_put_at.clone(),
+        };
+        let store = create_local_store(adapter);
+        seed_sample_data(&store, &today(), &Timestamp::now()).unwrap();
+        let mut ws = Workspace::open(store, today()).unwrap();
+        let before = ws.tasks.len();
+        task_puts.store(0, std::sync::atomic::Ordering::SeqCst);
+        fail_task_put_at.store(2, std::sync::atomic::Ordering::SeqCst);
+        let parsed = crate::braindump::parse_braindump(
+            "Partial braindump one\nPartial braindump two",
+            crate::braindump::ParseBraindumpInput {
+                goals: &ws.goals,
+                today_key: today(),
+                auto_assign_goals: false,
+            },
+        );
+        assert!(ws.apply_braindump(&parsed.drafts).is_none());
+        assert_eq!(ws.store.tasks.list().unwrap().len(), before, "the first write is rolled back");
+        assert_eq!(ws.tasks, ws.store.tasks.list().unwrap(), "the cache matches persisted tasks");
+
+        let created = ws.apply_braindump(&parsed.drafts).expect("retry succeeds");
+        assert_eq!(created.len(), 2);
+        let stored = ws.store.tasks.list().unwrap();
+        assert_eq!(stored.len(), before + 2);
+        for title in ["Partial braindump one", "Partial braindump two"] {
+            assert_eq!(stored.iter().filter(|task| task.title == title).count(), 1);
+        }
     }
 
     #[test]

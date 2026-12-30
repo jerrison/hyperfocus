@@ -343,6 +343,7 @@ impl SfApp {
                 if self.ws.save_journal_entry(entry) {
                     self.ui.toast(if composer.editing.is_some() { "Entry updated" } else { "Added to your journal" });
                     self.ui.journal.composer.reset(self.ws.today.clone());
+                    self.ui.journal.composer_selection = None;
                 } else {
                     let error = self.ws.take_error().unwrap_or_else(|| "Couldn't save that entry.".to_string());
                     self.ui.toast(error);
@@ -380,6 +381,7 @@ impl SfApp {
 
     pub fn edit_journal_entry(&mut self, id: JournalEntryId) {
         let Some(entry) = self.ws.journal_entries.iter().find(|entry| entry.id == id).cloned() else { return; };
+        self.ui.journal.composer_selection = None;
         self.ui.journal.composer = crate::state::JournalComposerUi {
             editing: Some(id),
             title: entry.title.unwrap_or_default(),
@@ -433,7 +435,7 @@ impl SfApp {
                     date: Some(self.ws.today.clone()),
                     kind: Some(JournalEntryKind::Note),
                     title: Some(Some("Brain dump".to_string())),
-                    format: Some(JournalEntryFormat::Markdown),
+                    format: Some(JournalEntryFormat::Plain),
                     attachments: Some(attachments),
                     ..JournalEntryPatch::default()
                 },
@@ -445,7 +447,7 @@ impl SfApp {
                 date: Some(self.ws.today.clone()),
                 kind: Some(JournalEntryKind::Note),
                 title: Some("Brain dump".to_string()),
-                format: Some(JournalEntryFormat::Markdown),
+                format: Some(JournalEntryFormat::Plain),
                 attachments: Some(attachments),
                 ..CreateJournalEntryInput::new("")
             })
@@ -477,6 +479,15 @@ impl SfApp {
     }
 
     pub fn create_braindump_tasks(&mut self) {
+        let invalid_deadline = self.ui.journal.braindump_drafts.iter().any(|draft| {
+            self.ui.journal.braindump_deadlines.get(&draft.key).is_some_and(|deadline| {
+                !deadline.trim().is_empty() && sf_core::DateKey::new(deadline.trim()).is_err()
+            })
+        });
+        if invalid_deadline {
+            self.ui.toast("Use YYYY-MM-DD for every task deadline.");
+            return;
+        }
         if (!self.ui.journal.braindump_attachments.is_empty()
             || self.ui.journal.braindump_saved_entry.is_some())
             && !self.persist_braindump_entry()
@@ -715,6 +726,7 @@ fn composer(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                 && button(ui, t, None, "Cancel edit", Look::Ghost, vec2(0.0, 26.0), true).clicked()
             {
                 app.ui.journal.composer.reset(app.ws.today.clone());
+                app.ui.journal.composer_selection = None;
             }
         });
         ui.add_space(8.0);
@@ -754,6 +766,7 @@ fn composer(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
         });
         ui.add_space(6.0);
         let mut cursor_range = None;
+        let mut text_response = None;
         if app.ui.journal.composer.preview {
             let body = app.ui.journal.composer.body.clone();
             render_markdown(ui, &body, t);
@@ -772,15 +785,28 @@ fn composer(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                 app.ui.text_focus = true;
             }
             cursor_range = output.cursor_range;
-        }
-        if let Some((before, after, whole_lines)) = format_action {
-            let selection = cursor_range.map(|range| {
-                (
+            if let Some(range) = cursor_range {
+                app.ui.journal.composer_selection = Some((
                     range.primary.ccursor.index.min(range.secondary.ccursor.index),
                     range.primary.ccursor.index.max(range.secondary.ccursor.index),
-                )
-            });
+                ));
+            }
+            text_response = Some(output.response);
+        }
+        if let Some((before, after, whole_lines)) = format_action {
+            let selection = cursor_range
+                .map(|range| {
+                    (
+                        range.primary.ccursor.index.min(range.secondary.ccursor.index),
+                        range.primary.ccursor.index.max(range.secondary.ccursor.index),
+                    )
+                })
+                .or(app.ui.journal.composer_selection);
             apply_markdown_format(&mut app.ui.journal.composer.body, selection, before, after, whole_lines);
+            app.ui.journal.composer_selection = None;
+            if let Some(response) = text_response {
+                response.request_focus();
+            }
         }
         let attachments = app.ui.journal.composer.attachments.clone();
         if let Some(id) = attachments_view(ui, t, &attachments, true) {
@@ -961,9 +987,7 @@ fn braindump(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
             if button(ui, t, Some(I::Spark), "Parse tasks", Look::Outline, vec2(0.0, 30.0), true).clicked() {
                 app.parse_braindump();
             }
-            let can_save = (!app.ui.journal.braindump_text.trim().is_empty()
-                || !app.ui.journal.braindump_attachments.is_empty())
-                && !app.ui.journal.recording;
+            let can_save = !app.ui.journal.braindump_attachments.is_empty() && !app.ui.journal.recording;
             if button(ui, t, Some(I::Book), "Save to Journal", Look::Ghost, vec2(0.0, 30.0), can_save).clicked() {
                 app.save_braindump_to_journal();
             }
@@ -975,11 +999,13 @@ fn braindump(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     text_input(ui, t, "title", "Task title", &mut draft.title, "Task", 280.0, 30.0);
-                    let options = goals
-                        .iter()
-                        .filter(|goal| !goal.archived)
-                        .map(|goal| (goal.id.to_string(), goal.name.clone()))
-                        .collect::<Vec<_>>();
+                    let mut options = vec![(String::new(), "No goal".to_string())];
+                    options.extend(
+                        goals
+                            .iter()
+                            .filter(|goal| !goal.archived)
+                            .map(|goal| (goal.id.to_string(), goal.name.clone())),
+                    );
                     let current = draft.goal_id.map(|id| id.to_string()).unwrap_or_default();
                     if let Some(goal) = dropdown(ui, t, "goal", "Task goal", &current, &options, 180.0) {
                         draft.goal_id = goal.parse().ok();
@@ -1230,6 +1256,7 @@ pub fn journal_page(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                             app.ui.journal.pending_delete = None;
                             if app.ui.journal.composer.editing == Some(entry.id) {
                                 app.ui.journal.composer.reset(app.ws.today.clone());
+                                app.ui.journal.composer_selection = None;
                             }
                         }
                         if button(ui, t, None, "Cancel", Look::Ghost, vec2(0.0, 26.0), true).clicked() {
