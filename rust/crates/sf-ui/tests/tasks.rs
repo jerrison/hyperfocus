@@ -1,0 +1,484 @@
+mod common;
+
+use common::*;
+use eframe::egui::Key;
+use egui_kittest::kittest::Queryable;
+use sf_core::{GoalKind, RecurrenceFrequency};
+
+
+#[test]
+fn tasks_page_sections_and_show_completed() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    assert!(h.query_by_label("Stack").is_some());
+    assert!(h.query_all_by_label("Season goals").count() >= 2);
+    assert!(h.query_all_by_label("Support areas").count() >= 2);
+    for title in [
+        "Backtest PMT strategy v2",
+        "Backtest PMT strategy v3",
+        "Weekly review",
+        "Morning run",
+        "Submit PMT trial paperwork",
+    ] {
+        assert!(h.query_by_label(title).is_some(), "missing task row {title}");
+    }
+    assert!(h.query_by_label("Draft the season plan").is_none());
+    assert!(!h.state().ui.tasks_show_completed);
+    click(&mut h, "Show completed");
+    assert!(h.state().ui.tasks_show_completed);
+    assert!(h.query_by_label("Draft the season plan").is_some());
+    click(&mut h, "Show completed");
+    assert!(h.query_by_label("Draft the season plan").is_none());
+}
+
+#[test]
+fn stack_section_actions_and_reorder() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    let config = h.state().ws.tasks.iter().find(|t| t.title == "Configuring GitHub Copilot and Stripe tax settings").cloned().unwrap();
+    assert!(h.query_by_label_contains("1 task").is_some());
+    // Start focus toast.
+    click(&mut h, "Start focus on Configuring GitHub Copilot and Stripe tax settings");
+    assert!(h.state().ui.toast.as_ref().is_some_and(|toast| toast.text.contains("Focus")));
+
+    // Add v2 to Stack via bulk selection.
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v2").click();
+    h.run();
+    assert!(h.state().ui.selected_task_ids.len() == 1);
+    click(&mut h, "Add to Stack");
+    let v2 = h.state().ws.tasks.iter().find(|t| t.title == "Backtest PMT strategy v2").cloned().unwrap();
+    assert_eq!(h.state().ws.task(v2.id).unwrap().planned_for.as_ref().map(|d| d.as_str()), Some("2026-12-29"));
+    assert!(h.state().ui.selected_task_ids.is_empty());
+    assert!(h.query_by_label_contains("2 tasks").is_some());
+
+    // Reorder down/up via the stack rows.
+    click(&mut h, "Move stack task down: Configuring GitHub Copilot and Stripe tax settings");
+    let order_config = h.state().ws.task(config.id).unwrap().planned_order.unwrap();
+    let order_v2 = h.state().ws.task(v2.id).unwrap().planned_order.unwrap();
+    assert!(order_config > order_v2);
+    click(&mut h, "Move stack task up: Configuring GitHub Copilot and Stripe tax settings");
+    let order_config = h.state().ws.task(config.id).unwrap().planned_order.unwrap();
+    let order_v2 = h.state().ws.task(v2.id).unwrap().planned_order.unwrap();
+    assert!(order_config < order_v2);
+
+    // Complete stack task.
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Complete stack task Backtest PMT strategy v2").click();
+    h.run();
+    assert!(h.state().ws.task(v2.id).unwrap().completed_at.is_some());
+    assert!(h.query_by_label("Backtest PMT strategy v2 — Stack").is_none());
+
+    // Remove from Stack.
+    click(&mut h, "Remove Configuring GitHub Copilot and Stripe tax settings from Stack");
+    assert!(h.state().ws.task(config.id).unwrap().planned_for.is_none());
+    assert!(h.query_by_label("Configuring GitHub Copilot and Stripe tax settings — Stack").is_none());
+
+    // Habit stack task complete/reopen.
+    let morning = h.state().ws.tasks.iter().find(|t| t.title == "Morning run").cloned().unwrap();
+    let today = h.state().ws.today.clone();
+    h.state_mut().ws.add_tasks_to_stack_bulk(&[morning.id].into_iter().collect(), &today);
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Complete stack task Morning run").click();
+    h.run();
+    assert!(sf_core::is_task_completed_on(h.state().ws.task(morning.id).unwrap(), &h.state().ws.today));
+    assert!(h.query_by_label("Morning run — Stack").is_none());
+}
+
+#[test]
+fn goal_dialogs_and_menu_actions() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    let goals_before = h.state().ws.goals.len();
+
+    // Create a season goal from the Tasks page section header.
+    click_last_button(&mut h, "New goal");
+    assert!(h.query_by_label("Goal name").is_some());
+    h.get_by_label("Goal name").type_text("Test season goal");
+    h.run();
+    click(&mut h, "Color purple");
+    click(&mut h, "Icon rocket");
+    click(&mut h, "Save");
+    assert_eq!(h.state().ws.goals.len(), goals_before + 1);
+    let created = h.state().ws.goals.iter().find(|g| g.name == "Test season goal").cloned().expect("created goal");
+    assert_eq!(created.kind, GoalKind::Season);
+    assert_eq!(created.color, "purple");
+    assert_eq!(created.icon, "rocket");
+    assert!(h.query_by_label("Goal name").is_none());
+
+    // Edit the goal.
+    click(&mut h, "Goal actions: Test season goal");
+    click(&mut h, "Edit goal");
+    assert!(h.query_by_label("Goal name").is_some());
+    focus_and_replace(&mut h, "Goal name", "Renamed season goal");
+    click(&mut h, "Save");
+    assert!(h.state().ws.goal(created.id).unwrap().name == "Renamed season goal");
+
+    // Duplicate the goal without tasks/milestones.
+    click(&mut h, "Goal actions: Renamed season goal");
+    click(&mut h, "Duplicate goal");
+    assert!(h.query_by_label("Duplicate goal?").is_some());
+    h.get_by_label("Include milestones").click();
+    h.run();
+    h.get_by_label("Include tasks").click();
+    h.run();
+    click(&mut h, "Duplicate");
+    assert!(h.state().ws.goals.iter().any(|g| g.name == "Renamed season goal copy"));
+    assert!(h.query_all_by_label("Renamed season goal copy").count() >= 2);
+
+    // Complete then reopen via menu (show completed goals so it stays visible).
+    click(&mut h, "Goal actions: Renamed season goal");
+    click(&mut h, "Complete goal");
+    assert!(h.state().ws.goal(created.id).unwrap().completed_at.is_some());
+    assert!(h.query_by_label("Renamed season goal").is_none());
+    h.state_mut().ui.show_completed_goals = true;
+    h.run();
+    click(&mut h, "Goal actions: Renamed season goal");
+    click(&mut h, "Reopen goal");
+    assert!(h.state().ws.goal(created.id).unwrap().completed_at.is_none());
+    h.state_mut().ui.show_completed_goals = false;
+    h.run();
+
+    // Move down then up.
+    let backtest = h.state().ws.goals.iter().find(|g| g.name == "Fully backtest 5 PMT strategies").cloned().unwrap();
+    click(&mut h, "Goal actions: Fully backtest 5 PMT strategies");
+    click(&mut h, "Move down");
+    let order_after = h.state().ws.goal(backtest.id).unwrap().order;
+    assert!(order_after > backtest.order);
+    click(&mut h, "Goal actions: Fully backtest 5 PMT strategies");
+    click(&mut h, "Move up");
+    assert!(h.state().ws.goal(backtest.id).unwrap().order < order_after);
+
+    // Duplicate a goal with tasks/milestones: unchecking tasks copies milestones only.
+    let tasks_for_backtest = h.state().ws.tasks.iter().filter(|t| t.goal_id == Some(backtest.id)).count();
+    let milestones_for_backtest = h.state().ws.milestones.iter().filter(|m| m.goal_id == backtest.id).count();
+    click(&mut h, "Goal actions: Fully backtest 5 PMT strategies");
+    click(&mut h, "Duplicate goal");
+    h.get_by_label("Include tasks").click();
+    h.run();
+    click(&mut h, "Duplicate");
+    let dup = h.state().ws.goals.iter().find(|g| g.name == "Fully backtest 5 PMT strategies copy").cloned().expect("goal copy");
+    let dup_tasks = h.state().ws.tasks.iter().filter(|t| t.goal_id == Some(dup.id)).count();
+    let dup_milestones = h.state().ws.milestones.iter().filter(|m| m.goal_id == dup.id).count();
+    assert_eq!(dup_tasks, 0);
+    assert_eq!(dup_milestones, milestones_for_backtest);
+    let _ = tasks_for_backtest;
+
+    // Archive the copy.
+    click(&mut h, "Goal actions: Fully backtest 5 PMT strategies copy");
+    click(&mut h, "Archive goal");
+    assert!(h.state().ws.goal(dup.id).unwrap().archived);
+    assert!(h.query_by_label("Fully backtest 5 PMT strategies copy").is_none());
+
+    // Delete a goal with children: its tasks move to Inbox.
+    let parents = h.state().ws.goals.iter().find(|g| g.name == "Get parents' OK for a limited PMT trial").cloned().unwrap();
+    let inbox = h.state().ws.goals.iter().find(|g| g.name == "Inbox").cloned().unwrap();
+    let parents_task = h.state().ws.tasks.iter().find(|t| t.goal_id == Some(parents.id)).cloned().unwrap();
+    click(&mut h, "Goal actions: Get parents' OK for a limited PMT trial");
+    click(&mut h, "Delete goal");
+    assert!(h.query_by_label("Delete goal?").is_some());
+    click(&mut h, "Delete anyway");
+    assert!(h.state().ws.goal(parents.id).is_none());
+    assert_eq!(h.state().ws.task(parents_task.id).unwrap().goal_id, Some(inbox.id));
+
+    // New support area from the rail.
+    click_last_button(&mut h, "New support area");
+    assert!(h.query_by_label("Goal name").is_some());
+    h.get_by_label("Goal name").type_text("Test support area");
+    h.run();
+    click(&mut h, "Save");
+    let support = h.state().ws.goals.iter().find(|g| g.name == "Test support area").cloned().expect("support area");
+    assert_eq!(support.kind, GoalKind::Support);
+
+    // Cancel closes a dialog without changes.
+    click(&mut h, "Goal actions: Test support area");
+    click(&mut h, "Edit support area");
+    click(&mut h, "Cancel");
+    assert!(h.query_by_label("Goal name").is_none());
+
+    // Delete without children via Archive/Cancel path: create a childless goal and delete it.
+    click_last_button(&mut h, "New support area");
+    h.get_by_label("Goal name").type_text("Empty area");
+    h.run();
+    click(&mut h, "Save");
+    click(&mut h, "Goal actions: Empty area");
+    click(&mut h, "Delete support area");
+    assert!(h.query_by_label("Delete support area?").is_some());
+    click(&mut h, "Delete");
+    assert!(!h.state().ws.goals.iter().any(|g| g.name == "Empty area"));
+}
+
+#[test]
+fn milestones_crud() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    let goal = h.state().ws.goals.iter().find(|g| g.name == "Get parents' OK for a limited PMT trial").cloned().unwrap();
+    let milestone = h.state().ws.milestones.iter().find(|m| m.title == "PMT trial approved").cloned().unwrap();
+
+    // Toggle complete and reopen.
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Complete milestone: PMT trial approved").click();
+    h.run();
+    assert!(h.state().ws.milestone(milestone.id).unwrap().completed_at.is_some());
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Reopen milestone: PMT trial approved").click();
+    h.run();
+    assert!(h.state().ws.milestone(milestone.id).unwrap().completed_at.is_none());
+
+    // Rename title.
+    focus_and_replace(&mut h, "Milestone title: PMT trial approved", "PMT trial approved v2");
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().ws.milestone(milestone.id).unwrap().title, "PMT trial approved v2");
+
+    // Change due date.
+    focus_and_replace(&mut h, "Milestone due date: PMT trial approved v2", "2027-01-05");
+    press(&mut h, Key::Enter);
+    assert_eq!(
+        h.state().ws.milestone(milestone.id).unwrap().due_date.as_ref().map(|d| d.as_str()),
+        Some("2027-01-05")
+    );
+
+    // Add a milestone.
+    let add_label = format!("Add milestone for {}", goal.name);
+    h.get_by_label(&add_label).focus();
+    h.run();
+    h.get_by_label(&add_label).type_text("Second milestone");
+    h.run();
+    press(&mut h, Key::Enter);
+    let second = h.state().ws.milestones.iter().find(|m| m.title == "Second milestone").cloned().expect("new milestone");
+    assert_eq!(second.goal_id, goal.id);
+
+    // Move up then down.
+    click(&mut h, "Move milestone up: Second milestone");
+    assert!(
+        h.state().ws.milestone(second.id).unwrap().order
+            < h.state().ws.milestone(milestone.id).unwrap().order
+    );
+    click(&mut h, "Move milestone down: Second milestone");
+    assert!(
+        h.state().ws.milestone(second.id).unwrap().order
+            > h.state().ws.milestone(milestone.id).unwrap().order
+    );
+
+    // Delete.
+    click(&mut h, "Delete milestone: Second milestone");
+    assert!(h.state().ws.milestone(second.id).is_none());
+}
+
+#[test]
+fn task_detail_fields() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    h.get_by_label("Backtest PMT strategy v2").click();
+    h.run();
+    assert!(h.query_by_label("Task detail").is_some());
+    let v2 = h.state().ws.tasks.iter().find(|t| t.title == "Backtest PMT strategy v2").cloned().unwrap();
+    assert_eq!(h.state().ui.selected_task_id, Some(v2.id));
+
+    // Title commit on Enter.
+    focus_and_replace(&mut h, "Task title", "Backtest PMT strategy v2 updated");
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().ws.task(v2.id).unwrap().title, "Backtest PMT strategy v2 updated");
+
+    // Mark done and reopen.
+    click(&mut h, "Mark as done");
+    assert!(h.state().ws.task(v2.id).unwrap().completed_at.is_some());
+    click(&mut h, "Reopen task");
+    assert!(h.state().ws.task(v2.id).unwrap().completed_at.is_none());
+
+    // Estimate and deadline.
+    focus_and_replace(&mut h, "Estimate (minutes)", "120");
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().ws.task(v2.id).unwrap().estimated_minutes, Some(120));
+    focus_and_replace(&mut h, "Deadline", "2027-02-01");
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().ws.task(v2.id).unwrap().deadline.as_ref().map(|d| d.as_str()), Some("2027-02-01"));
+    assert!(h.query_by_label("Estimated 2h").is_some());
+    click(&mut h, "Clear deadline");
+    assert!(h.state().ws.task(v2.id).unwrap().deadline.is_none());
+
+    // Goal dropdown moves task and clears milestone from another goal.
+    pick_dropdown(&mut h, "Task goal: Fully backtest 5 PMT strategies", "Inbox");
+    let inbox = h.state().ws.goals.iter().find(|g| g.name == "Inbox").cloned().unwrap();
+    assert_eq!(h.state().ws.task(v2.id).unwrap().goal_id, Some(inbox.id));
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::ComboBox, "Task goal: Inbox").is_some());
+
+    // Move it back to backtest so milestone options exist.
+    pick_dropdown(&mut h, "Task goal: Inbox", "Fully backtest 5 PMT strategies");
+    assert_eq!(h.state().ws.task(v2.id).unwrap().goal_id, Some(v2.goal_id.unwrap()));
+
+    // Milestone dropdown.
+    pick_dropdown(&mut h, "Milestone: No milestone", "Backtest report v1");
+    let report = h.state().ws.milestones.iter().find(|m| m.title == "Backtest report v1").cloned().unwrap();
+    assert_eq!(h.state().ws.task(v2.id).unwrap().milestone_id, Some(report.id));
+
+    // Habit toggle.
+    h.get_by_label("Habit").click();
+    h.run();
+    assert!(h.state().ws.task(v2.id).unwrap().is_habit);
+    assert!(h.query_by_label("Mark habit done today").is_some());
+    h.get_by_label("Habit").click();
+    h.run();
+    assert!(!h.state().ws.task(v2.id).unwrap().is_habit);
+
+    // Add/remove stack for today.
+    click(&mut h, "Add to Stack");
+    assert_eq!(h.state().ws.task(v2.id).unwrap().planned_for.as_ref().map(|d| d.as_str()), Some("2026-12-29"));
+    assert!(h.query_by_label("In Stack for December 29, 2026").is_some());
+    click(&mut h, "Remove from Stack");
+    assert!(h.state().ws.task(v2.id).unwrap().planned_for.is_none());
+
+    // Notes commit on blur.
+    focus_and_replace(&mut h, "Task notes", "Notes for the backtest");
+    h.get_by_label("Task title").simulate_click();
+    h.run();
+    assert_eq!(h.state().ws.task(v2.id).unwrap().notes, "Notes for the backtest");
+
+    // Start focus toast.
+    click(&mut h, "Start focus");
+    assert!(h.state().ui.toast.as_ref().is_some_and(|toast| toast.text.contains("Focus")));
+
+    // Close detail.
+    click(&mut h, "Close task detail");
+    assert!(h.state().ui.selected_task_id.is_none());
+    assert!(h.query_by_label("Task detail").is_none());
+}
+
+#[test]
+fn task_recurrence_custom_and_subtasks() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    h.get_by_label("Backtest PMT strategy v2").click();
+    h.run();
+    let v2 = h.state().ws.tasks.iter().find(|t| t.title == "Backtest PMT strategy v2").cloned().unwrap();
+
+    // Preset recurrence.
+    pick_dropdown(&mut h, "Recurrence: None", "Every day");
+    assert_eq!(h.state().ws.task(v2.id).unwrap().recurrence.as_deref(), Some("FREQ=DAILY"));
+
+    // Custom recurrence editor.
+    pick_dropdown(&mut h, "Recurrence: Every day", "Custom…");
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::TextInput, "Repeat interval").is_some());
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::ComboBox, "Repeat unit: Days").is_some());
+    focus_and_replace(&mut h, "Repeat interval", "2");
+    press(&mut h, Key::Enter);
+    let rule = sf_core::parse_recurrence(h.state().ws.task(v2.id).unwrap().recurrence.as_deref()).unwrap();
+    assert_eq!(rule.interval, 2);
+    assert_eq!(rule.frequency, RecurrenceFrequency::Daily);
+
+    // Switch to weeks; weekday toggles appear.
+    pick_dropdown(&mut h, "Repeat unit: Days", "Weeks");
+    let rule = sf_core::parse_recurrence(h.state().ws.task(v2.id).unwrap().recurrence.as_deref()).unwrap();
+    assert_eq!(rule.frequency, RecurrenceFrequency::Weekly);
+    click(&mut h, "Repeat on Wednesday");
+    let rule = sf_core::parse_recurrence(h.state().ws.task(v2.id).unwrap().recurrence.as_deref()).unwrap();
+    assert!(rule.weekdays.as_ref().is_some_and(|days| days.contains(&3)));
+
+    // Occurrence count.
+    focus_and_replace(&mut h, "Number of occurrences", "5");
+    press(&mut h, Key::Enter);
+    assert_eq!(sf_core::recurrence_count(h.state().ws.task(v2.id).unwrap().recurrence.as_deref()), Some(5));
+
+    // Back to None.
+    pick_dropdown(&mut h, "Recurrence: Custom…", "None");
+    assert!(h.state().ws.task(v2.id).unwrap().recurrence.is_none());
+
+    // Subtasks: toggle, rename, move, delete, add.
+    let subtasks: Vec<_> = h.state().ws.subtasks.iter().filter(|s| s.task_id == v2.id).cloned().collect();
+    let first = subtasks.iter().find(|s| s.title == "Collect historical price data").cloned().unwrap();
+    let second = subtasks.iter().find(|s| s.title == "Run the backtest grid").cloned().unwrap();
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Complete subtask: Collect historical price data").click();
+    h.run();
+    assert!(h.state().ws.subtasks.iter().find(|s| s.id == first.id).unwrap().completed_at.is_some());
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Reopen subtask: Collect historical price data").click();
+    h.run();
+    assert!(h.state().ws.subtasks.iter().find(|s| s.id == first.id).unwrap().completed_at.is_none());
+
+    focus_and_replace(&mut h, "Subtask title: Run the backtest grid", "Run the grid");
+    press(&mut h, Key::Enter);
+    assert_eq!(h.state().ws.subtasks.iter().find(|s| s.id == second.id).unwrap().title, "Run the grid");
+
+    click(&mut h, "Move subtask down: Collect historical price data");
+    assert!(h.state().ws.subtasks.iter().find(|s| s.id == first.id).unwrap().order > h.state().ws.subtasks.iter().find(|s| s.id == second.id).unwrap().order);
+    click(&mut h, "Move subtask up: Collect historical price data");
+    assert!(h.state().ws.subtasks.iter().find(|s| s.id == first.id).unwrap().order < h.state().ws.subtasks.iter().find(|s| s.id == second.id).unwrap().order);
+
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Add subtask").focus();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Add subtask").type_text("New subtask");
+    h.run();
+    press(&mut h, Key::Enter);
+    assert!(h.state().ws.subtasks.iter().any(|s| s.task_id == v2.id && s.title == "New subtask"));
+    let new_sub = h.state().ws.subtasks.iter().find(|s| s.title == "New subtask").cloned().unwrap();
+    click(&mut h, "Delete subtask: New subtask");
+    assert!(h.state().ws.subtasks.iter().all(|s| s.id != new_sub.id));
+
+    // Delete the task itself.
+    click(&mut h, "Delete task");
+    assert!(h.state().ws.task(v2.id).is_none());
+    assert!(h.state().ui.selected_task_id.is_none());
+}
+
+#[test]
+fn bulk_actions() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    let v2 = h.state().ws.tasks.iter().find(|t| t.title == "Backtest PMT strategy v2").cloned().unwrap();
+    let v3 = h.state().ws.tasks.iter().find(|t| t.title == "Backtest PMT strategy v3").cloned().unwrap();
+    let backtest = h.state().ws.goals.iter().find(|g| g.name == "Fully backtest 5 PMT strategies").cloned().unwrap();
+    let inbox = h.state().ws.goals.iter().find(|g| g.name == "Inbox").cloned().unwrap();
+
+    // Select two tasks.
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v2").click();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v3").click();
+    h.run();
+    assert_eq!(h.state().ui.selected_task_ids.len(), 2);
+
+    // Complete both.
+    click(&mut h, "Complete");
+    assert!(h.state().ws.task(v2.id).unwrap().completed_at.is_some());
+    assert!(h.state().ws.task(v3.id).unwrap().completed_at.is_some());
+    assert!(h.state().ui.selected_task_ids.is_empty());
+
+    // Show completed, select both, reopen.
+    click(&mut h, "Show completed");
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v2").click();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v3").click();
+    h.run();
+    click(&mut h, "Reopen");
+    assert!(h.state().ws.task(v2.id).unwrap().completed_at.is_none());
+    assert!(h.state().ws.task(v3.id).unwrap().completed_at.is_none());
+    click(&mut h, "Show completed");
+
+    // Add to Stack then remove from Stack.
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v2").click();
+    h.run();
+    click(&mut h, "Add to Stack");
+    assert!(h.state().ws.task(v2.id).unwrap().planned_for.is_some());
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v2").click();
+    h.run();
+    click(&mut h, "Remove from Stack");
+    assert!(h.state().ws.task(v2.id).unwrap().planned_for.is_none());
+
+    // Move to goal dropdown.
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v2").click();
+    h.run();
+    pick_dropdown(&mut h, "Move to goal: Move to…", "Inbox");
+    assert_eq!(h.state().ws.task(v2.id).unwrap().goal_id, Some(inbox.id));
+    assert!(h.state().ui.selected_task_ids.is_empty());
+
+    // Move back to backtest then delete.
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v2").click();
+    h.run();
+    pick_dropdown(&mut h, "Move to goal: Move to…", "Fully backtest 5 PMT strategies");
+    assert_eq!(h.state().ws.task(v2.id).unwrap().goal_id, Some(backtest.id));
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v2").click();
+    h.run();
+    click(&mut h, "Delete");
+    assert!(h.state().ws.task(v2.id).is_none());
+
+    // Clear selection.
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v3").click();
+    h.run();
+    assert_eq!(h.state().ui.selected_task_ids.len(), 1);
+    click(&mut h, "Clear selection");
+    assert!(h.state().ui.selected_task_ids.is_empty());
+}
