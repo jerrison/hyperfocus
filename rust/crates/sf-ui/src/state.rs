@@ -2,8 +2,10 @@
 
 use eframe::egui::{Pos2, Rect};
 use sf_core::{
-    Block, BlockChanges, BlockId, BlockMoveTarget, DateKey, Goal, GoalHandoffAction, GoalId,
-    GoalKind, MilestoneId, Season, SeasonPlanFollowup, SeasonPlanId, SubtaskId, Task, TaskId,
+    Block, BlockChanges, BlockId, BlockMoveTarget, DateKey, DesktopSnapshot, DesktopSummary,
+    DesktopTheme, EnergyRating, FocusAssessmentRating, FocusSessionId, Goal, GoalHandoffAction,
+    GoalId, GoalKind, MilestoneId, ReminderWindowData, Season, SeasonPlanFollowup, SeasonPlanId,
+    SpotlightMode, SubtaskId, Task, TaskId,
 };
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -24,6 +26,7 @@ pub enum Route {
     Season,
     Toolkit,
     Journal,
+    Focus,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -239,6 +242,168 @@ pub struct RestartUi {
     pub keep_memory: bool,
 }
 
+#[derive(Clone, Debug)]
+pub struct SummaryDraft {
+    pub session_id: FocusSessionId,
+    pub task_finished: Option<bool>,
+    pub energy: Option<EnergyRating>,
+    pub reflection: String,
+    pub reflection_saved: bool,
+    pub assessment: Option<FocusAssessmentRating>,
+    pub assessment_done: bool,
+    pub feedback: String,
+    pub feedback_open: bool,
+}
+
+impl SummaryDraft {
+    pub fn from_summary(summary: &DesktopSummary) -> Self {
+        Self {
+            session_id: summary.session_id,
+            task_finished: summary.task_finished,
+            energy: summary.energy_rating,
+            reflection: summary.reflection.clone().unwrap_or_default(),
+            reflection_saved: false,
+            assessment: summary.assessment.as_ref().map(|item| item.rating),
+            assessment_done: summary
+                .assessment
+                .as_ref()
+                .is_some_and(|item| item.rating == FocusAssessmentRating::Up || item.feedback.is_some()),
+            feedback: summary
+                .assessment
+                .as_ref()
+                .and_then(|item| item.feedback.clone())
+                .unwrap_or_default(),
+            feedback_open: summary.assessment.as_ref().is_some_and(|item| {
+                item.rating == FocusAssessmentRating::Down && item.feedback.is_none()
+            }),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FloatingUi {
+    pub visible: bool,
+    pub mini: bool,
+    pub hover_expanded: bool,
+    pub expanded: bool,
+    pub station_menu_open: bool,
+    pub notes: String,
+    pub notes_task: Option<TaskId>,
+    pub subtask_draft: String,
+    pub width: f32,
+    pub pos: Option<Pos2>,
+    pub drag_origin: Option<(Pos2, Pos2)>,
+    pub resize_origin: Option<(f32, f32)>,
+}
+
+impl Default for FloatingUi {
+    fn default() -> Self {
+        Self {
+            visible: false,
+            mini: true,
+            hover_expanded: false,
+            expanded: false,
+            station_menu_open: false,
+            notes: String::new(),
+            notes_task: None,
+            subtask_draft: String::new(),
+            width: 360.0,
+            pos: None,
+            drag_origin: None,
+            resize_origin: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SpotlightUi {
+    pub open: bool,
+    pub mode: SpotlightMode,
+    pub input: String,
+    pub journal_text: String,
+    pub coach_text: String,
+    pub selected_index: usize,
+    pub error: Option<String>,
+    pub coach_handoff: Option<String>,
+    pub focus_input: bool,
+}
+
+impl Default for SpotlightUi {
+    fn default() -> Self {
+        Self {
+            open: false,
+            mode: SpotlightMode::Task,
+            input: String::new(),
+            journal_text: String::new(),
+            coach_text: String::new(),
+            selected_index: 0,
+            error: None,
+            coach_handoff: None,
+            focus_input: false,
+        }
+    }
+}
+
+impl SpotlightUi {
+    pub fn open(&mut self, mode: SpotlightMode) {
+        self.open = true;
+        self.mode = mode;
+        self.input.clear();
+        self.journal_text.clear();
+        self.coach_text.clear();
+        self.selected_index = 0;
+        self.error = None;
+        self.focus_input = true;
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
+        self.input.clear();
+        self.journal_text.clear();
+        self.coach_text.clear();
+        self.selected_index = 0;
+        self.error = None;
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ReminderUi {
+    pub current: Option<ReminderWindowData>,
+}
+
+#[derive(Clone, Debug)]
+pub struct FocusUi {
+    pub snapshot: DesktopSnapshot,
+    pub snapshot_at: i64,
+    pub summary_draft: Option<SummaryDraft>,
+    pub floating: FloatingUi,
+    pub spotlight: SpotlightUi,
+    pub reminder: ReminderUi,
+    pub last_break_chime_key: Option<String>,
+    pub chime_initialized: bool,
+    pub auto_shown_session: Option<FocusSessionId>,
+    pub summary_session: Option<FocusSessionId>,
+    pub reminder_now_ms: i64,
+}
+
+impl Default for FocusUi {
+    fn default() -> Self {
+        Self {
+            snapshot: sf_core::empty_desktop_snapshot(DesktopTheme::Dark),
+            snapshot_at: 0,
+            summary_draft: None,
+            floating: FloatingUi::default(),
+            spotlight: SpotlightUi::default(),
+            reminder: ReminderUi::default(),
+            last_break_chime_key: None,
+            chime_initialized: false,
+            auto_shown_session: None,
+            summary_session: None,
+            reminder_now_ms: 0,
+        }
+    }
+}
+
 pub struct UiState {
     pub view: CalendarViewKind,
     pub current_date: DateKey,
@@ -314,6 +479,7 @@ pub struct UiState {
     pub grid_clip: Option<Rect>,
     pub hour_height: f32,
     pub text_focus: bool,
+    pub focus: FocusUi,
 }
 
 impl UiState {
@@ -396,6 +562,7 @@ impl UiState {
             grid_clip: None,
             hour_height: 72.0,
             text_focus: false,
+            focus: FocusUi::default(),
         }
     }
 
@@ -438,6 +605,8 @@ impl UiState {
             || self.scope_prompt.is_some()
             || self.shortcuts_help_open
             || self.season_flow.is_some()
+            || self.focus.spotlight.open
+            || self.focus.summary_draft.is_some()
     }
 
     pub fn milestone_title(&mut self, id: MilestoneId, current: &str) -> &mut String {

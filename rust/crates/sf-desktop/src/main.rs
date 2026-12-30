@@ -4,6 +4,8 @@
 use sf_core::{
     create_local_store, ensure_sample_data, today_key, JsonFileStorageAdapter, Timestamp, Workspace,
 };
+use sf_desktop::app::DesktopApp;
+use sf_desktop::audio::RodioAudio;
 use sf_ui::SfApp;
 use std::path::PathBuf;
 
@@ -91,7 +93,11 @@ fn main() -> eframe::Result<()> {
             std::process::exit(1);
         }
     };
-    let app = SfApp::new(workspace).with_live_today();
+    let app = SfApp::new(workspace)
+        .with_live_today()
+        .with_detached_windows()
+        .with_audio(Box::new(RodioAudio::new()));
+    let app = DesktopApp::new(app);
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()

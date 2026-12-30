@@ -1,0 +1,187 @@
+//! eframe application wrapper: drains native commands, syncs the tray menu
+//! and posts notifications while delegating rendering to `sf-ui`.
+
+use eframe::egui::Context;
+use sf_core::{
+    build_tray_menu_template, tray_title, tray_tooltip, DesktopCommand, NoticeId,
+    ReminderWindowData, TrayMenuState,
+};
+use sf_ui::SfApp;
+
+use crate::native::{self, NativeShortcuts, Tray};
+
+pub struct DesktopApp {
+    pub app: SfApp,
+    tray: Option<Tray>,
+    shortcuts: NativeShortcuts,
+    last_tray_key: String,
+    last_notice_id: Option<NoticeId>,
+    startup_done: bool,
+}
+
+impl DesktopApp {
+    pub fn new(app: SfApp) -> Self {
+        Self {
+            app,
+            tray: None,
+            shortcuts: NativeShortcuts::new(),
+            last_tray_key: String::new(),
+            last_notice_id: None,
+            startup_done: false,
+        }
+    }
+
+    pub fn registered_shortcuts(&self) -> Vec<(sf_core::ShortcutAction, bool)> {
+        self.shortcuts.registered().to_vec()
+    }
+
+    fn process_commands(&mut self) {
+        for command in native::take_commands() {
+            match command {
+                DesktopCommand::OpenSpotlight { mode } => self.app.open_spotlight(mode),
+                DesktopCommand::ToggleWidget => self.app.toggle_widget(),
+                DesktopCommand::ShowWidget => {
+                    self.app.ui.focus.floating.visible = true;
+                    self.app.ui.focus.floating.mini = self.app.ws.focus_settings.widget_mini;
+                    self.app.ui.focus.floating.hover_expanded = false;
+                }
+                DesktopCommand::HideWidget => {
+                    self.app.ui.focus.floating.visible = false;
+                    self.app.ui.focus.floating.hover_expanded = false;
+                }
+                DesktopCommand::OpenMain => self.app.show_main(),
+                DesktopCommand::Quit => {
+                    if let Some(ctx) = &self.app.ctx {
+                        ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
+                    }
+                }
+                other => self.app.focus_command(other),
+            }
+        }
+    }
+
+    fn tray_menu_state(&self) -> TrayMenuState {
+        TrayMenuState {
+            pomodoro: self.app.ws.focus_settings.pomodoro,
+            block_reminders: self.app.ws.reminder_settings.enabled,
+            auto_show_widget: self.app.ws.focus_settings.auto_show_widget,
+            widget_mini: self.app.ws.focus_settings.widget_mini,
+            widget_visible: self.app.ui.focus.floating.visible,
+            app_name: "Superfocus".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            is_mac: cfg!(target_os = "macos"),
+        }
+    }
+
+    fn sync_tray(&mut self) {
+        if self.tray.is_none() {
+            return;
+        }
+        let snapshot = self.app.ui.focus.snapshot.clone();
+        let now_ms = self.app.ui.focus.snapshot_at;
+        let title = tray_title(&snapshot, now_ms, now_ms);
+        let tooltip = tray_tooltip(&snapshot, now_ms, now_ms);
+        let items = build_tray_menu_template(&snapshot, &self.tray_menu_state());
+        let key = format!("{title}|{tooltip}|{items:?}");
+        if key == self.last_tray_key {
+            return;
+        }
+        self.last_tray_key = key;
+        if let Some(tray) = self.tray.as_mut() {
+            tray.apply(&title, &tooltip, &items);
+        }
+    }
+
+    fn sync_notifications(&mut self) {
+        if let Some(ReminderWindowData::Notice(notice)) = &self.app.ui.focus.reminder.current {
+            if self.last_notice_id != Some(notice.id) {
+                self.last_notice_id = Some(notice.id);
+                native::notify(&notice.title, &notice.body);
+            }
+        } else {
+            self.last_notice_id = None;
+        }
+    }
+}
+
+impl eframe::App for DesktopApp {
+    fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        native::set_repaint_context(ctx);
+        if !self.startup_done {
+            self.startup_done = true;
+            self.tray = Tray::new();
+            let _ = self.shortcuts.register_defaults();
+        }
+        self.process_commands();
+        self.app.show(ctx);
+        self.sync_tray();
+        self.sync_notifications();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_core::{
+        create_local_store, seed_sample_data, Clock, DateKey, MemoryStorageAdapter, TestClock,
+        Workspace,
+    };
+    use sf_ui::state::Route;
+
+    fn test_app() -> SfApp {
+        let date = DateKey::new("2026-12-29").unwrap();
+        let clock = TestClock::at_local_date(&date, 10, 0);
+        let store = create_local_store(MemoryStorageAdapter::new());
+        seed_sample_data(&store, &clock.today(), &clock.now()).unwrap();
+        let ws = Workspace::open_at(store, std::sync::Arc::new(clock.clone())).unwrap();
+        SfApp::new(ws)
+    }
+
+    #[test]
+    fn native_commands_drive_the_app() {
+        let _ = native::take_commands();
+        let mut desktop = DesktopApp::new(test_app());
+        native::push_command(DesktopCommand::OpenSpotlight {
+            mode: sf_core::SpotlightMode::Journal,
+        });
+        desktop.process_commands();
+        assert!(desktop.app.ui.focus.spotlight.open);
+        assert_eq!(desktop.app.ui.focus.spotlight.mode, sf_core::SpotlightMode::Journal);
+        desktop.app.close_spotlight();
+
+        let today = desktop.app.ws.today.clone();
+        let block = desktop.app.ws.blocks.iter().find(|block| block.title == "lunch").cloned().unwrap();
+        native::push_command(DesktopCommand::StartBlock {
+            block_id: block.id,
+            occurrence_date: Some(today),
+        });
+        desktop.process_commands();
+        assert_eq!(desktop.app.ui.focus.snapshot.status, sf_core::DesktopStatus::Active);
+        assert_eq!(desktop.app.ui.focus.snapshot.current_task.as_ref().map(|task| task.title.as_str()), Some("lunch"));
+        let now = desktop.app.ws.now();
+        desktop.app.tick_focus(now);
+        assert!(desktop.app.ui.focus.floating.visible, "starting focus auto-shows the floating timer");
+        native::push_command(DesktopCommand::HideWidget);
+        desktop.process_commands();
+        assert!(!desktop.app.ui.focus.floating.visible);
+        native::push_command(DesktopCommand::ShowWidget);
+        desktop.process_commands();
+        assert!(desktop.app.ui.focus.floating.visible);
+        native::push_command(DesktopCommand::OpenMain);
+        desktop.process_commands();
+        assert_eq!(desktop.app.ui.route, Route::Calendar);
+    }
+
+    #[test]
+    fn tray_menu_state_reflects_workspace_settings() {
+        let desktop = DesktopApp::new(test_app());
+        let state = desktop.tray_menu_state();
+        assert_eq!(state.app_name, "Superfocus");
+        assert_eq!(state.version, env!("CARGO_PKG_VERSION"));
+        assert!(state.block_reminders);
+        assert!(state.auto_show_widget);
+        assert!(state.widget_mini);
+        assert!(!state.widget_visible);
+        assert_eq!(state.is_mac, cfg!(target_os = "macos"));
+    }
+}

@@ -343,7 +343,7 @@ fn render_stack_section(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                         let focus_label = format!("Start focus on {}", task.title);
                         let (r, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
                         if icon_btn(ui, r, ("stack-focus", task.id), I::Play, 13.0, t, &focus_label).clicked() {
-                            actions.push(StackAction::Focus);
+                            actions.push(StackAction::Focus(task.id));
                         }
                     });
                 });
@@ -358,7 +358,7 @@ fn render_stack_section(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                             toggle_task(app, &task, &today);
                         }
                     }
-                    StackAction::Focus => app.ui.toast("Focus sessions land in a later Rust slice."),
+                    StackAction::Focus(id) => app.start_focus_task(id),
                 }
             }
         });
@@ -368,8 +368,8 @@ enum StackAction {
     Select(TaskId),
     Remove(TaskId),
     Move(TaskId, MoveDirection),
+    Focus(TaskId),
     Toggle(TaskId),
-    Focus,
 }
 
 fn toggle_task(app: &mut SfApp, task: &Task, today: &DateKey) {
@@ -962,7 +962,7 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                     }
                     if !done_today && task.completed_at.is_none() {
                         if button(ui, t, Some(I::Play), "Start focus", Look::Outline, vec2(330.0, 32.0), true).clicked() {
-                            app.ui.toast("Focus sessions land in a later Rust slice.");
+                            app.start_focus_task(task.id);
                         }
                     }
                     ui.add_space(4.0);

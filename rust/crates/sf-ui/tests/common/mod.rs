@@ -16,12 +16,16 @@ pub fn fixed_clock(today: &str) -> TestClock {
     TestClock::at_local_date(&date, 10, 0)
 }
 
-pub fn fixed_app(today: &str) -> SfApp {
+pub fn fixed_app_with_clock(today: &str) -> (SfApp, TestClock) {
     let clock = fixed_clock(today);
     let store = create_local_store(MemoryStorageAdapter::new());
     seed_sample_data(&store, &clock.today(), &clock.now()).expect("seed");
-    let ws = Workspace::open_at(store, std::sync::Arc::new(clock)).expect("workspace opens");
-    SfApp::new(ws)
+    let ws = Workspace::open_at(store, std::sync::Arc::new(clock.clone())).expect("workspace opens");
+    (SfApp::new(ws), clock)
+}
+
+pub fn fixed_app(today: &str) -> SfApp {
+    fixed_app_with_clock(today).0
 }
 
 pub fn default_app() -> SfApp {
