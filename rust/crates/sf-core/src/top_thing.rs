@@ -3,12 +3,12 @@
 
 use crate::date::{add_days, date_key_of_timestamp};
 use crate::domain::{
-    default_top_thing_settings, BlockingPreset, DateKey, JournalEntry, JournalEntryFormat,
-    JournalEntryKind, JournalEntrySource, Task, Timestamp, TopThingDay, TopThingDayState,
-    TopThingSettings,
+    default_top_thing_settings, BlockingPreset, DateKey, JournalEntry, JournalEntryKind, Task,
+    Timestamp, TopThingDay, TopThingDayState, TopThingSettings,
 };
 use crate::error::{CoreError, Result};
-use crate::ids::{BlockingPresetId, JournalEntryId, TaskId};
+use crate::ids::{BlockingPresetId, TaskId};
+use crate::journal::{create_journal_entry, CreateJournalEntryInput};
 use crate::store::LocalStore;
 
 pub fn get_top_thing_settings(store: &LocalStore) -> Result<TopThingSettings> {
@@ -139,13 +139,14 @@ pub fn complete_top_thing(store: &LocalStore, input: CompleteTopThingInput) -> R
             Some(task) => format!("Top Thing: {}", task.title),
             None => "Top Thing".to_string(),
         };
-        let entry = create_journal_entry(
-            &note,
-            &input.date,
-            JournalEntryKind::Reflection,
-            Some(title),
-            &input.now,
-        );
+        let entry = create_journal_entry(CreateJournalEntryInput {
+            body: note,
+            date: Some(input.date.clone()),
+            kind: Some(JournalEntryKind::Reflection),
+            title: Some(title),
+            created_at: Some(input.now.clone()),
+            ..CreateJournalEntryInput::new("")
+        })?;
         store.journal_entries.save(&entry)?;
         journal_entry = Some(entry);
     }
@@ -154,30 +155,6 @@ pub fn complete_top_thing(store: &LocalStore, input: CompleteTopThingInput) -> R
         journal_entry,
         task,
     })
-}
-
-pub fn create_journal_entry(
-    body: &str,
-    date: &DateKey,
-    kind: JournalEntryKind,
-    title: Option<String>,
-    now: &Timestamp,
-) -> JournalEntry {
-    JournalEntry {
-        id: JournalEntryId::new(),
-        body: body.to_string(),
-        date: date.clone(),
-        kind,
-        created_at: now.clone(),
-        updated_at: None,
-        title,
-        format: JournalEntryFormat::Plain,
-        show_on_calendar: false,
-        tags: Vec::new(),
-        attachments: Vec::new(),
-        source: JournalEntrySource::Local,
-        external_id: None,
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

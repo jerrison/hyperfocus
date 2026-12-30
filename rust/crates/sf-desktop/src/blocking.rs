@@ -7,10 +7,10 @@ use std::sync::Arc;
 use serde_json::Value;
 use sf_core::{
     add_blocking_unlock, blocking_helper_args, budget, budget_limit_for_app, date_key_of_timestamp,
-    desktop_system, find_window_for_app, normalize_unlock_reason, prune_blocking_unlocks, top_thing,
+    desktop_system, find_window_for_app, normalize_unlock_reason, prune_blocking_unlocks,
     AddBlockingUnlockInput, AttentionBudgetDay, AttentionBudgetLimitId, AttentionBudgetItem,
     BlockingState, BlockingStatusInfo, BlockingUnlockKind, BudgetLimitStatus, DateKey, DesktopTheme,
-    InstalledAppInfo, JournalEntryKind, LockWindow, RunningAppInfo, ShieldBudgetData,
+    InstalledAppInfo, LockWindow, RunningAppInfo, ShieldBudgetData,
     ShieldBudgetInfo, ShieldCommand, ShieldLockData, ShieldLockWindowInfo, ShieldUnlockState,
     ShieldWindowData, ShieldWindowKind, Timestamp, Workspace, TIMED_UNLOCK_MS,
 };
@@ -657,17 +657,11 @@ impl BlockingController {
                 if ws.reload_blocking_cache().is_err() {
                     return HandleResult::Failed;
                 }
-                let date_key = date_key_of_timestamp(now);
-                let entry = top_thing::create_journal_entry(
+                ws.add_unlock_reason_journal(
                     &reason,
-                    &date_key,
-                    JournalEntryKind::UnlockReason,
-                    Some(format!("Unlocked {}", data.window.title)),
+                    &format!("Unlocked {}", data.window.title),
                     now,
                 );
-                if ws.store.journal_entries.save(&entry).is_ok() {
-                    ws.journal_entries.push(entry);
-                }
                 HandleResult::Applied
             }
             ShieldCommand::UnlockLocal { timed } => {
@@ -726,16 +720,11 @@ impl BlockingController {
                 if !save_budget_day(ws, &next) {
                     return HandleResult::Failed;
                 }
-                let entry = top_thing::create_journal_entry(
+                ws.add_unlock_reason_journal(
                     &reason,
-                    &date_key_of_timestamp(now),
-                    JournalEntryKind::UnlockReason,
-                    Some(format!("Unlocked {}", data.app_name)),
+                    &format!("Unlocked {}", data.app_name),
                     now,
                 );
-                if ws.store.journal_entries.save(&entry).is_ok() {
-                    ws.journal_entries.push(entry);
-                }
                 HandleResult::Applied
             }
             ShieldCommand::UnlockLocal { .. } => {
@@ -847,8 +836,8 @@ mod tests {
     use sf_core::{
         create_local_store, create_task, BlockType, BlockingLocksDuring, Clock,
         BlockingPresetMode, CoreError, CreateBlockingPresetInput, CreateBudgetLimitInput,
-        CreateTaskInput, DesktopAppRef, DesktopCommand, ExtensionToggles, MemoryStorageAdapter,
-        SetTopThingInput, StorageAdapter, TestClock, ToolkitSettings, Workspace,
+        CreateTaskInput, DesktopAppRef, DesktopCommand, ExtensionToggles, JournalEntryKind,
+        MemoryStorageAdapter, SetTopThingInput, StorageAdapter, TestClock, ToolkitSettings, Workspace,
     };
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, Ordering};

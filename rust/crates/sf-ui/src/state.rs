@@ -4,7 +4,8 @@ use eframe::egui::{Pos2, Rect};
 use sf_core::{
     AttentionBudgetLimitId, Block, BlockChanges, BlockId, BlockMoveTarget, BlockingPresetId, DateKey,
     DesktopAppRef, DesktopSnapshot, DesktopSummary, DesktopTheme, EnergyRating, FocusAssessmentRating,
-    FocusSessionId, Goal, GoalHandoffAction, GoalId, GoalKind, MilestoneId, NoticeId,
+    BraindumpDraft, FocusSessionId, Goal, GoalHandoffAction, GoalId, GoalKind, JournalAttachment,
+    JournalEntryId, JournalEntryKind, JournalImportResult, JournalImportSource, MilestoneId, NoticeId,
     ReminderWindowData, Season, SeasonPlanFollowup, SeasonPlanId, ShieldCommand, ShieldUnlockState, ShieldWindowData, SpotlightMode, SubtaskId, Task, TaskId,
     SHIELD_HOLD_ANNOUNCE_CANCEL, SHIELD_HOLD_ANNOUNCE_HALF, SHIELD_HOLD_ANNOUNCE_START,
 };
@@ -685,6 +686,92 @@ impl Default for FocusUi {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct JournalComposerUi {
+    pub editing: Option<JournalEntryId>,
+    pub title: String,
+    pub body: String,
+    pub date: String,
+    pub kind: JournalEntryKind,
+    pub show_on_calendar: bool,
+    pub tags: String,
+    pub attachments: Vec<JournalAttachment>,
+    pub preview: bool,
+}
+
+impl JournalComposerUi {
+    fn new(today: DateKey) -> Self {
+        Self {
+            editing: None,
+            title: String::new(),
+            body: String::new(),
+            date: today.as_str().to_string(),
+            kind: JournalEntryKind::Note,
+            show_on_calendar: false,
+            tags: String::new(),
+            attachments: Vec::new(),
+            preview: false,
+        }
+    }
+
+    pub fn reset(&mut self, today: DateKey) {
+        *self = Self::new(today);
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct JournalUi {
+    pub kind_filter: Option<JournalEntryKind>,
+    pub month_filter: String,
+    pub search: String,
+    pub quick_note: String,
+    pub scroll_offset: f32,
+    pub composer_selection: Option<(usize, usize)>,
+    pub composer: JournalComposerUi,
+    pub pending_delete: Option<JournalEntryId>,
+    pub braindump_open: bool,
+    pub braindump_text: String,
+    pub braindump_attachments: Vec<JournalAttachment>,
+    pub braindump_drafts: Vec<BraindumpDraft>,
+    pub braindump_deadlines: HashMap<String, String>,
+    pub braindump_saved_entry: Option<JournalEntryId>,
+    pub import_open: bool,
+    pub import_source: Option<JournalImportSource>,
+    pub import_result: Option<JournalImportResult>,
+    pub import_error: Option<String>,
+    pub recording: bool,
+    pub recording_braindump: bool,
+    pub recording_started: f64,
+}
+
+impl JournalUi {
+    fn new(today: DateKey) -> Self {
+        Self {
+            kind_filter: None,
+            month_filter: String::new(),
+            search: String::new(),
+            quick_note: String::new(),
+            scroll_offset: 0.0,
+            composer_selection: None,
+            composer: JournalComposerUi::new(today),
+            pending_delete: None,
+            braindump_open: false,
+            braindump_text: String::new(),
+            braindump_attachments: Vec::new(),
+            braindump_drafts: Vec::new(),
+            braindump_deadlines: HashMap::new(),
+            braindump_saved_entry: None,
+            import_open: false,
+            import_source: None,
+            import_result: None,
+            import_error: None,
+            recording: false,
+            recording_braindump: false,
+            recording_started: 0.0,
+        }
+    }
+}
+
 pub struct UiState {
     pub view: CalendarViewKind,
     pub current_date: DateKey,
@@ -761,6 +848,7 @@ pub struct UiState {
     pub hour_height: f32,
     pub text_focus: bool,
     pub focus: FocusUi,
+    pub journal: JournalUi,
     pub settings: SettingsUi,
     pub top_thing_done: TopThingDoneUi,
     pub shield: ShieldUi,
@@ -774,7 +862,7 @@ impl UiState {
     pub fn new(today: DateKey) -> Self {
         Self {
             view: CalendarViewKind::Week,
-            current_date: today,
+            current_date: today.clone(),
             route: Route::Calendar,
             rail_collapsed: false,
             rail_width: 224.0,
@@ -851,6 +939,7 @@ impl UiState {
             hour_height: 72.0,
             text_focus: false,
             focus: FocusUi::default(),
+            journal: JournalUi::new(today),
             settings: SettingsUi::default(),
             top_thing_done: TopThingDoneUi::default(),
             shield: ShieldUi::default(),

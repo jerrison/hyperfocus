@@ -1065,6 +1065,71 @@ impl Workspace {
         self.commit(before, "Deleted milestone");
     }
 
+    // ---- journal and brain dump ----
+
+    pub fn save_journal_entry(&mut self, entry: JournalEntry) -> bool {
+        let previous = self.journal_entries.clone();
+        upsert(&mut self.journal_entries, entry.clone());
+        if let Err(error) = entry
+            .validate()
+            .and_then(|_| self.store.journal_entries.save(&entry))
+        {
+            self.journal_entries = previous;
+            self.set_error(error);
+            return false;
+        }
+        true
+    }
+
+    pub fn delete_journal_entry(&mut self, id: crate::ids::JournalEntryId) -> bool {
+        let previous = self.journal_entries.clone();
+        remove_by_id(&mut self.journal_entries, &id.to_string());
+        if let Err(error) = self.store.journal_entries.delete(&id.to_string()) {
+            self.journal_entries = previous;
+            self.set_error(error);
+            return false;
+        }
+        true
+    }
+
+    pub fn import_journal(
+        &mut self,
+        result: &crate::journal_import::JournalImportResult,
+    ) -> Option<crate::journal_import::ImportJournalResult> {
+        match crate::journal_import::import_journal_entries(&self.store, result) {
+            Ok(imported) => {
+                self.journal_entries.extend(imported.entries.clone());
+                Some(imported)
+            }
+            Err(error) => {
+                if let Ok(entries) = self.store.journal_entries.list() {
+                    self.journal_entries = entries;
+                }
+                self.set_error(error);
+                None
+            }
+        }
+    }
+
+    pub fn apply_braindump(
+        &mut self,
+        drafts: &[crate::braindump::BraindumpDraft],
+    ) -> Option<Vec<Task>> {
+        match crate::braindump::apply_braindump(&self.store, drafts, self.now()) {
+            Ok(created) => {
+                self.tasks.extend(created.clone());
+                Some(created)
+            }
+            Err(error) => {
+                if let Ok(tasks) = self.store.tasks.list() {
+                    self.tasks = tasks;
+                }
+                self.set_error(error);
+                None
+            }
+        }
+    }
+
     // ---- settings ----
 
     pub fn save_calendar_settings(&mut self, settings: CalendarSettings) {
@@ -1556,6 +1621,8 @@ mod tests {
         inner: std::sync::Arc<MemoryStorageAdapter>,
         fail: std::sync::Arc<std::sync::atomic::AtomicBool>,
         replace_all_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        task_puts: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        fail_task_put_at: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     }
 
     impl crate::storage::StorageAdapter for FailingAdapter {
@@ -1564,6 +1631,14 @@ mod tests {
         }
 
         fn put(&self, collection: CollectionName, id: &str, value: &Value) -> Result<()> {
+            if collection == CollectionName::Tasks {
+                let call = self.task_puts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let fail_at = self.fail_task_put_at.load(std::sync::atomic::Ordering::SeqCst);
+                if fail_at > 0 && call == fail_at {
+                    self.fail_task_put_at.store(0, std::sync::atomic::Ordering::SeqCst);
+                    return Err(crate::error::CoreError::Io("disk full".into()));
+                }
+            }
             if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(crate::error::CoreError::Io("disk full".into()));
             }
@@ -1608,6 +1683,8 @@ mod tests {
             inner: std::sync::Arc::new(MemoryStorageAdapter::new()),
             fail: fail.clone(),
             replace_all_calls: calls.clone(),
+            task_puts: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            fail_task_put_at: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         };
         let store = create_local_store(adapter);
         let now = Timestamp::now();
@@ -1829,6 +1906,72 @@ mod tests {
         );
         assert_eq!(ws.store.season_plans.list().unwrap(), ws.season_plans);
         assert!(ws.last_error().is_none());
+    }
+
+    #[test]
+    fn gtd_407_partial_braindump_failure_rolls_back_and_retries_without_duplicates() {
+        let fail = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let fail_task_put_at = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let task_puts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let adapter = FailingAdapter {
+            inner: std::sync::Arc::new(MemoryStorageAdapter::new()),
+            fail,
+            replace_all_calls: calls,
+            task_puts: task_puts.clone(),
+            fail_task_put_at: fail_task_put_at.clone(),
+        };
+        let store = create_local_store(adapter);
+        seed_sample_data(&store, &today(), &Timestamp::now()).unwrap();
+        let mut ws = Workspace::open(store, today()).unwrap();
+        let before = ws.tasks.len();
+        task_puts.store(0, std::sync::atomic::Ordering::SeqCst);
+        fail_task_put_at.store(2, std::sync::atomic::Ordering::SeqCst);
+        let parsed = crate::braindump::parse_braindump(
+            "Partial braindump one\nPartial braindump two",
+            crate::braindump::ParseBraindumpInput {
+                goals: &ws.goals,
+                today_key: today(),
+                auto_assign_goals: false,
+            },
+        );
+        assert!(ws.apply_braindump(&parsed.drafts).is_none());
+        assert_eq!(ws.store.tasks.list().unwrap().len(), before, "the first write is rolled back");
+        assert_eq!(ws.tasks, ws.store.tasks.list().unwrap(), "the cache matches persisted tasks");
+
+        let created = ws.apply_braindump(&parsed.drafts).expect("retry succeeds");
+        assert_eq!(created.len(), 2);
+        let stored = ws.store.tasks.list().unwrap();
+        assert_eq!(stored.len(), before + 2);
+        for title in ["Partial braindump one", "Partial braindump two"] {
+            assert_eq!(stored.iter().filter(|task| task.title == title).count(), 1);
+        }
+    }
+
+    #[test]
+    fn gtd_407_journal_writes_and_braindump_tasks_persist_through_workspace() {
+        let mut ws = workspace();
+        let entry = crate::journal::create_journal_entry(crate::journal::CreateJournalEntryInput {
+            body: "Workspace note".to_string(),
+            date: Some(today()),
+            ..crate::journal::CreateJournalEntryInput::new("")
+        })
+        .unwrap();
+        assert!(ws.save_journal_entry(entry.clone()));
+        assert!(ws.store.journal_entries.list().unwrap().contains(&entry));
+        let parsed = crate::braindump::parse_braindump(
+            "Workspace task for 20 min tomorrow",
+            crate::braindump::ParseBraindumpInput {
+                goals: &ws.goals,
+                today_key: today(),
+                auto_assign_goals: true,
+            },
+        );
+        let created = ws.apply_braindump(&parsed.drafts).unwrap();
+        assert_eq!(created.len(), 1);
+        assert!(ws.store.tasks.list().unwrap().iter().any(|task| task.title == "Workspace task"));
+        assert!(ws.delete_journal_entry(entry.id));
+        assert!(!ws.store.journal_entries.list().unwrap().contains(&entry));
     }
 
     #[test]

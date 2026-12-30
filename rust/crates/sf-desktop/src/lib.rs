@@ -6,6 +6,7 @@ pub mod audio;
 pub mod blocking;
 pub mod budget;
 pub mod helper;
+pub mod journal;
 pub mod native;
 pub mod shield;
 pub mod website;

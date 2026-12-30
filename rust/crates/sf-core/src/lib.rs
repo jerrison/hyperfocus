@@ -9,6 +9,7 @@
 mod macros;
 
 pub mod block_editing;
+pub mod braindump;
 pub mod blocking;
 pub mod blocking_store;
 pub mod budget;
@@ -24,6 +25,8 @@ pub mod focus_score;
 pub mod focus_store;
 pub mod ids;
 pub mod json_file_storage;
+pub mod journal;
+pub mod journal_import;
 pub mod music;
 pub mod persisted;
 pub mod recurrence;
@@ -43,6 +46,7 @@ pub mod websites;
 pub mod workspace;
 
 pub use block_editing::*;
+pub use braindump::*;
 pub use blocking::*;
 pub use budget::*;
 pub use clock::*;
@@ -57,6 +61,8 @@ pub use focus_score::*;
 pub use focus_store::*;
 pub use ids::*;
 pub use json_file_storage::*;
+pub use journal::*;
+pub use journal_import::*;
 pub use music::*;
 pub use persisted::*;
 pub use recurrence::*;
