@@ -1096,6 +1096,64 @@ fn hover_shortcuts_ignore_scrolled_off_timed_blocks_and_prefer_all_day_chips() {
 }
 
 #[test]
+fn midnight_ending_block_keeps_end_time_when_fields_blur() {
+    let mut app = default_app();
+    let today = app.ws.today.clone();
+    let block = sf_core::create_block(sf_core::CreateBlockInput {
+        title: "Late block".into(),
+        date_key: today.clone(),
+        start_minutes: 23.0 * 60.0,
+        end_minutes: 24.0 * 60.0,
+        ..Default::default()
+    });
+    let block_id = block.id;
+    app.ws.create_block(block);
+    let mut h = harness_for(app);
+    click(&mut h, "Day");
+    click(&mut h, "Late block, 23:00 - 00:00");
+    let original = h.state().ws.block(block_id).cloned().unwrap();
+    assert_eq!(h.state().ui.block_end, "23:59");
+    let undo_before = h.state().ws.undo.undo_size();
+
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "End time")
+        .focus();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Start time")
+        .focus();
+    h.run();
+    let after_end_blur = h.state().ws.block(block_id).cloned().unwrap();
+    assert_eq!(after_end_blur.end_time, original.end_time, "end must stay midnight");
+    assert_eq!(
+        h.state().ws.undo.undo_size(),
+        undo_before,
+        "unchanged end blur must not queue an edit"
+    );
+
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "End time")
+        .focus();
+    h.run();
+    let after_start_blur = h.state().ws.block(block_id).cloned().unwrap();
+    assert_eq!(after_start_blur.start_time, original.start_time);
+    assert_eq!(after_start_blur.end_time, original.end_time);
+    assert_eq!(h.state().ws.undo.undo_size(), undo_before);
+
+    focus_and_replace(&mut h, "Start time", "22:30");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "End time")
+        .focus();
+    h.run();
+    let edited = h.state().ws.block(block_id).cloned().unwrap();
+    assert_eq!(
+        sf_core::timestamp_minutes_of_day(&edited.start_time),
+        22.5 * 60.0
+    );
+    assert_eq!(sf_core::timestamp_minutes_of_day(&edited.end_time), 0.0);
+    assert_eq!(
+        sf_core::date_key_of_timestamp(&edited.end_time).as_str(),
+        "2026-12-30"
+    );
+}
+
+#[test]
 fn block_detail_blur_escape_and_scope_cancel_resync_buffers() {
     let mut h = harness_for(default_app());
     click(&mut h, "Day");

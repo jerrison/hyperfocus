@@ -859,26 +859,37 @@ fn render_block_detail(
                         if ui.input(|i| i.key_pressed(Key::Escape)) {
                             app.ui.block_start = minutes_to_input(occurrence.start_minutes);
                             app.ui.block_end = minutes_to_input(occurrence.end_minutes);
-                        } else if let (Some(start), Some(end)) = (
-                            input_to_minutes(&app.ui.block_start),
-                            input_to_minutes(&app.ui.block_end),
-                        ) {
-                            let start = start.clamp(0.0, 1439.0);
-                            let mut end = end.clamp(0.0, 1440.0);
-                            if end <= start {
-                                end = (start + 15.0).min(1440.0);
-                            }
-                            if (start - occurrence.start_minutes).abs() > 0.01
-                                || (end - occurrence.end_minutes).abs() > 0.01
-                            {
-                                apply(app, start, end);
-                            } else {
-                                app.ui.block_start = minutes_to_input(occurrence.start_minutes);
-                                app.ui.block_end = minutes_to_input(occurrence.end_minutes);
-                            }
                         } else {
-                            app.ui.block_start = minutes_to_input(occurrence.start_minutes);
-                            app.ui.block_end = minutes_to_input(occurrence.end_minutes);
+                            let start_display = minutes_to_input(occurrence.start_minutes);
+                            let end_display = minutes_to_input(occurrence.end_minutes);
+                            let parsed_start = if app.ui.block_start == start_display {
+                                Some(occurrence.start_minutes)
+                            } else {
+                                input_to_minutes(&app.ui.block_start)
+                            };
+                            let parsed_end = if app.ui.block_end == end_display {
+                                Some(occurrence.end_minutes)
+                            } else {
+                                input_to_minutes(&app.ui.block_end)
+                            };
+                            if let (Some(start), Some(end)) = (parsed_start, parsed_end) {
+                                let start = start.clamp(0.0, 1439.0);
+                                let mut end = end.clamp(0.0, 1440.0);
+                                if end <= start {
+                                    end = (start + 15.0).min(1440.0);
+                                }
+                                if (start - occurrence.start_minutes).abs() > 0.01
+                                    || (end - occurrence.end_minutes).abs() > 0.01
+                                {
+                                    apply(app, start, end);
+                                } else {
+                                    app.ui.block_start = start_display;
+                                    app.ui.block_end = end_display;
+                                }
+                            } else {
+                                app.ui.block_start = start_display;
+                                app.ui.block_end = end_display;
+                            }
                         }
                     }
                 });
