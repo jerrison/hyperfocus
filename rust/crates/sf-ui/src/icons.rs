@@ -3,7 +3,7 @@ use eframe::egui::{pos2, vec2, Color32, CornerRadius, Painter, Pos2, Rect, Shape
 
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum I { Sidebar, Compass, Books, Clipboard, Book, Target, Plus, Left, Right, Down, Up, Shield, Bolt, Spark, Gear, Chat, Close, Expand, Dots, Sliders, Check, Circled, Diamond, Cal, Clock, Flag, Battery, Play, Pause, Timer, Music, Trash, Edit, Repeat, Heart, Star, Link, List, Import, Person, Fold, Coffee, Search, Ban, Keys, Task, Toolbox, Stats, Moon, Sun, Help, Mobile, Note, Habit, Copy, Archive, Refresh, Inbox, Undo, Redo, Folder, Download, Minus }
+pub enum I { Sidebar, Compass, Books, Clipboard, Book, Target, Plus, Left, Right, Down, Up, Shield, Bolt, Spark, Gear, Chat, Close, Expand, Dots, Sliders, Check, Circled, Diamond, Cal, Clock, Flag, Battery, Play, Pause, Timer, Music, Trash, Edit, Repeat, Heart, Star, Link, List, Import, Person, Fold, Coffee, Search, Ban, Keys, Task, Toolbox, Stats, Moon, Sun, Help, Mobile, Note, Habit, Copy, Archive, Refresh, Inbox, Undo, Redo, Folder, Download, Minus, Bell, ThumbUp, ThumbDown }
 
 pub fn icon(p: &Painter, i: I, at: Pos2, size: f32, col: Color32) {
     let k = size / 24.0;
@@ -93,6 +93,9 @@ pub fn icon(p: &Painter, i: I, at: Pos2, size: f32, col: Color32) {
         I::Folder => { shut(&[(3.0, 6.0), (9.0, 6.0), (11.0, 8.5), (21.0, 8.5), (21.0, 19.0), (3.0, 19.0)]); }
         I::Download => { line(&[(12.0, 3.5), (12.0, 14.5)]); line(&[(7.5, 10.5), (12.0, 15.0), (16.5, 10.5)]); line(&[(4.0, 16.0), (4.0, 20.0), (20.0, 20.0), (20.0, 16.0)]); }
         I::Minus => line(&[(5.0, 12.0), (19.0, 12.0)]),
+        I::Bell => { arc(12.0, 13.0, 6.8, 180.0, 360.0); line(&[(5.2, 13.0), (5.2, 16.4)]); line(&[(18.8, 13.0), (18.8, 16.4)]); line(&[(4.0, 16.4), (20.0, 16.4)]); arc(12.0, 17.4, 2.6, 20.0, 160.0); line(&[(12.0, 4.2), (12.0, 6.2)]); }
+        I::ThumbUp => { boxy(3.0, 10.5, 7.2, 19.0, 1.4); shut(&[(7.2, 10.5), (10.2, 4.2), (12.4, 4.2), (11.4, 9.2), (18.6, 9.2), (19.8, 10.4), (17.8, 18.0), (16.4, 19.0), (7.2, 19.0)]); }
+        I::ThumbDown => { boxy(3.0, 5.0, 7.2, 13.5, 1.4); shut(&[(7.2, 13.5), (10.2, 19.8), (12.4, 19.8), (11.4, 14.8), (18.6, 14.8), (19.8, 13.6), (17.8, 6.0), (16.4, 5.0), (7.2, 5.0)]); }
     }
     let _ = (&solid, pos2(0.0, 0.0));
 }

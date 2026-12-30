@@ -611,6 +611,10 @@ fn render_right_panel(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
         .id_salt("right-panel-scroll")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            crate::focus::focus_session_card(app, ui, t);
+            if app.ui.focus.snapshot.status != sf_core::DesktopStatus::Idle {
+                ui.add_space(8.0);
+            }
             let score = app.ws.focus_score(&app.ui.current_date);
             let remaining = score.detail.total_blocks.saturating_sub(score.detail.completed_blocks);
             Frame::new()
@@ -734,7 +738,7 @@ fn render_block_detail(
                 }
             } else if !block.is_all_day && block.block_type != BlockType::Protected && !block.is_completed {
                 if button(ui, t, Some(I::Play), "Start focus", Look::Outline, vec2(330.0, 32.0), true).clicked() {
-                    app.ui.toast("Focus sessions land in a later Rust slice.");
+                    app.start_focus_block(block.id, Some(occurrence.date_key.clone()));
                 }
             }
             ui.add_space(4.0);
@@ -1256,10 +1260,7 @@ fn apply_menu_action(app: &mut SfApp, action: MenuAction) {
                 app.calendar_pin_task(&task, &date);
             }
         }
-        MenuAction::StartFocusTask(id) => {
-            let title = app.ws.task(id).map(|task| task.title.clone()).unwrap_or_default();
-            app.ui.toast(format!("Focus sessions for {title} land in a later Rust slice."));
-        }
+        MenuAction::StartFocusTask(id) => app.start_focus_task(id),
         MenuAction::RemoveStack(id) => app.ws.remove_task_from_stack(id),
     }
 }
@@ -1742,7 +1743,7 @@ pub fn handle_calendar_shortcuts(app: &mut SfApp, ctx: &Context, keys: &[Key]) {
                     continue;
                 }
                 Key::F if !completed => {
-                    app.ui.toast("Focus sessions land in a later Rust slice.");
+                    app.start_focus_task(task.id);
                     continue;
                 }
                 Key::Enter => {

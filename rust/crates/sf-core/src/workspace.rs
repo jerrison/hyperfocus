@@ -1,6 +1,7 @@
 //! Stateful workspace over the local store: cached collections, write-through
 //! persistence, and snapshot-based undo/redo for plan entities.
 
+use crate::clock::{Clock, SystemClock};
 use crate::collection::Entity;
 use crate::storage::CollectionName;
 use crate::block_editing::{
@@ -10,9 +11,9 @@ use crate::block_editing::{
 };
 use crate::date::date_key_of_timestamp;
 use crate::domain::{
-    AppSettings, Block, BlockType, CalendarSettings, DateKey, FocusSession, Goal, GoalKind,
-    JournalEntry, Milestone, Season, SeasonPlan, SeasonPlanStep, SeasonStatus, Subtask, Task,
-    Timestamp,
+    AppSettings, Block, BlockType, CalendarSettings, DateKey, DesktopSettings, FocusSession,
+    FocusSettings, Goal, GoalKind, JournalEntry, Milestone, MusicSettings, Notice, ReminderSettings,
+    Season, SeasonPlan, SeasonPlanStep, SeasonStatus, Subtask, Task, Timestamp,
 };
 use crate::error::Result;
 use crate::focus_score::{compute_focus_score, FocusScore};
@@ -36,6 +37,7 @@ use crate::undo::{PlanSnapshot, UndoEntry, UndoHistory};
 use crate::validation::Validate;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub struct Workspace {
     pub store: LocalStore,
@@ -48,10 +50,16 @@ pub struct Workspace {
     pub season_plans: Vec<SeasonPlan>,
     pub focus_sessions: Vec<FocusSession>,
     pub journal_entries: Vec<JournalEntry>,
+    pub notices: Vec<Notice>,
     pub calendar_settings: CalendarSettings,
+    pub focus_settings: FocusSettings,
+    pub reminder_settings: ReminderSettings,
+    pub music_settings: MusicSettings,
+    pub desktop_settings: DesktopSettings,
     pub app_settings: AppSettings,
     pub undo: UndoHistory,
     pub today: DateKey,
+    pub clock: Arc<dyn Clock>,
     last_error: Option<String>,
     plans_dirty: bool,
 }
@@ -91,7 +99,7 @@ fn serialize_validated<T: serde::Serialize + Validate>(items: &[T]) -> Result<Ve
     serialize_items(items)
 }
 
-fn upsert<T: Clone + Entity>(items: &mut Vec<T>, item: T) {
+pub(crate) fn upsert<T: Clone + Entity>(items: &mut Vec<T>, item: T) {
     if let Some(existing) = items.iter_mut().find(|existing| existing.entity_id() == item.entity_id()) {
         *existing = item;
     } else {
@@ -99,12 +107,21 @@ fn upsert<T: Clone + Entity>(items: &mut Vec<T>, item: T) {
     }
 }
 
-fn remove_by_id<T: Entity>(items: &mut Vec<T>, id: &str) {
+pub(crate) fn remove_by_id<T: Entity>(items: &mut Vec<T>, id: &str) {
     items.retain(|item| item.entity_id() != id);
 }
 
 impl Workspace {
     pub fn open(store: LocalStore, today: DateKey) -> Result<Self> {
+        Self::open_with(store, today, Arc::new(SystemClock))
+    }
+
+    pub fn open_at(store: LocalStore, clock: Arc<dyn Clock>) -> Result<Self> {
+        let today = clock.today();
+        Self::open_with(store, today, clock)
+    }
+
+    fn open_with(store: LocalStore, today: DateKey, clock: Arc<dyn Clock>) -> Result<Self> {
         let mut workspace = Self {
             store,
             blocks: Vec::new(),
@@ -116,14 +133,22 @@ impl Workspace {
             season_plans: Vec::new(),
             focus_sessions: Vec::new(),
             journal_entries: Vec::new(),
+            notices: Vec::new(),
             calendar_settings: crate::domain::default_calendar_settings(),
+            focus_settings: crate::domain::default_focus_settings(),
+            reminder_settings: crate::domain::default_reminder_settings(),
+            music_settings: crate::domain::default_music_settings(),
+            desktop_settings: crate::domain::default_desktop_settings(),
             app_settings: crate::domain::default_app_settings(),
             undo: UndoHistory::new(),
             today,
+            clock,
             last_error: None,
             plans_dirty: false,
         };
         workspace.reload()?;
+        let now = workspace.clock.now();
+        workspace.migrate_summaries(Some(now));
         Ok(workspace)
     }
 
@@ -137,6 +162,27 @@ impl Workspace {
         self.season_plans = self.store.season_plans.list()?;
         self.focus_sessions = self.store.focus_sessions.list()?;
         self.journal_entries = self.store.journal_entries.list()?;
+        self.notices = self.store.notices.list()?;
+        self.focus_settings = self
+            .store
+            .focus_settings
+            .get("focus")?
+            .unwrap_or_else(crate::domain::default_focus_settings);
+        self.reminder_settings = self
+            .store
+            .reminder_settings
+            .get("reminders")?
+            .unwrap_or_else(crate::domain::default_reminder_settings);
+        self.music_settings = self
+            .store
+            .music_settings
+            .get("music")?
+            .unwrap_or_else(crate::domain::default_music_settings);
+        self.desktop_settings = self
+            .store
+            .desktop_settings
+            .get("desktop")?
+            .unwrap_or_else(crate::domain::default_desktop_settings);
         self.calendar_settings = self
             .store
             .settings
@@ -152,6 +198,15 @@ impl Workspace {
             .next()
             .unwrap_or_else(crate::domain::default_app_settings);
         Ok(())
+    }
+
+    pub fn now(&self) -> Timestamp {
+        self.clock.now()
+    }
+
+    pub fn set_clock(&mut self, clock: Arc<dyn Clock>) {
+        self.today = clock.today();
+        self.clock = clock;
     }
 
     pub fn snapshot(&self) -> PlanSnapshot {
@@ -174,7 +229,7 @@ impl Workspace {
         self.last_error.as_deref()
     }
 
-    fn set_error(&mut self, error: crate::error::CoreError) {
+    pub(crate) fn set_error(&mut self, error: crate::error::CoreError) {
         self.last_error = Some(error.to_string());
     }
 
@@ -200,7 +255,7 @@ impl Workspace {
         adapter.replace_all(&collections)
     }
 
-    fn persist_diff(&self, _before: &PlanSnapshot) -> Result<()> {
+    pub(crate) fn persist_diff(&self, _before: &PlanSnapshot) -> Result<()> {
         self.persist_overrides(&[
             (CollectionName::Blocks, serialize_validated(&self.blocks)?),
             (CollectionName::Tasks, serialize_validated(&self.tasks)?),
@@ -219,7 +274,7 @@ impl Workspace {
         )])
     }
 
-    fn commit(&mut self, before: PlanSnapshot, description: &str) -> bool {
+    pub(crate) fn commit(&mut self, before: PlanSnapshot, description: &str) -> bool {
         if let Err(error) = self.persist_diff(&before) {
             self.apply_snapshot_memory(&before);
             self.set_error(error);
@@ -429,7 +484,7 @@ impl Workspace {
 
     pub fn toggle_block_complete(&mut self, block: &Block, occurrence_date: &DateKey, task: Option<&Task>) -> Block {
         let completed = !block.is_completed;
-        let now = Timestamp::now();
+        let now = self.clock.now();
         let before = self.snapshot();
         let mutation = apply_block_edit(
             block,
@@ -457,7 +512,7 @@ impl Workspace {
     }
 
     pub fn toggle_task_complete(&mut self, task: &Task, completed: bool, date_key: &DateKey) -> Task {
-        let now = Timestamp::now();
+        let now = self.clock.now();
         let before = self.snapshot();
         let updated_task = set_task_completion(task, completed, date_key, &now);
         let linked: Vec<Block> = self
@@ -503,7 +558,7 @@ impl Workspace {
             deadline: Some(date_key.clone()),
             goal_id,
             order: Some(order),
-            now: Some(Timestamp::now()),
+            now: Some(self.clock.now()),
             ..Default::default()
         });
         let before = self.snapshot();
@@ -582,7 +637,7 @@ impl Workspace {
                 planned_for: Some(occurrence_date.clone()),
                 planned_order: Some(self.next_stack_order(occurrence_date)),
                 is_habit: block.block_type == BlockType::Habit,
-                now: Some(Timestamp::now()),
+                now: Some(self.clock.now()),
                 ..Default::default()
             }),
         };
@@ -653,7 +708,7 @@ impl Workspace {
             title: title.to_string(),
             goal_id: Some(goal_id),
             order: Some(order),
-            now: Some(Timestamp::now()),
+            now: Some(self.clock.now()),
             ..Default::default()
         });
         let before = self.snapshot();
@@ -669,12 +724,12 @@ impl Workspace {
     }
 
     pub fn complete_tasks_bulk(&mut self, ids: &std::collections::HashSet<TaskId>) {
-        let updated = complete_tasks(&self.tasks, ids, &Timestamp::now());
+        let updated = complete_tasks(&self.tasks, ids, &self.clock.now());
         self.replace_tasks(updated, "Completed tasks");
     }
 
     pub fn reopen_tasks_bulk(&mut self, ids: &std::collections::HashSet<TaskId>) {
-        let updated = reopen_tasks(&self.tasks, ids, &Timestamp::now());
+        let updated = reopen_tasks(&self.tasks, ids, &self.clock.now());
         self.replace_tasks(updated, "Reopened tasks");
     }
 
@@ -806,7 +861,7 @@ impl Workspace {
             color: color.to_string(),
             icon: icon.to_string(),
             order: Some(order),
-            now: Some(Timestamp::now()),
+            now: Some(self.clock.now()),
         });
         let description = if kind == GoalKind::Season {
             format!("Added season goal “{name}”")
@@ -831,7 +886,7 @@ impl Workspace {
             include_milestones,
             include_tasks,
             order,
-            now: Timestamp::now(),
+            now: self.clock.now(),
         });
         let before = self.snapshot();
         upsert(&mut self.goals, result.goal.clone());
@@ -870,7 +925,7 @@ impl Workspace {
         } else {
             format!("Reopened “{}”", goal.name)
         };
-        let completed_at = if completed { Some(Timestamp::now()) } else { None };
+        let completed_at = if completed { Some(self.clock.now()) } else { None };
         self.save_goal(Goal { completed_at, ..goal }, &description);
     }
 
@@ -884,7 +939,7 @@ impl Workspace {
             tasks: self.tasks.clone(),
             milestones: self.milestones.clone(),
             blocks: self.blocks.clone(),
-            now: Timestamp::now(),
+            now: self.clock.now(),
         });
         let before = self.snapshot();
         self.goals = result.goals;
@@ -933,7 +988,7 @@ impl Workspace {
             due_date: None,
             completed_at: None,
             order: next_order(existing.iter().map(|item| item.order)),
-            now: Some(Timestamp::now()),
+            now: Some(self.clock.now()),
         });
         let before = self.snapshot();
         self.milestones.push(milestone.clone());
@@ -948,7 +1003,7 @@ impl Workspace {
         let completed_at = if milestone.completed_at.is_some() {
             None
         } else {
-            Some(Timestamp::now())
+            Some(self.clock.now())
         };
         let before = self.snapshot();
         upsert(
@@ -1051,7 +1106,7 @@ impl Workspace {
             return plan;
         }
         let plan = create_season_plan(CreateSeasonPlanInput {
-            now: Some(Timestamp::now()),
+            now: Some(self.clock.now()),
             ..Default::default()
         });
         self.season_plans = vec![plan.clone()];
@@ -1072,7 +1127,7 @@ impl Workspace {
     ) -> SeasonPlan {
         let before = self.snapshot();
         let plan = create_season_plan(CreateSeasonPlanInput {
-            now: Some(Timestamp::now()),
+            now: Some(self.clock.now()),
             step: Some(step),
             selected_goal_ids: Some(selected_goal_ids),
             keep_coach_memory: Some(keep_coach_memory),
@@ -1084,7 +1139,7 @@ impl Workspace {
     }
 
     pub fn sign_season_plan(&mut self, plan: &SeasonPlan) -> ApplySeasonPlanResult {
-        let now = Timestamp::now();
+        let now = self.clock.now();
         let start_date = if plan.start_date < self.today {
             self.today.clone()
         } else {
@@ -1111,7 +1166,7 @@ impl Workspace {
             return;
         };
         let before = self.snapshot();
-        let now = Timestamp::now();
+        let now = self.clock.now();
         upsert(
             &mut self.seasons,
             Season {
@@ -1132,7 +1187,7 @@ impl Workspace {
     ) -> Option<SeasonPlan> {
         let season = self.seasons.iter().find(|season| season.id == season_id).cloned()?;
         let before = self.snapshot();
-        let now = Timestamp::now();
+        let now = self.clock.now();
         upsert(
             &mut self.seasons,
             Season {
@@ -1173,7 +1228,7 @@ impl Workspace {
         handoff: &[GoalHandoffEntry],
         keep_coach_memory: bool,
     ) -> SeasonPlan {
-        let now = Timestamp::now();
+        let now = self.clock.now();
         let updated_goals = apply_goal_handoff(&self.goals, handoff, &now);
         let before = self.snapshot();
         self.goals = updated_goals;

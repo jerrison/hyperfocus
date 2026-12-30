@@ -204,6 +204,15 @@ impl Timestamp {
         Self(date.to_rfc3339_opts(SecondsFormat::Millis, true))
     }
 
+    pub fn from_millis(ms: i64) -> Self {
+        let date = DateTime::<Utc>::from_timestamp_millis(ms).unwrap_or_else(Utc::now);
+        Self::from_utc(date)
+    }
+
+    pub fn to_millis(&self) -> i64 {
+        self.to_utc().timestamp_millis()
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

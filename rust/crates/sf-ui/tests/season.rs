@@ -6,7 +6,7 @@ use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
 use sf_core::{
     create_local_store, seed_sample_data, CollectionName, GoalKind, MemoryStorageAdapter,
-    SeasonPlanStep, SeasonStatus, StorageAdapter, Timestamp, Workspace,
+    Clock, SeasonPlanStep, SeasonStatus, StorageAdapter, Workspace,
 };
 use sf_ui::state::{Route, SeasonFlow};
 use sf_ui::SfApp;
@@ -411,9 +411,9 @@ fn wrap_plan_failure_keeps_flow_open_and_retries_atomically() {
         calls: Arc::new(AtomicUsize::new(0)),
     };
     let store = create_local_store(adapter);
-    let today = sf_core::DateKey::new(TODAY).unwrap();
-    seed_sample_data(&store, &today, &Timestamp::now()).unwrap();
-    let ws = Workspace::open(store, today).unwrap();
+    let clock = fixed_clock(TODAY);
+    seed_sample_data(&store, &clock.today(), &clock.now()).unwrap();
+    let ws = Workspace::open_at(store, std::sync::Arc::new(clock)).unwrap();
     let mut h = harness_for(SfApp::new(ws));
     click(&mut h, "Season");
     let season = h
@@ -513,9 +513,9 @@ fn failed_initial_plan_flow_does_not_retry_every_frame() {
         calls: calls.clone(),
     };
     let store = create_local_store(adapter);
-    let today = sf_core::DateKey::new(TODAY).unwrap();
-    seed_sample_data(&store, &today, &Timestamp::now()).unwrap();
-    let ws = Workspace::open(store, today).unwrap();
+    let clock = fixed_clock(TODAY);
+    seed_sample_data(&store, &clock.today(), &clock.now()).unwrap();
+    let ws = Workspace::open_at(store, std::sync::Arc::new(clock)).unwrap();
     let mut app = SfApp::new(ws);
     app.ui.route = Route::Season;
     app.ui.season_flow = Some(SeasonFlow::Plan);

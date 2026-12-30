@@ -3,17 +3,22 @@
 
 use eframe::egui::*;
 use sf_core::{
-    active_season, add_days, today_key, GoalKind, MemoryStorageAdapter, Timestamp, Workspace,
+    active_season, add_days, today_key, ChimePhase, CommandOrigin, DesktopCommand, DesktopSettings,
+    DesktopStatus, DesktopTheme, FocusEvent, FocusTransition, GoalKind, MemoryStorageAdapter,
+    ReminderCandidateBlock, ReminderWindowData, SpotlightMode, SummaryOwner, Timestamp, Workspace,
 };
 use std::collections::HashSet;
 
+use crate::audio::{AudioBackend, AudioEngine};
 use crate::calendar;
+use crate::focus;
 use crate::icons::{icon, I};
 use crate::season;
-use crate::state::{now_secs, Route, SeasonFlow, UiState};
+use crate::state::{now_secs, Route, SeasonFlow, SummaryDraft, UiState};
 use crate::tasks;
 use crate::theme::{apply, install_fonts, Theme, W};
 use crate::widgets::*;
+use crate::windows;
 
 pub struct SfApp {
     pub ws: Workspace,
@@ -21,30 +26,437 @@ pub struct SfApp {
     pub fonts_installed: bool,
     pub ctx: Option<Context>,
     pub live_today: bool,
+    pub audio: AudioEngine,
+    pub detached_windows: bool,
 }
 
 impl SfApp {
-    pub fn new(ws: Workspace) -> Self {
+    pub fn new(mut ws: Workspace) -> Self {
         let today = ws.today.clone();
+        let mut ui = UiState::new(today);
+        let mut restored_summary = false;
+        if ws.open_focus_session().is_none() {
+            if let Some(latest) = ws
+                .latest_ended_session()
+                .filter(|session| session.summary_dismissed_at.is_none())
+            {
+                ui.focus.summary_session = Some(latest.id);
+                restored_summary = true;
+                if ws.desktop_settings.summary_owner == Some(SummaryOwner::Widget) {
+                    ui.focus.floating.visible = true;
+                }
+            }
+        }
+        if !restored_summary && ws.desktop_settings.summary_owner.is_some() {
+            let settings = DesktopSettings {
+                summary_owner: None,
+                ..ws.desktop_settings.clone()
+            };
+            ws.save_desktop_settings(settings);
+        }
         Self {
             ws,
-            ui: UiState::new(today),
+            ui,
             fonts_installed: false,
             ctx: None,
             live_today: false,
+            audio: AudioEngine::default(),
+            detached_windows: false,
         }
     }
 
     pub fn with_live_today(mut self) -> Self {
         self.live_today = true;
+        self.ws.clock = std::sync::Arc::new(sf_core::SystemClock);
         self
+    }
+
+    pub fn with_audio(mut self, backend: Box<dyn AudioBackend>) -> Self {
+        self.audio.set_backend(backend);
+        self
+    }
+
+    pub fn with_detached_windows(mut self) -> Self {
+        self.detached_windows = true;
+        self
+    }
+
+    pub fn focus_command(&mut self, command: DesktopCommand) {
+        let origin = match &command {
+            DesktopCommand::Finish { origin } => *origin,
+            _ => None,
+        };
+        let result = self.ws.execute_focus_command(command, None);
+        let started = result
+            .events
+            .iter()
+            .any(|event| matches!(event, FocusEvent::SessionStarted { .. }));
+        if started {
+            if let Some(previous) = self
+                .ws
+                .latest_ended_session()
+                .filter(|session| session.summary_dismissed_at.is_none())
+            {
+                self.ws.dismiss_session_summary(previous.id, None);
+            }
+            self.ui.focus.summary_draft = None;
+            self.ui.focus.summary_session = None;
+            self.ui.focus.reminder.current = None;
+            self.ui.focus.reminder.notice_shown = None;
+            self.clear_summary_owner();
+            let title = result
+                .session
+                .as_ref()
+                .and_then(|session| {
+                    session
+                        .label
+                        .clone()
+                        .or_else(|| session.block_id.and_then(|id| self.ws.block(id).map(|block| block.title.clone())))
+                        .or_else(|| session.task_id.and_then(|id| self.ws.task(id).map(|task| task.title.clone())))
+                })
+                .unwrap_or_else(|| "Focus".to_string());
+            self.ui.toast(format!("Focus started — {title}"));
+        }
+        if let Some(session_id) = result.summary_session_id {
+            self.ui.focus.summary_session = Some(session_id);
+            let owner = if origin == Some(CommandOrigin::Widget) {
+                SummaryOwner::Widget
+            } else {
+                SummaryOwner::Main
+            };
+            let settings = DesktopSettings {
+                summary_owner: Some(owner),
+                ..self.ws.desktop_settings.clone()
+            };
+            self.ws.save_desktop_settings(settings);
+            if owner == SummaryOwner::Widget {
+                self.ui.focus.summary_draft = None;
+            } else {
+                self.ui.focus.floating.visible = false;
+                self.ui.focus.floating.hover_expanded = false;
+            }
+        }
+        if result
+            .events
+            .iter()
+            .any(|event| matches!(event, FocusEvent::SummaryDismissed { .. }))
+        {
+            self.ui.focus.summary_draft = None;
+            self.ui.focus.summary_session = None;
+            self.clear_summary_owner();
+            if self.ws.open_focus_session().is_none() {
+                self.ui.focus.floating.visible = false;
+                self.ui.focus.floating.hover_expanded = false;
+            }
+        }
+        if result.changed {
+            if self.ui.focus.floating.mini != self.ws.focus_settings.widget_mini {
+                self.ui.focus.floating.mini = self.ws.focus_settings.widget_mini;
+                self.ui.focus.floating.hover_expanded = false;
+            }
+            let now_ms = self.ws.now().to_millis();
+            let theme = if self.ui.dark {
+                DesktopTheme::Dark
+            } else {
+                DesktopTheme::Light
+            };
+            self.ui.focus.snapshot = self.ws.desktop_snapshot(
+                self.ui.focus.summary_session,
+                theme,
+                now_ms,
+                self.ui.focus.floating.visible,
+            );
+            self.ui.focus.snapshot_at = now_ms;
+            self.audio.sync_music(&self.ws.music_settings);
+        }
+    }
+
+    pub fn start_focus_block(&mut self, block_id: sf_core::BlockId, occurrence_date: Option<sf_core::DateKey>) {
+        self.focus_command(DesktopCommand::StartBlock {
+            block_id,
+            occurrence_date,
+        });
+    }
+
+    pub fn start_focus_task(&mut self, task_id: sf_core::TaskId) {
+        self.focus_command(DesktopCommand::StartTask { task_id });
+    }
+
+    pub fn open_spotlight(&mut self, mode: SpotlightMode) {
+        self.ui.focus.spotlight.open(mode);
+    }
+
+    pub fn close_spotlight(&mut self) {
+        self.ui.focus.spotlight.close();
+    }
+
+    pub fn toggle_widget(&mut self) {
+        let visible = !self.ui.focus.floating.visible;
+        if !visible {
+            self.flush_floating_notes();
+        }
+        self.ui.focus.floating.visible = visible;
+        if visible {
+            self.ui.focus.floating.mini = self.ws.focus_settings.widget_mini;
+            self.ui.focus.floating.hover_expanded = false;
+        }
+    }
+
+    fn clear_summary_owner(&mut self) {
+        if self.ws.desktop_settings.summary_owner.is_some() {
+            let settings = DesktopSettings {
+                summary_owner: None,
+                ..self.ws.desktop_settings.clone()
+            };
+            self.ws.save_desktop_settings(settings);
+        }
+    }
+
+    pub fn flush_floating_notes(&mut self) {
+        self.ui.focus.floating.notes_deadline_ms = None;
+        if let Some((session_id, text)) = self.ui.focus.floating.notes_pending.take() {
+            self.focus_command(DesktopCommand::UpdateNotes { session_id, text });
+        }
+    }
+
+    pub fn show_main(&mut self) {
+        self.close_spotlight();
+        if let Some(ctx) = &self.ctx {
+            ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+        }
+    }
+
+    pub fn dismiss_block_reminder(&mut self, block_id: sf_core::BlockId, start_ms: i64) {
+        let key = sf_core::reminder_dismiss_key(&block_id.to_string(), start_ms);
+        self.focus_command(DesktopCommand::DismissReminder { key });
+        self.ui.focus.reminder.current = None;
+    }
+
+    pub fn open_notice(&mut self, notice_id: sf_core::NoticeId, route: Option<&str>) {
+        self.focus_command(DesktopCommand::MarkNoticeRead { notice_id });
+        self.ui.focus.reminder.current = None;
+        self.ui.focus.reminder.notice_shown = None;
+        if let Some(route) = route {
+            match route.split('?').next().unwrap_or(route) {
+                "/focus" => self.ui.route = Route::Focus,
+                "/journal" => self.ui.route = Route::Journal,
+                "/tasks" => self.ui.route = Route::Tasks,
+                "/season" => self.ui.route = Route::Season,
+                "/" | "" => self.ui.route = Route::Calendar,
+                _ => {}
+            }
+            self.show_main();
+        }
+    }
+
+    pub fn tick_focus(&mut self, now: Timestamp) {
+        let now_ms = now.to_millis();
+        if self
+            .ui
+            .focus
+            .floating
+            .notes_deadline_ms
+            .is_some_and(|deadline| now_ms >= deadline)
+        {
+            self.flush_floating_notes();
+        }
+        let theme = if self.ui.dark {
+            DesktopTheme::Dark
+        } else {
+            DesktopTheme::Light
+        };
+        let tick = self.ws.tick_focus(Some(now.clone()));
+        let style = self.ws.focus_settings.chime_style;
+        let break_started = tick.transition == Some(FocusTransition::BreakStarted);
+        if break_started {
+            self.audio.play_chime(style, ChimePhase::FocusEnd);
+        }
+        let key = sf_core::break_chime_key(tick.session.as_ref(), now_ms);
+        if break_started {
+            if key.is_some() {
+                self.ui.focus.last_break_chime_key = key;
+            }
+        } else if !self.ui.focus.chime_initialized {
+            self.ui.focus.last_break_chime_key = key;
+        } else if let Some(key) = key {
+            if self.ui.focus.last_break_chime_key.as_deref() != Some(key.as_str()) {
+                self.ui.focus.last_break_chime_key = Some(key);
+                self.audio.play_chime(style, ChimePhase::BreakEnd);
+            }
+        }
+        self.ui.focus.chime_initialized = true;
+
+        let snapshot = self.ws.desktop_snapshot(
+            self.ui.focus.summary_session,
+            theme,
+            now_ms,
+            self.ui.focus.floating.visible,
+        );
+        self.ui.focus.snapshot = snapshot.clone();
+        self.ui.focus.snapshot_at = now_ms;
+        self.ui.focus.reminder_now_ms = now_ms;
+
+        if let Some(session_id) = snapshot.session_id {
+            if self.ui.focus.auto_shown_session != Some(session_id) {
+                self.ui.focus.auto_shown_session = Some(session_id);
+                if self.ws.focus_settings.auto_show_widget {
+                    self.ui.focus.floating.visible = true;
+                    self.ui.focus.floating.mini = self.ws.focus_settings.widget_mini;
+                    self.ui.focus.floating.hover_expanded = false;
+                    self.ui.focus.floating.expanded = false;
+                    self.ui.focus.floating.station_menu_open = false;
+                }
+            }
+            if let Some(block_id) = snapshot.current_task.as_ref().and_then(|task| task.block_id) {
+                let raw = block_id.to_string();
+                let dismissed_today = self.ws.reminder_settings.dismissed.day == self.ws.today
+                    && self
+                        .ws
+                        .reminder_settings
+                        .dismissed
+                        .keys
+                        .iter()
+                        .any(|item| item == &raw);
+                if !dismissed_today {
+                    self.ws.dismiss_reminder(&raw, Some(now.clone()));
+                }
+            }
+        } else {
+            self.ui.focus.auto_shown_session = None;
+        }
+
+        if snapshot.summary.is_none() && self.ui.focus.summary_session.is_some() {
+            self.ui.focus.summary_session = None;
+            self.ui.focus.summary_draft = None;
+            self.clear_summary_owner();
+        }
+        match &snapshot.summary {
+            Some(summary) => {
+                if self
+                    .ui
+                    .focus
+                    .summary_draft
+                    .as_ref()
+                    .is_none_or(|draft| draft.session_id != summary.session_id)
+                {
+                    self.ui.focus.summary_draft = Some(SummaryDraft::from_summary(summary));
+                }
+            }
+            None => self.ui.focus.summary_draft = None,
+        }
+
+        self.evaluate_reminder(now, theme);
+        self.audio.sync_music(&self.ws.music_settings);
+    }
+
+    fn evaluate_reminder(&mut self, now: Timestamp, theme: DesktopTheme) {
+        let now_ms = now.to_millis();
+        let today = self.ws.today.clone();
+        let snapshot = self.ui.focus.snapshot.clone();
+        let rolled = sf_core::rollover_dismissed(&self.ws.reminder_settings.dismissed, &today);
+        let dismissed: HashSet<String> = rolled.keys.into_iter().collect();
+        let candidates: Vec<ReminderCandidateBlock> = snapshot
+            .remaining_blocks
+            .iter()
+            .map(|block| ReminderCandidateBlock {
+                block_id: block.block_id.to_string(),
+                start_ms: block.start_ms,
+                kind: Some(block.kind.reminder_kind()),
+            })
+            .collect();
+        let candidate = if self.ws.reminder_settings.enabled {
+            sf_core::pick_reminder_candidate(
+                &candidates,
+                |candidate| candidate.block_id.as_str(),
+                |candidate| candidate.start_ms,
+                self.ws.reminder_settings.lead_seconds,
+                now_ms,
+                &dismissed,
+            )
+        } else {
+            None
+        };
+        if let Some(candidate) = candidate {
+            if let Some(block) = snapshot
+                .remaining_blocks
+                .iter()
+                .find(|block| block.block_id.to_string() == candidate.block_id)
+            {
+                self.ui.focus.reminder.current = Some(ReminderWindowData::Block(sf_core::BlockReminderData {
+                    block_id: block.block_id,
+                    title: block.task_title.clone(),
+                    color: block.goal_color.clone(),
+                    goal_name: None,
+                    goal_icon: None,
+                    block_kind: block.kind.reminder_kind(),
+                    start_ms: block.start_ms,
+                    lead_seconds: self.ws.reminder_settings.lead_seconds,
+                    theme,
+                    session_running: snapshot.status != DesktopStatus::Idle,
+                }));
+                return;
+            }
+        }
+        if let Some(ReminderWindowData::Notice(current)) = &self.ui.focus.reminder.current {
+            let active_id = current.id;
+            let shown_at = self
+                .ui
+                .focus
+                .reminder
+                .notice_shown
+                .filter(|(id, _)| *id == active_id)
+                .map(|(_, at)| at)
+                .unwrap_or(now_ms);
+            let read = self
+                .ws
+                .notices
+                .iter()
+                .find(|notice| notice.id == active_id)
+                .is_none_or(|notice| notice.read_at.is_some());
+            if read || now_ms.saturating_sub(shown_at) >= sf_core::NOTICE_LINGER_MS {
+                self.ui.focus.reminder.seen_notices.insert(active_id);
+                self.ui.focus.reminder.current = None;
+                self.ui.focus.reminder.notice_shown = None;
+            } else {
+                return;
+            }
+        }
+        let notice = self
+            .ws
+            .notices
+            .iter()
+            .filter(|notice| notice.read_at.is_none() && !self.ui.focus.reminder.seen_notices.contains(&notice.id))
+            .min_by(|a, b| {
+                a.created_at
+                    .as_str()
+                    .cmp(b.created_at.as_str())
+                    .then_with(|| a.id.to_string().cmp(&b.id.to_string()))
+            })
+            .cloned();
+        if let Some(notice) = notice {
+            let cta = sf_core::reminder_data_cta_label(notice.notice_type, notice.route.as_deref());
+            self.ui.focus.reminder.notice_shown = Some((notice.id, now_ms));
+            self.ui.focus.reminder.current = Some(ReminderWindowData::Notice(sf_core::NoticeReminderData {
+                id: notice.id,
+                notice_type: notice.notice_type,
+                title: notice.title.clone(),
+                body: notice.body.clone(),
+                cta_label: cta,
+                route: notice.route.clone(),
+                theme,
+            }));
+        } else {
+            self.ui.focus.reminder.current = None;
+            self.ui.focus.reminder.notice_shown = None;
+        }
     }
 
     pub fn refresh_today(&mut self) {
         if !self.live_today {
             return;
         }
-        let today = today_key();
+        let today = self.ws.clock.today();
         if today != self.ws.today {
             let previous = self.ws.today.clone();
             self.ws.today = today.clone();
@@ -81,6 +493,8 @@ impl SfApp {
         }
         let t = Theme::new(self.ui.dark);
         apply(ctx, &t);
+        let now = self.ws.now();
+        self.tick_focus(now);
         self.ui.hour_height = self.ws.calendar_settings.hour_height as f32;
         self.refresh_hover_from_pointer(ctx);
         self.handle_global_shortcuts(ctx);
@@ -101,6 +515,14 @@ impl SfApp {
         calendar::render_scope_dialog(self, ctx, &t);
         self.render_goal_dialogs(ctx, &t);
         season::render_season_flows(self, ctx, &t);
+        focus::render_summary_modal(self, ctx, &t);
+        if self.detached_windows {
+            self.render_detached_windows(ctx, &t);
+        } else {
+            windows::floating_window(self, ctx, &t);
+            windows::reminder_window(self, ctx, &t);
+            windows::spotlight_window(self, ctx, &t);
+        }
         if let Some(error) = self.ws.take_error() {
             self.ui.toast(format!("Couldn't save that change: {error}"));
         }
@@ -108,6 +530,9 @@ impl SfApp {
         if let Some(toast) = &self.ui.toast {
             let remaining = (toast.until - now_secs()).max(0.05);
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
+        }
+        if self.live_today && self.ui.focus.snapshot.status != DesktopStatus::Idle {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         self.ui.text_focus = ctx.memory(|memory| memory.focused().is_some());
     }
@@ -155,6 +580,14 @@ impl SfApp {
     }
 
     fn render_shell(&mut self, ctx: &Context, t: &Theme) {
+        if self.ui.focus.snapshot.status != DesktopStatus::Idle {
+            TopBottomPanel::top("focus-bar")
+                .exact_height(44.0)
+                .frame(Frame::new().fill(t.bg))
+                .show(ctx, |ui| {
+                    focus::focus_bar(self, ui, t);
+                });
+        }
         TopBottomPanel::top("topbar")
             .exact_height(44.0)
             .frame(Frame::new().fill(t.bg))
@@ -179,6 +612,7 @@ impl SfApp {
                             Route::Season => season::season_page(self, ui, t),
                             Route::Toolkit => placeholder_page(ui, t, "Toolkit", "Extensions, loops and integrations land in a later Rust slice."),
                             Route::Journal => placeholder_page(ui, t, "Journal", "Journal entries land in a later Rust slice."),
+                            Route::Focus => focus::focus_page(self, ui, t),
                         }
                     });
                 });
@@ -338,6 +772,7 @@ impl SfApp {
             (Route::Toolkit, "Toolkit", I::Toolbox),
             (Route::Tasks, "Tasks", I::Task),
             (Route::Journal, "Journal", I::Book),
+            (Route::Focus, "Focus", I::Timer),
         ];
         for (route, label, icon_id) in nav_items {
             let active = self.ui.route == route;
@@ -669,8 +1104,8 @@ impl SfApp {
         let (modifiers, keys) = ctx.input(|i| {
             let keys: Vec<Key> = [
                 Key::Z, Key::B, Key::C, Key::V, Key::D, Key::W, Key::M, Key::T, Key::U, Key::P, Key::F,
-                Key::Enter, Key::Backspace, Key::Delete, Key::Escape, Key::Questionmark, Key::Slash,
-                Key::Comma, Key::J, Key::ArrowLeft, Key::ArrowRight,
+                Key::A, Key::J, Key::S, Key::Enter, Key::Backspace, Key::Delete, Key::Escape,
+                Key::Questionmark, Key::Slash, Key::Comma, Key::ArrowLeft, Key::ArrowRight,
             ]
             .into_iter()
             .filter(|key| i.key_pressed(*key))
@@ -678,6 +1113,41 @@ impl SfApp {
             (i.modifiers, keys)
         });
         if keys.is_empty() {
+            return;
+        }
+        if modifiers.command && !modifiers.alt && modifiers.shift {
+            let mut handled = false;
+            for key in &keys {
+                match key {
+                    Key::A => {
+                        self.open_spotlight(SpotlightMode::Task);
+                        handled = true;
+                    }
+                    Key::J => {
+                        self.open_spotlight(SpotlightMode::Journal);
+                        handled = true;
+                    }
+                    Key::C => {
+                        self.open_spotlight(SpotlightMode::Coach);
+                        handled = true;
+                    }
+                    Key::F => {
+                        self.toggle_widget();
+                        handled = true;
+                    }
+                    Key::S => {
+                        self.show_main();
+                        handled = true;
+                    }
+                    _ => {}
+                }
+            }
+            if handled {
+                return;
+            }
+        }
+        if modifiers.command && modifiers.ctrl && !modifiers.shift && keys.contains(&Key::C) {
+            self.open_spotlight(SpotlightMode::Coach);
             return;
         }
         if self.ui.menu.is_some() && keys.contains(&Key::Escape) && !self.ui.is_modal_open() {
@@ -769,7 +1239,7 @@ impl SfApp {
             ui.label(rt("Keyboard shortcuts", 20.0, W::S, t.fg));
             ui.label(rt("In-app shortcuts work while Superfocus is focused.", 11.0, W::R, t.muted));
             ui.add_space(6.0);
-            let sections: [(&str, &[(&str, &str)]); 3] = [
+            let sections: [(&str, &[(&str, &str)]); 4] = [
                 (
                     "Navigation",
                     &[
@@ -788,6 +1258,16 @@ impl SfApp {
                         ("?", "Show keyboard shortcuts"),
                         ("⌘B", "Toggle side panel"),
                         ("Esc", "Close / clear selection"),
+                    ],
+                ),
+                (
+                    "Focus",
+                    &[
+                        ("⌘⇧A", "Quick-schedule spotlight"),
+                        ("⌘⇧J", "New journal note"),
+                        ("⌘⇧C", "Ask coach"),
+                        ("⌘⇧F", "Toggle floating timer"),
+                        ("⌘⇧S", "Show main window"),
                     ],
                 ),
                 (
@@ -839,6 +1319,155 @@ impl SfApp {
         }
     }
 
+    fn render_detached_windows(&mut self, ctx: &Context, t: &Theme) {
+        if self.ui.focus.floating.visible {
+            let snapshot = self.ui.focus.snapshot.clone();
+            let floating = self.ui.focus.floating.clone();
+            let running = snapshot.status != DesktopStatus::Idle;
+            let bubble = floating.mini
+                && running
+                && !floating.hover_expanded
+                && !snapshot.block_ended
+                && snapshot.summary.is_none();
+            let width = if bubble {
+                96.0
+            } else {
+                (sf_core::clamp_widget_width(floating.width as f64, sf_core::WIDGET_MIN_WIDTH) + 28.0) as f32
+            };
+            let work = work_area(ctx);
+            let height: f64 = if bubble {
+                96.0
+            } else if snapshot.summary.is_some() {
+                640.0
+            } else if floating.expanded {
+                520.0
+            } else {
+                360.0
+            };
+            let height = height.min((work.height - 48.0).max(120.0)) as f32;
+            let desired = floating.pos.map(|pos| (pos.x as f64, pos.y as f64)).unwrap_or_else(|| {
+                let point = sf_core::default_widget_position(work, width as f64);
+                (point.x, point.y)
+            });
+            let fit = sf_core::fit_on_screen(
+                sf_core::Rect {
+                    x: desired.0,
+                    y: desired.1,
+                    width: width as f64,
+                    height: height as f64,
+                },
+                work,
+            );
+            if floating.pos.is_none() || (fit.x - desired.0).abs() > 0.5 || (fit.y - desired.1).abs() > 0.5 {
+                self.ui.focus.floating.pos = Some(pos2(fit.x as f32, fit.y as f32));
+            }
+            let viewport = ViewportBuilder::default()
+                .with_title("Superfocus Timer")
+                .with_inner_size([width, height])
+                .with_position(pos2(fit.x as f32, fit.y as f32))
+                .with_decorations(false)
+                .with_always_on_top()
+                .with_resizable(false)
+                .with_transparent(true);
+            ctx.show_viewport_immediate(
+                ViewportId::from_hash_of("superfocus-floating"),
+                viewport,
+                |ctx, _class| {
+                    let t = Theme::new(self.ui.dark);
+                    apply(ctx, &t);
+                    if let Some(rect) = ctx.input(|input| input.viewport().inner_rect) {
+                        if (rect.width() - width).abs() > 0.5 || (rect.height() - height).abs() > 0.5 {
+                            ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(width, height)));
+                        }
+                    }
+                    CentralPanel::default()
+                        .frame(Frame::new().fill(Color32::TRANSPARENT))
+                        .show(ctx, |ui| {
+                            windows::floating_viewport(self, ui, &t);
+                        });
+                },
+            );
+        }
+        if self.ui.focus.spotlight.open {
+            let width = windows::spotlight_viewport_width(self.ui.focus.spotlight.mode);
+            let height = 360.0;
+            let work = work_area(ctx);
+            let point = sf_core::spotlight_position(work, width as f64);
+            let viewport = ViewportBuilder::default()
+                .with_title("Spotlight")
+                .with_inner_size([width, height])
+                .with_position(pos2(point.x as f32, point.y as f32))
+                .with_decorations(false)
+                .with_always_on_top()
+                .with_transparent(true);
+            ctx.show_viewport_immediate(
+                ViewportId::from_hash_of("superfocus-spotlight"),
+                viewport,
+                |ctx, _class| {
+                    let t = Theme::new(self.ui.dark);
+                    apply(ctx, &t);
+                    if let Some(rect) = ctx.input(|input| input.viewport().inner_rect) {
+                        if (rect.width() - width).abs() > 0.5 || (rect.height() - height).abs() > 0.5 {
+                            ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(width, height)));
+                        }
+                    }
+                    if let Some(rect) = ctx.input(|input| input.viewport().outer_rect) {
+                        if (rect.min.x - point.x as f32).abs() > 0.5 || (rect.min.y - point.y as f32).abs() > 0.5 {
+                            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(point.x as f32, point.y as f32)));
+                        }
+                    }
+                    CentralPanel::default()
+                        .frame(Frame::new().fill(Color32::TRANSPARENT))
+                        .show(ctx, |ui| {
+                            windows::spotlight_viewport(self, ui, &t);
+                        });
+                },
+            );
+        }
+        if self.ui.focus.reminder.current.is_some() {
+            let width = (sf_core::REMINDER_WIDTH + 24.0) as f32;
+            let height = 140.0;
+            let work = work_area(ctx);
+            let timer_bounds = if self.ui.focus.floating.visible {
+                self.ui.focus.floating.pos.map(|pos| sf_core::Rect {
+                    x: pos.x as f64,
+                    y: pos.y as f64,
+                    width: self.ui.focus.floating.width as f64,
+                    height: sf_core::COMPACT_HEIGHT,
+                })
+            } else {
+                None
+            };
+            let point = sf_core::reminder_window_position(work, width as f64, height as f64, timer_bounds);
+            let viewport = ViewportBuilder::default()
+                .with_title("Reminder")
+                .with_inner_size([width, height])
+                .with_position(pos2(point.x as f32, point.y as f32))
+                .with_decorations(false)
+                .with_always_on_top()
+                .with_transparent(true);
+            ctx.show_viewport_immediate(
+                ViewportId::from_hash_of("superfocus-reminder"),
+                viewport,
+                |ctx, _class| {
+                    let t = Theme::new(self.ui.dark);
+                    apply(ctx, &t);
+                    if let Some(rect) = ctx.input(|input| input.viewport().outer_rect) {
+                        if (rect.min.x - point.x as f32).abs() > 0.5 || (rect.min.y - point.y as f32).abs() > 0.5 {
+                            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(point.x as f32, point.y as f32)));
+                        }
+                    }
+                    CentralPanel::default()
+                        .frame(Frame::new().fill(Color32::TRANSPARENT))
+                        .show(ctx, |ui| {
+                            windows::reminder_viewport(self, ui, &t);
+                        });
+                },
+            );
+        }
+        let _ = t;
+    }
+
     fn render_toast(&mut self, ctx: &Context, t: &Theme) {
         let Some(toast) = self.ui.toast.clone() else {
             return;
@@ -860,6 +1489,20 @@ impl SfApp {
                         ui.label(rt(toast.text.clone(), 12.0, W::M, t.on_primary));
                     });
             });
+    }
+}
+
+fn work_area(ctx: &Context) -> sf_core::Rect {
+    let screen = ctx.screen_rect();
+    let monitor = ctx.input(|input| input.viewport().monitor_size);
+    let width = monitor.map(|size| size.x).filter(|width| *width > 0.0).unwrap_or(screen.width());
+    let height = monitor.map(|size| size.y).filter(|height| *height > 0.0).unwrap_or(screen.height());
+    let top = 25.0_f32.min(height * 0.05);
+    sf_core::Rect {
+        x: 0.0,
+        y: top as f64,
+        width: width as f64,
+        height: (height - top) as f64,
     }
 }
 

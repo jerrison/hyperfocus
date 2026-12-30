@@ -923,7 +923,7 @@ pub fn render_time_grid(
         if !dates.contains(&today) {
             // no now line
         } else {
-            let now = chrono::Local::now();
+            let now = app.ws.now().to_datetime().with_timezone(&chrono::Local);
             use chrono::Timelike;
             let seconds_until_next_minute = 60u64.saturating_sub(now.second() as u64).max(1);
             ui.ctx()

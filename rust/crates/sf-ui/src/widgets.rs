@@ -347,6 +347,32 @@ pub enum Look {
 }
 
 pub fn button(ui: &mut Ui, t: &Theme, i: Option<I>, text: &str, look: Look, size: Vec2, enabled: bool) -> Response {
+    button_impl(ui, t, i, text, None, look, size, enabled)
+}
+
+pub fn button_labeled(
+    ui: &mut Ui,
+    t: &Theme,
+    i: Option<I>,
+    text: &str,
+    label: &str,
+    look: Look,
+    size: Vec2,
+    enabled: bool,
+) -> Response {
+    button_impl(ui, t, i, text, Some(label), look, size, enabled)
+}
+
+fn button_impl(
+    ui: &mut Ui,
+    t: &Theme,
+    i: Option<I>,
+    text: &str,
+    label: Option<&str>,
+    look: Look,
+    size: Vec2,
+    enabled: bool,
+) -> Response {
     let g = ui.painter().layout_no_wrap(
         text.to_string(),
         font(if size.y >= 36.0 { 14.0 } else { 12.0 }, W::M),
@@ -410,7 +436,7 @@ pub fn button(ui: &mut Ui, t: &Theme, i: Option<I>, text: &str, look: Look, size
         g,
         fg,
     );
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, text));
+    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, label.unwrap_or(text)));
     if enabled {
         r.on_hover_cursor(CursorIcon::PointingHand)
     } else {
