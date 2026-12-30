@@ -120,6 +120,10 @@ pub fn timestamp_for_in<Tz: TimeZone>(timezone: &Tz, date_key: &DateKey, minutes
     Timestamp::from_utc(instant)
 }
 
+pub fn timestamp_minutes_of_day(timestamp: &Timestamp) -> f64 {
+    minutes_of_day(timestamp.to_datetime().with_timezone(&Local))
+}
+
 pub fn minutes_between(start_time: &Timestamp, end_time: &Timestamp) -> f64 {
     let start = start_time.to_datetime().timestamp_millis();
     let end = end_time.to_datetime().timestamp_millis();
