@@ -15,7 +15,7 @@ fn navigation_rail_routes_and_inline_goal_add() {
     assert!(h.query_by_label_contains("Extensions, loops and integrations").is_some());
     click(&mut h, "Journal");
     assert_eq!(h.state().ui.route, Route::Journal);
-    assert!(h.query_by_label_contains("Journal entries land").is_some());
+    assert!(h.query_by_label("New journal entry").is_some());
     click(&mut h, "Tasks");
     assert_eq!(h.state().ui.route, Route::Tasks);
     assert!(h.query_by_label("Show completed").is_some());
@@ -104,7 +104,8 @@ fn user_menu_theme_toggle_and_placeholders() {
     click(&mut h, "Menu — Friend");
     click(&mut h, "Brain dump");
     assert_eq!(h.state().ui.route, Route::Journal);
-    assert!(h.state().ui.toast.as_ref().is_some_and(|toast| toast.text.contains("Brain dump")));
+    assert!(h.state().ui.journal.braindump_open);
+    assert!(h.query_by_label("Brain dump text").is_some());
 
     click(&mut h, "Menu — Friend");
     click(&mut h, "Import tasks");

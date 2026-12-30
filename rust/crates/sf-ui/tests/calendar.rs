@@ -486,14 +486,14 @@ fn all_day_and_stack_rows() {
     assert_eq!(h.state().ui.route, Route::Tasks);
     assert_eq!(h.state().ui.selected_task_id, Some(paperwork.id));
 
-    // Journal chip shows when enabled and opens Journal placeholder.
+    // Journal chip shows when enabled and opens the Journal composer.
     click(&mut h, "Week");
     h.state_mut().ws.journal_entries[0].show_on_calendar = true;
     h.run();
     h.get_by_label_contains("Season kickoff").click();
     h.run();
     assert_eq!(h.state().ui.route, Route::Journal);
-    assert!(h.query_by_label_contains("Journal entries land").is_some());
+    assert!(h.query_by_label_contains("New journal entry").is_some());
 }
 
 #[test]

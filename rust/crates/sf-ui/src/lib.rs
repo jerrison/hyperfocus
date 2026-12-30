@@ -8,6 +8,7 @@ pub mod focus;
 pub mod goals;
 pub mod grid;
 pub mod icons;
+pub mod journal;
 pub mod season;
 pub mod shield;
 pub mod state;

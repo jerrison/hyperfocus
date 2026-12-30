@@ -777,10 +777,15 @@ pub fn dropdown_enabled(
         Stroke::new(1.0, t.border),
         StrokeKind::Inside,
     );
+    let display = options
+        .iter()
+        .find(|(value, _)| value == current)
+        .map(|(_, text)| text.as_str())
+        .unwrap_or(current);
     put_cut(
         ui.painter(),
         pos2(rect.left() + 8.0, rect.center().y),
-        current,
+        display,
         12.0,
         W::R,
         if enabled { t.fg } else { t.disabled },
@@ -793,7 +798,7 @@ pub fn dropdown_enabled(
         13.0,
         if enabled { t.muted } else { t.disabled },
     );
-    let accessible = format!("{label}: {current}");
+    let accessible = format!("{label}: {display}");
     r.widget_info(|| WidgetInfo::labeled(WidgetType::ComboBox, enabled, &accessible));
     if !enabled {
         return None;

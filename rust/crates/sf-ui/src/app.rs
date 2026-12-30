@@ -13,6 +13,8 @@ use crate::audio::{AudioBackend, AudioEngine};
 use crate::calendar;
 use crate::focus;
 use crate::icons::{icon, I};
+use crate::journal;
+use crate::journal::{JournalHost, UnavailableJournalHost};
 use crate::season;
 use crate::state::{now_secs, Route, SeasonFlow, SettingsTab, SummaryDraft, UiState};
 use crate::tasks;
@@ -27,6 +29,7 @@ pub struct SfApp {
     pub ctx: Option<Context>,
     pub live_today: bool,
     pub audio: AudioEngine,
+    pub journal_host: Box<dyn JournalHost>,
     pub detached_windows: bool,
 }
 
@@ -61,6 +64,7 @@ impl SfApp {
             ctx: None,
             live_today: false,
             audio: AudioEngine::default(),
+            journal_host: Box::new(UnavailableJournalHost),
             detached_windows: false,
         }
     }
@@ -615,7 +619,7 @@ impl SfApp {
                             Route::Tasks => tasks::tasks_page(self, ui, t),
                             Route::Season => season::season_page(self, ui, t),
                             Route::Toolkit => placeholder_page(ui, t, "Toolkit", "Extensions, loops and integrations land in a later Rust slice."),
-                            Route::Journal => placeholder_page(ui, t, "Journal", "Journal entries land in a later Rust slice."),
+                            Route::Journal => journal::journal_page(self, ui, t),
                             Route::Focus => focus::focus_page(self, ui, t),
                         }
                     });
@@ -890,7 +894,7 @@ impl SfApp {
                     ui.separator();
                     if menu_item(ui, t, I::Book, "Brain dump", "", false, false) {
                         self.ui.route = Route::Journal;
-                        self.ui.toast("Brain dump lands in a later Rust slice.");
+                        self.ui.journal.braindump_open = true;
                         ui.close_menu();
                     }
                     if menu_item(ui, t, I::Task, "Import tasks", "", false, false) {
