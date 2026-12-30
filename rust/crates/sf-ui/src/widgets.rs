@@ -6,7 +6,7 @@ use chrono::Datelike;
 use eframe::egui::*;
 use sf_core::{
     add_days, add_months, from_date_key, is_same_month, month_grid_keys_on, start_of_week_on,
-    DateKey, WeekStart,
+    try_add_days, DateKey, WeekStart,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -97,8 +97,14 @@ pub fn visible_dates(view: CalendarViewKind, current_date: &DateKey, week_starts
     match view {
         CalendarViewKind::Day => vec![current_date.clone()],
         CalendarViewKind::Week => {
-            let start = start_of_week_on(current_date, week_starts_on);
-            (0..7).map(|index| add_days(&start, index)).collect()
+            let mut dates = vec![start_of_week_on(current_date, week_starts_on)];
+            while dates.len() < 7 {
+                let Some(next) = try_add_days(dates.last().expect("non-empty"), 1) else {
+                    break;
+                };
+                dates.push(next);
+            }
+            dates
         }
         CalendarViewKind::Month => month_grid_keys_on(current_date, week_starts_on),
     }
@@ -940,6 +946,18 @@ mod tests {
         assert_eq!(shift_date(CalendarViewKind::Day, &key, 1).as_str(), "2026-12-24");
         assert_eq!(shift_date(CalendarViewKind::Week, &key, -1).as_str(), "2026-12-16");
         assert_eq!(shift_date(CalendarViewKind::Month, &key, 1).as_str(), "2027-01-23");
+    }
+
+    #[test]
+    fn week_dates_and_month_shift_stay_valid_near_bounds() {
+        let max = DateKey::new("9999-12-31").unwrap();
+        let week = visible_dates(CalendarViewKind::Week, &max, WeekStart::Monday);
+        assert!(!week.is_empty());
+        assert!(week.windows(2).all(|pair| pair[0] < pair[1]), "week dates must not duplicate: {week:?}");
+        assert!(week.iter().all(|key| DateKey::new(key.as_str()).is_ok()));
+        assert_eq!(shift_date(CalendarViewKind::Month, &max, 1).as_str(), "9999-12-31");
+        let min = DateKey::new("0000-01-01").unwrap();
+        assert_eq!(shift_date(CalendarViewKind::Month, &min, -1).as_str(), "0000-01-01");
     }
 
     #[test]

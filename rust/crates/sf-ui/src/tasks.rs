@@ -194,7 +194,7 @@ fn render_bulk_bar(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                     .selected_task_id
                     .is_some_and(|selected| ids.contains(&selected))
                 {
-                    app.ui.selected_task_id = None;
+                    app.ui.close_task_detail();
                 }
                 app.ui.selected_task_ids.clear();
                 app.ui.toast(format!(
@@ -901,7 +901,7 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let (rect, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
                             if icon_btn(ui, rect, "close-task-detail", I::Close, 14.0, t, "Close task detail").clicked() {
-                                app.ui.selected_task_id = None;
+                                app.ui.close_task_detail();
                             }
                         });
                     });
@@ -1194,8 +1194,7 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                                 latest_recurrence_state(app, task.id);
                                             if ui.input(|i| i.key_pressed(Key::Escape)) {
                                                 app.ui.task_interval = base.interval.to_string();
-                                            } else if let Ok(value) = interval.trim().parse::<u32>() {
-                                                let value = value.clamp(1, 52);
+                                            } else if let Some(value) = parse_interval_input(&interval) {
                                                 if value == base.interval {
                                                     app.ui.task_interval = value.to_string();
                                                 } else {
@@ -1573,7 +1572,7 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                     if button(ui, t, Some(I::Trash), "Delete task", Look::Danger, vec2(330.0, 32.0), true).clicked() {
                         let ids: HashSet<TaskId> = [task.id].into_iter().collect();
                         app.ws.delete_tasks_bulk(&ids);
-                        app.ui.selected_task_id = None;
+                        app.ui.close_task_detail();
                         app.ui.toast("Deleted task.");
                     }
                 });
@@ -1594,6 +1593,14 @@ fn draw_meta(painter: &Painter, center_y: f32, meta_x: &mut f32, text: &str, col
     let clipped = cut(painter, text, font(11.0, W::R), col, max, 1);
     let h = clipped.size().y;
     painter.galley(pos2(*meta_x, center_y - h / 2.0), clipped, col);
+}
+
+fn parse_interval_input(text: &str) -> Option<u32> {
+    let parsed = text.trim().parse::<f64>().ok()?;
+    if !parsed.is_finite() || parsed < 1.0 {
+        return None;
+    }
+    Some(parsed.round().min(52.0) as u32)
 }
 
 fn build_rule(

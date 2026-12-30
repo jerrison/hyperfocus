@@ -11,7 +11,7 @@ use sf_core::{
 use sf_ui::state::{Route, SeasonFlow};
 use sf_ui::SfApp;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 fn click_nth(h: &mut Harness<'_, SfApp>, label: &str, index: usize) {
@@ -357,6 +357,7 @@ fn restart_flow_handoff_and_cancel() {
 struct FailingAdapter {
     inner: Arc<MemoryStorageAdapter>,
     fail: Arc<AtomicBool>,
+    calls: Arc<AtomicUsize>,
 }
 
 impl StorageAdapter for FailingAdapter {
@@ -393,6 +394,7 @@ impl StorageAdapter for FailingAdapter {
         &self,
         collections: &BTreeMap<CollectionName, Vec<serde_json::Value>>,
     ) -> sf_core::Result<()> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
         if self.fail.load(Ordering::SeqCst) {
             return Err(sf_core::CoreError::Io("disk full".into()));
         }
@@ -406,6 +408,7 @@ fn wrap_plan_failure_keeps_flow_open_and_retries_atomically() {
     let adapter = FailingAdapter {
         inner: Arc::new(MemoryStorageAdapter::new()),
         fail: fail.clone(),
+        calls: Arc::new(AtomicUsize::new(0)),
     };
     let store = create_local_store(adapter);
     let today = sf_core::DateKey::new(TODAY).unwrap();
@@ -498,6 +501,41 @@ fn wrap_plan_failure_keeps_flow_open_and_retries_atomically() {
             .status,
         SeasonStatus::Completed
     );
+}
+
+#[test]
+fn failed_initial_plan_flow_does_not_retry_every_frame() {
+    let fail = Arc::new(AtomicBool::new(true));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let adapter = FailingAdapter {
+        inner: Arc::new(MemoryStorageAdapter::new()),
+        fail: fail.clone(),
+        calls: calls.clone(),
+    };
+    let store = create_local_store(adapter);
+    let today = sf_core::DateKey::new(TODAY).unwrap();
+    seed_sample_data(&store, &today, &Timestamp::now()).unwrap();
+    let ws = Workspace::open(store, today).unwrap();
+    let mut app = SfApp::new(ws);
+    app.ui.route = Route::Season;
+    app.ui.season_flow = Some(SeasonFlow::Plan);
+    let mut h = harness_for(app);
+    let calls_after_open = calls.load(Ordering::SeqCst);
+    assert_eq!(calls_after_open, 1, "opening the plan flow should attempt one persist");
+    assert_eq!(h.state().ws.season_plans.len(), 1);
+    assert!(h.state().ws.store.season_plans.list().unwrap().is_empty());
+    for _ in 0..5 {
+        h.step();
+    }
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        calls_after_open,
+        "idle plan-flow frames must not retry the failed persist"
+    );
+    fail.store(false, Ordering::SeqCst);
+    let plan = h.state_mut().ws.ensure_season_plan();
+    assert_eq!(plan.id, h.state().ws.season_plans[0].id);
+    assert_eq!(h.state().ws.store.season_plans.list().unwrap().len(), 1);
 }
 
 #[test]

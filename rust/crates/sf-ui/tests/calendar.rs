@@ -986,6 +986,116 @@ fn same_frame_pointer_move_and_p_uses_the_current_hover() {
 }
 
 #[test]
+fn hover_shortcuts_ignore_scrolled_off_timed_blocks_and_prefer_all_day_chips() {
+    let mut app = default_app();
+    let today = app.ws.today.clone();
+    let task = app
+        .ws
+        .tasks
+        .iter()
+        .find(|task| task.title == "Configuring GitHub Copilot and Stripe tax settings")
+        .cloned()
+        .unwrap();
+    let pinned = app.ws.pin_task(&task, &today, Some(9.0 * 60.0));
+    let all_day_task = sf_core::create_block(sf_core::CreateBlockInput {
+        title: "All-day today".into(),
+        date_key: today.clone(),
+        start_minutes: 0.0,
+        end_minutes: 1440.0,
+        block_type: Some(BlockType::Task),
+        is_all_day: true,
+        ..Default::default()
+    });
+    let all_day_id = all_day_task.id;
+    app.ws.create_block(all_day_task);
+    let mut h = harness_for(app);
+    let clip = h.state().ui.grid_clip.expect("grid clip");
+    let grid_center = Pos2::new(clip.center().x, clip.center().y);
+    h.input_mut().events.push(egui::Event::PointerMoved(grid_center));
+    h.step();
+    for _ in 0..5 {
+        h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -100.0),
+            modifiers: eframe::egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run();
+    let block_rect = h
+        .state()
+        .ui
+        .hit_blocks
+        .iter()
+        .find(|(id, _, _)| *id == pinned.id)
+        .map(|(_, _, rect)| *rect)
+        .expect("pinned block rect");
+    assert!(
+        block_rect.bottom() <= clip.top() + 1.0,
+        "pinned block should be scrolled above the grid clip: {block_rect:?} vs clip {clip:?}"
+    );
+    let all_day_cell = *h.state().ui.hit_all_day.get(&today).expect("all-day cell");
+    let pointer = Pos2::new(block_rect.right() - 4.0, all_day_cell.center().y);
+    assert!(
+        all_day_cell.contains(pointer),
+        "test pointer should land in the all-day cell: {pointer:?} vs {all_day_cell:?}"
+    );
+    h.input_mut().events.push(egui::Event::PointerMoved(pointer));
+    h.step();
+    h.input_mut().events.push(egui::Event::Key {
+        key: Key::U,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.input_mut().events.push(egui::Event::Key {
+        key: Key::U,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.step();
+    assert!(
+        h.state().ws.block(pinned.id).is_some(),
+        "U over the all-day row must not unpin a scrolled-off timed block"
+    );
+    assert!(h.state().ws.block(all_day_id).is_some());
+
+    let chip = h
+        .get_by_label("All-day today")
+        .raw_bounds()
+        .expect("all-day chip bounds");
+    let chip_center = Pos2::new(
+        ((chip.x0 + chip.x1) / 2.0) as f32,
+        ((chip.y0 + chip.y1) / 2.0) as f32,
+    );
+    h.input_mut().events.push(egui::Event::PointerMoved(chip_center));
+    h.step();
+    h.input_mut().events.push(egui::Event::Key {
+        key: Key::U,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.input_mut().events.push(egui::Event::Key {
+        key: Key::U,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.step();
+    assert!(h.state().ws.block(all_day_id).is_none(), "visible all-day chip should win");
+    assert!(
+        h.state().ws.block(pinned.id).is_some(),
+        "hidden timed block must stay pinned when all-day chip is hovered"
+    );
+}
+
+#[test]
 fn block_detail_blur_escape_and_scope_cancel_resync_buffers() {
     let mut h = harness_for(default_app());
     click(&mut h, "Day");

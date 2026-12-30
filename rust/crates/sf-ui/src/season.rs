@@ -537,9 +537,6 @@ fn plan_goal_names(app: &SfApp, plan: &SeasonPlan) -> Vec<String> {
 }
 
 fn render_plan_flow(app: &mut SfApp, ctx: &Context, t: &Theme) {
-    if app.ws.season_plans.is_empty() {
-        app.ws.ensure_season_plan();
-    }
     ensure_plan_ui(app);
     if let Some((season, goal_count)) = app.ui.plan_ui.signed.clone() {
         let mut close_season = false;

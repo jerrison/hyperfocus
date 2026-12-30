@@ -93,6 +93,9 @@ impl SfApp {
         self.ui.hovered_block = None;
         self.ui.hovered_slot = None;
         self.ui.hovered_stack_task_id = None;
+        if self.ui.route != Route::Tasks && self.ui.task_synced.is_some() {
+            self.ui.reset_task_detail_sync();
+        }
         self.render_shell(ctx, &t);
         self.render_shortcuts_help(ctx, &t);
         calendar::render_scope_dialog(self, ctx, &t);
@@ -121,18 +124,20 @@ impl SfApp {
         }
         if let Some((block_id, date, _)) = self
             .ui
-            .hit_blocks
-            .iter()
-            .find(|(_, _, rect)| rect.contains(pointer))
-        {
-            self.ui.hovered_block = Some((*block_id, date.clone()));
-        } else if let Some((block_id, date, _)) = self
-            .ui
             .hit_all_day_blocks
             .iter()
             .find(|(_, _, rect)| rect.contains(pointer))
         {
             self.ui.hovered_block = Some((*block_id, date.clone()));
+        } else if self.ui.grid_clip.is_some_and(|clip| clip.contains(pointer)) {
+            if let Some((block_id, date, _)) = self
+                .ui
+                .hit_blocks
+                .iter()
+                .find(|(_, _, rect)| rect.contains(pointer))
+            {
+                self.ui.hovered_block = Some((*block_id, date.clone()));
+            }
         }
         if self.ui.grid_clip.is_some_and(|clip| clip.contains(pointer)) {
             if let Some((date, column)) = self
@@ -903,7 +908,10 @@ pub fn active_season_clone(app: &SfApp) -> Option<sf_core::Season> {
 }
 
 pub fn ensure_plan_ui(app: &mut SfApp) {
-    let plan = app.ws.ensure_season_plan();
+    let plan = match app.ws.season_plans.first() {
+        Some(plan) => plan.clone(),
+        None => app.ws.ensure_season_plan(),
+    };
     if app.ui.plan_ui.loaded_id != Some(plan.id) {
         app.ui.plan_ui = crate::state::PlanUi {
             loaded_id: Some(plan.id),

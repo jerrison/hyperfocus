@@ -448,6 +448,24 @@ impl UiState {
             .or_insert_with(|| current.to_string())
     }
 
+    pub fn reset_task_detail_sync(&mut self) {
+        self.task_synced = None;
+        self.custom_recurrence_open = false;
+        self.task_title.clear();
+        self.task_notes.clear();
+        self.task_estimate.clear();
+        self.task_deadline.clear();
+        self.task_interval.clear();
+        self.task_count.clear();
+        self.new_subtask_title.clear();
+        self.subtask_titles.clear();
+    }
+
+    pub fn close_task_detail(&mut self) {
+        self.selected_task_id = None;
+        self.reset_task_detail_sync();
+    }
+
     pub fn task_detail_sync(&mut self, task: &Task) {
         let same_task = self.task_synced.as_ref().is_some_and(|synced| synced.id == task.id);
         let changed = self.task_synced.as_ref() != Some(task);

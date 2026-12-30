@@ -474,6 +474,10 @@ fn bulk_actions() {
     h.run();
     click(&mut h, "Delete");
     assert!(h.state().ws.task(v2.id).is_none());
+    assert_eq!(
+        h.state().ui.toast.as_ref().map(|toast| toast.text.as_str()),
+        Some("Deleted 1 task.")
+    );
 
     // Clear selection.
     h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v3").click();
@@ -593,6 +597,42 @@ fn custom_recurrence_blur_without_editing_does_not_create_a_rule() {
 }
 
 #[test]
+fn recurrence_interval_rejects_zero_and_rounds_decimals() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    h.get_by_label("Backtest PMT strategy v2").click();
+    h.run();
+    let v2 = h
+        .state()
+        .ws
+        .tasks
+        .iter()
+        .find(|t| t.title == "Backtest PMT strategy v2")
+        .cloned()
+        .unwrap();
+    pick_dropdown(&mut h, "Recurrence: None", "Every 2 weeks");
+    let rule = sf_core::parse_recurrence(h.state().ws.task(v2.id).unwrap().recurrence.as_deref())
+        .expect("preset rule");
+    assert_eq!(rule.interval, 2);
+    pick_dropdown(&mut h, "Recurrence: Every 2 weeks", "Custom…");
+    focus_and_replace(&mut h, "Repeat interval", "0");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Task title")
+        .focus();
+    h.run();
+    let rule = sf_core::parse_recurrence(h.state().ws.task(v2.id).unwrap().recurrence.as_deref())
+        .expect("rule stays");
+    assert_eq!(rule.interval, 2, "zero must be rejected instead of overwriting interval 2");
+    assert_eq!(h.state().ui.task_interval, "2");
+    focus_and_replace(&mut h, "Repeat interval", "1.5");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Task title")
+        .focus();
+    h.run();
+    let rule = sf_core::parse_recurrence(h.state().ws.task(v2.id).unwrap().recurrence.as_deref())
+        .expect("rounded rule");
+    assert_eq!(rule.interval, 2);
+}
+
+#[test]
 fn batched_recurrence_interval_edit_and_weekday_click_keep_both_changes() {
     let mut h = harness_for(default_app());
     click(&mut h, "Tasks");
@@ -639,6 +679,61 @@ fn batched_recurrence_interval_edit_and_weekday_click_keep_both_changes() {
         "the interval edit and weekday click in one frame must both apply"
     );
     assert!(rule.weekdays.as_ref().is_some_and(|days| days.contains(&3)));
+}
+
+#[test]
+fn pending_task_detail_edits_do_not_survive_close_or_route_switch() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    h.get_by_label("Backtest PMT strategy v2").click();
+    h.run();
+    let v2 = h
+        .state()
+        .ws
+        .tasks
+        .iter()
+        .find(|t| t.title == "Backtest PMT strategy v2")
+        .cloned()
+        .unwrap();
+    pick_dropdown(&mut h, "Recurrence: None", "Custom…");
+    focus_and_replace(&mut h, "Repeat interval", "2");
+    click(&mut h, "Close task detail");
+    h.get_by_label("Backtest PMT strategy v2").click();
+    h.run();
+    assert_eq!(h.state().ui.task_interval, "1", "reopening must resync buffers");
+    assert!(!h.state().ui.custom_recurrence_open);
+    pick_dropdown(&mut h, "Recurrence: None", "Custom…");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Repeat interval")
+        .focus();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Task title")
+        .focus();
+    h.run();
+    assert!(
+        h.state().ws.task(v2.id).unwrap().recurrence.is_none(),
+        "closing and reopening must discard the pending interval edit"
+    );
+
+    focus_and_replace(&mut h, "Repeat interval", "3");
+    click(&mut h, "Week");
+    click(&mut h, "Tasks");
+    if h.query_by_label("Task detail").is_none() {
+        h.get_by_label("Backtest PMT strategy v2").click();
+        h.run();
+    }
+    assert_eq!(h.state().ui.task_interval, "1", "route switch must resync buffers");
+    assert!(!h.state().ui.custom_recurrence_open);
+    pick_dropdown(&mut h, "Recurrence: None", "Custom…");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Repeat interval")
+        .focus();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Task title")
+        .focus();
+    h.run();
+    assert!(
+        h.state().ws.task(v2.id).unwrap().recurrence.is_none(),
+        "route switch must discard the pending interval edit"
+    );
 }
 
 #[test]

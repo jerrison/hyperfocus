@@ -1272,7 +1272,9 @@ pub fn render_time_grid(
                     }
                 }
 
-                app.ui.hit_blocks.push((block.id, occurrence.date_key.clone(), rect));
+                app.ui
+                    .hit_blocks
+                    .push((block.id, occurrence.date_key.clone(), rect.intersect(visible_clip)));
             }
         }
         if pointer_pos.is_none() {
