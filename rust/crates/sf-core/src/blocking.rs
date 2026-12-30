@@ -1536,7 +1536,7 @@ mod tests {
             format!(
                 "protected:{}:{}:{}",
                 active.id,
-                local_date_key_of_ms(now().to_millis()),
+                local_date_key_of_ms(active.start_time.to_millis()),
                 p.id
             )
         );
