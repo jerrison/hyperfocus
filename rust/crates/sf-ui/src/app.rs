@@ -588,6 +588,9 @@ impl SfApp {
     }
 
     fn render_shell(&mut self, ctx: &Context, t: &Theme) {
+        if self.ui.route != Route::Journal && self.ui.journal.recording {
+            self.toggle_voice_recording(self.ui.journal.recording_braindump);
+        }
         if self.ui.focus.snapshot.status != DesktopStatus::Idle {
             TopBottomPanel::top("focus-bar")
                 .exact_height(44.0)

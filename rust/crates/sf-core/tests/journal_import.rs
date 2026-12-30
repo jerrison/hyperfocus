@@ -353,3 +353,76 @@ fn date_parsing_rejects_impossible_days_and_supports_reference_formats() {
     assert!(parse_date_text("not a date").is_none());
     assert!(parse_date_text("2026-02-31").is_none());
 }
+
+struct FailSecondJournalWrite {
+    inner: MemoryStorageAdapter,
+    journal_writes: std::sync::atomic::AtomicUsize,
+}
+
+impl StorageAdapter for FailSecondJournalWrite {
+    fn get(&self, collection: CollectionName, id: &str) -> Result<Option<serde_json::Value>> {
+        self.inner.get(collection, id)
+    }
+
+    fn put(&self, collection: CollectionName, id: &str, value: &serde_json::Value) -> Result<()> {
+        if collection == CollectionName::JournalEntries
+            && self.journal_writes.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1
+        {
+            return Err(CoreError::io("disk full after the first entry"));
+        }
+        self.inner.put(collection, id, value)
+    }
+
+    fn delete(&self, collection: CollectionName, id: &str) -> Result<()> {
+        self.inner.delete(collection, id)
+    }
+
+    fn list(&self, collection: CollectionName) -> Result<Vec<serde_json::Value>> {
+        self.inner.list(collection)
+    }
+
+    fn clear(&self, collection: CollectionName) -> Result<()> {
+        self.inner.clear(collection)
+    }
+
+    fn replace_all(&self, collections: &std::collections::BTreeMap<CollectionName, Vec<serde_json::Value>>) -> Result<()> {
+        self.inner.replace_all(collections)
+    }
+}
+
+#[test]
+fn partial_import_failure_reloads_the_workspace_cache_from_persisted_entries() {
+    let store = create_local_store(FailSecondJournalWrite {
+        inner: MemoryStorageAdapter::new(),
+        journal_writes: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let mut workspace = Workspace::open(store, DateKey::new("2026-12-29").unwrap()).unwrap();
+    let item = |external_id: &str| ImportedJournalEntry {
+        external_id: Some(external_id.to_string()),
+        date: DateKey::new("2026-12-03").unwrap(),
+        body: format!("Entry {external_id}"),
+        title: None,
+        kind: JournalEntryKind::Imported,
+        format: JournalEntryFormat::Plain,
+        source: JournalEntrySource::Csv,
+        created_at: Timestamp::new("2026-12-03T12:00:00.000Z").unwrap(),
+        tags: vec![],
+        show_on_calendar: false,
+        attachments: vec![],
+    };
+    let result = JournalImportResult {
+        format: "csv".to_string(),
+        source: Some(JournalImportSource::Csv),
+        entries: vec![item("first"), item("second")],
+        skipped: 0,
+        undated: 0,
+        too_long: 0,
+        photos: 0,
+    };
+
+    assert!(workspace.import_journal(&result).is_none());
+    let stored = workspace.store.journal_entries.list().unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(workspace.journal_entries, stored, "the UI cache must include the partial import");
+    assert_eq!(preview_journal_import(&workspace.journal_entries, &result).new_entries.len(), 1);
+}

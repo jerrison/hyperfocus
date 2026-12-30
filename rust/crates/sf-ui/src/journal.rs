@@ -399,10 +399,11 @@ impl SfApp {
             ParseBraindumpInput {
                 goals: &self.ws.goals,
                 today_key: self.ws.today.clone(),
-                auto_assign_goals: true,
+                auto_assign_goals: self.ws.app_settings.time.auto_assign_goals,
             },
         );
         let no_drafts = result.drafts.is_empty();
+        self.ui.journal.braindump_deadlines.clear();
         self.ui.journal.braindump_drafts = result.drafts;
         if no_drafts {
             self.ui.toast(if result.had_content {
@@ -413,43 +414,87 @@ impl SfApp {
         }
     }
 
+    fn persist_braindump_entry(&mut self) -> bool {
+        let text = self.ui.journal.braindump_text.trim().to_string();
+        if text.is_empty() && self.ui.journal.braindump_attachments.is_empty() {
+            return false;
+        }
+        let body = if text.is_empty() { "Brain dump".to_string() } else { text };
+        let attachments = self.ui.journal.braindump_attachments.clone();
+        let saved = if let Some(id) = self.ui.journal.braindump_saved_entry {
+            let Some(existing) = self.ws.journal_entries.iter().find(|entry| entry.id == id).cloned() else {
+                self.ui.toast("Couldn't find the saved brain dump.");
+                return false;
+            };
+            update_journal_entry(
+                &existing,
+                JournalEntryPatch {
+                    body: Some(body),
+                    date: Some(self.ws.today.clone()),
+                    kind: Some(JournalEntryKind::Note),
+                    title: Some(Some("Brain dump".to_string())),
+                    format: Some(JournalEntryFormat::Markdown),
+                    attachments: Some(attachments),
+                    ..JournalEntryPatch::default()
+                },
+                self.ws.now(),
+            )
+        } else {
+            create_journal_entry(CreateJournalEntryInput {
+                body,
+                date: Some(self.ws.today.clone()),
+                kind: Some(JournalEntryKind::Note),
+                title: Some("Brain dump".to_string()),
+                format: Some(JournalEntryFormat::Markdown),
+                attachments: Some(attachments),
+                ..CreateJournalEntryInput::new("")
+            })
+        };
+        match saved {
+            Ok(entry) => {
+                if self.ws.save_journal_entry(entry.clone()) {
+                    self.ui.journal.braindump_saved_entry = Some(entry.id);
+                    true
+                } else {
+                    let error = self.ws.take_error().unwrap_or_else(|| "Couldn't save that brain dump.".to_string());
+                    self.ui.toast(error);
+                    false
+                }
+            }
+            Err(error) => {
+                self.ui.toast(error.to_string());
+                false
+            }
+        }
+    }
+
+    fn reset_braindump(&mut self) {
+        self.ui.journal.braindump_text.clear();
+        self.ui.journal.braindump_attachments.clear();
+        self.ui.journal.braindump_drafts.clear();
+        self.ui.journal.braindump_deadlines.clear();
+        self.ui.journal.braindump_saved_entry = None;
+    }
+
     pub fn create_braindump_tasks(&mut self) {
+        if (!self.ui.journal.braindump_attachments.is_empty()
+            || self.ui.journal.braindump_saved_entry.is_some())
+            && !self.persist_braindump_entry()
+        {
+            return;
+        }
         let drafts = self.ui.journal.braindump_drafts.clone();
         if let Some(created) = self.ws.apply_braindump(&drafts) {
             self.ui.toast(format!("Created {} tasks", created.len()));
             self.ui.journal.braindump_open = false;
-            self.ui.journal.braindump_text.clear();
-            self.ui.journal.braindump_attachments.clear();
-            self.ui.journal.braindump_drafts.clear();
+            self.reset_braindump();
         }
     }
 
     pub fn save_braindump_to_journal(&mut self) {
-        let body = self.ui.journal.braindump_text.trim().to_string();
-        if body.is_empty() && self.ui.journal.braindump_attachments.is_empty() {
-            return;
-        }
-        let entry = create_journal_entry(CreateJournalEntryInput {
-            body,
-            date: Some(self.ws.today.clone()),
-            kind: Some(JournalEntryKind::Note),
-            format: Some(JournalEntryFormat::Markdown),
-            attachments: Some(self.ui.journal.braindump_attachments.clone()),
-            ..CreateJournalEntryInput::new("")
-        });
-        match entry {
-            Ok(entry) => {
-                if self.ws.save_journal_entry(entry) {
-                    self.ui.toast("Saved to Journal");
-                    self.ui.journal.braindump_text.clear();
-                    self.ui.journal.braindump_attachments.clear();
-                    self.ui.journal.braindump_drafts.clear();
-                } else {
-                    let error = self.ws.take_error().unwrap_or_else(|| "Couldn't save that entry.".to_string());
-                    self.ui.toast(error);
-                }
-            }
-            Err(error) => self.ui.toast(error.to_string()),
+        if self.persist_braindump_entry() {
+            self.ui.toast("Saved to Journal");
+            self.reset_braindump();
         }
     }
 }
@@ -627,6 +672,36 @@ fn attachments_view(ui: &mut Ui, t: &Theme, attachments: &[JournalAttachment], e
     play
 }
 
+fn byte_index_for_character(text: &str, character: usize) -> usize {
+    text.char_indices().nth(character).map(|(index, _)| index).unwrap_or(text.len())
+}
+
+fn apply_markdown_format(
+    body: &mut String,
+    selection: Option<(usize, usize)>,
+    before: &str,
+    after: &str,
+    whole_lines: bool,
+) {
+    let character_count = body.chars().count();
+    let (start, end) = selection.unwrap_or((character_count, character_count));
+    let start_byte = byte_index_for_character(body, start.min(character_count));
+    let end_byte = byte_index_for_character(body, end.min(character_count));
+    if !whole_lines {
+        body.insert_str(end_byte, after);
+        body.insert_str(start_byte, before);
+        return;
+    }
+    let first_line = body[..start_byte].rfind('\n').map(|index| index + 1).unwrap_or(0);
+    let mut starts = vec![first_line];
+    starts.extend(body.char_indices().filter_map(|(index, character)| {
+        (character == '\n' && index >= start_byte && index + 1 < end_byte).then_some(index + 1)
+    }));
+    for start in starts.into_iter().rev() {
+        body.insert_str(start, before);
+    }
+}
+
 fn composer(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
     card_frame(t).show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -648,19 +723,19 @@ fn composer(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
             text_input(ui, t, "journal-title", "Entry title", &mut app.ui.journal.composer.title, "Title (optional)", width, 32.0);
             ui.add_space(6.0);
         }
+        let mut format_action = None;
         ui.horizontal_wrapped(|ui| {
-            for (label, before, after) in [
-                ("Bold", "**", "**"),
-                ("Italic", "*", "*"),
-                ("Underline", "__", "__"),
-                ("Heading", "# ", ""),
-                ("Bullet list", "- ", ""),
-                ("Numbered list", "1. ", ""),
-                ("Task list", "- [ ] ", ""),
+            for (label, before, after, whole_lines) in [
+                ("Bold", "**", "**", false),
+                ("Italic", "*", "*", false),
+                ("Underline", "__", "__", false),
+                ("Heading", "# ", "", true),
+                ("Bullet list", "- ", "", true),
+                ("Numbered list", "1. ", "", true),
+                ("Task list", "- [ ] ", "", true),
             ] {
                 if button(ui, t, None, label, Look::Ghost, vec2(0.0, 26.0), true).clicked() {
-                    app.ui.journal.composer.body.push_str(before);
-                    app.ui.journal.composer.body.push_str(after);
+                    format_action = Some((before, after, whole_lines));
                 }
             }
             if button(
@@ -678,11 +753,12 @@ fn composer(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
             }
         });
         ui.add_space(6.0);
+        let mut cursor_range = None;
         if app.ui.journal.composer.preview {
             let body = app.ui.journal.composer.body.clone();
             render_markdown(ui, &body, t);
         } else {
-            let response = text_area(
+            let output = text_area_output(
                 ui,
                 t,
                 "journal-entry",
@@ -692,9 +768,19 @@ fn composer(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                 width,
                 112.0,
             );
-            if response.changed() {
+            if output.response.changed() {
                 app.ui.text_focus = true;
             }
+            cursor_range = output.cursor_range;
+        }
+        if let Some((before, after, whole_lines)) = format_action {
+            let selection = cursor_range.map(|range| {
+                (
+                    range.primary.ccursor.index.min(range.secondary.ccursor.index),
+                    range.primary.ccursor.index.max(range.secondary.ccursor.index),
+                )
+            });
+            apply_markdown_format(&mut app.ui.journal.composer.body, selection, before, after, whole_lines);
         }
         let attachments = app.ui.journal.composer.attachments.clone();
         if let Some(id) = attachments_view(ui, t, &attachments, true) {
@@ -753,16 +839,21 @@ fn composer(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
             let options = vec![
                 ("note".to_string(), "Note".to_string()),
                 ("reflection".to_string(), "Reflection".to_string()),
+                ("unlockReason".to_string(), "Unlock reason".to_string()),
+                ("imported".to_string(), "Imported".to_string()),
             ];
             let current = match app.ui.journal.composer.kind {
+                JournalEntryKind::Note => "note",
                 JournalEntryKind::Reflection => "reflection",
-                _ => "note",
+                JournalEntryKind::UnlockReason => "unlockReason",
+                JournalEntryKind::Imported => "imported",
             };
-            if let Some(kind) = dropdown(ui, t, "journal-kind", "Entry kind", current, &options, 110.0) {
-                app.ui.journal.composer.kind = if kind == "reflection" {
-                    JournalEntryKind::Reflection
-                } else {
-                    JournalEntryKind::Note
+            if let Some(kind) = dropdown(ui, t, "journal-kind", "Entry kind", current, &options, 130.0) {
+                app.ui.journal.composer.kind = match kind.as_str() {
+                    "reflection" => JournalEntryKind::Reflection,
+                    "unlockReason" => JournalEntryKind::UnlockReason,
+                    "imported" => JournalEntryKind::Imported,
+                    _ => JournalEntryKind::Note,
                 };
             }
             let mut show = app.ui.journal.composer.show_on_calendar;
@@ -804,13 +895,16 @@ fn braindump(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
         ui.horizontal(|ui| {
             ui.label(rt("Brain dump", 15.0, W::S, t.fg));
             if button(ui, t, Some(I::Close), "Close brain dump", Look::Ghost, vec2(0.0, 26.0), true).clicked() {
+                if app.ui.journal.recording && app.ui.journal.recording_braindump {
+                    app.toggle_voice_recording(true);
+                }
                 app.ui.journal.braindump_open = false;
             }
         });
         ui.label(rt("One thought per line. Add a duration, deadline or #goal when useful.", 11.0, W::R, t.muted));
         ui.add_space(6.0);
         let width = ui.available_width();
-        text_area(
+        let response = text_area(
             ui,
             t,
             "braindump-text",
@@ -820,6 +914,10 @@ fn braindump(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
             width,
             100.0,
         );
+        if response.changed() {
+            app.ui.journal.braindump_drafts.clear();
+            app.ui.journal.braindump_deadlines.clear();
+        }
         ui.add_space(6.0);
         let attachments = app.ui.journal.braindump_attachments.clone();
         if let Some(id) = attachments_view(ui, t, &attachments, true) {
@@ -895,9 +993,21 @@ fn braindump(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                         remove = Some(index);
                     }
                 });
-                if let Some(deadline) = &draft.deadline {
-                    ui.label(rt(format!("Due {deadline}"), 11.0, W::R, t.muted));
-                }
+                let deadline = app
+                    .ui
+                    .journal
+                    .braindump_deadlines
+                    .entry(draft.key.clone())
+                    .or_insert_with(|| draft.deadline.as_ref().map(|date| date.as_str().to_string()).unwrap_or_default());
+                ui.horizontal(|ui| {
+                    ui.label(rt("Due", 11.0, W::R, t.muted));
+                    text_input(ui, t, "deadline", "Task deadline", deadline, "YYYY-MM-DD", 130.0, 28.0);
+                });
+                draft.deadline = if deadline.trim().is_empty() {
+                    None
+                } else {
+                    DateKey::new(deadline.trim()).ok()
+                };
             });
         }
         if let Some(index) = remove {
@@ -989,158 +1099,183 @@ fn import_dialog(app: &mut SfApp, ctx: &Context, t: &Theme) {
 
 pub fn journal_page(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
     let summary = journal_summary(&app.ws.journal_entries, &app.ws.today);
-    ui.horizontal_wrapped(|ui| {
-        ui.vertical(|ui| {
-            ui.label(rt("Journal", 26.0, W::S, t.fg));
+    let scroll = ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.vertical(|ui| {
+                ui.label(rt("Journal", 26.0, W::S, t.fg));
+                ui.label(rt(
+                    format!("{} entries · {} this month · {} on calendar", summary.total, summary.this_month, summary.on_calendar),
+                    12.0,
+                    W::R,
+                    t.muted,
+                ));
+            });
+            if button(ui, t, Some(I::Spark), "Brain dump", Look::Outline, vec2(0.0, 32.0), true).clicked() {
+                if app.ui.journal.braindump_open && app.ui.journal.recording && app.ui.journal.recording_braindump {
+                    app.toggle_voice_recording(true);
+                }
+                app.ui.journal.braindump_open = !app.ui.journal.braindump_open;
+            }
+            if button(ui, t, Some(I::Import), "Import", Look::Outline, vec2(0.0, 32.0), true).clicked() {
+                app.ui.journal.import_open = true;
+            }
+            if button(ui, t, Some(I::Download), "Export", Look::Outline, vec2(0.0, 32.0), true).clicked() {
+                app.export_journal();
+            }
+        });
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - 112.0).max(160.0);
+            let response = text_input(
+                ui,
+                t,
+                "quick-note",
+                "Quick note",
+                &mut app.ui.journal.quick_note,
+                "Add a quick note for today…",
+                width,
+                34.0,
+            );
+            let enter = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+            if button(ui, t, Some(I::Plus), "Quick note", Look::Primary, vec2(104.0, 34.0), !app.ui.journal.quick_note.trim().is_empty()).clicked() || enter {
+                app.add_quick_note();
+            }
+        });
+        ui.add_space(12.0);
+        braindump(app, ui, t);
+        ui.add_space(12.0);
+        composer(app, ui, t);
+        ui.add_space(12.0);
+        ui.horizontal_wrapped(|ui| {
+            for (kind, label) in [
+                (None, "All"),
+                (Some(JournalEntryKind::Note), "Notes"),
+                (Some(JournalEntryKind::Reflection), "Reflections"),
+                (Some(JournalEntryKind::UnlockReason), "Unlock reasons"),
+                (Some(JournalEntryKind::Imported), "Imported"),
+            ] {
+                if pill(ui, t, label, app.ui.journal.kind_filter == kind, 28.0).clicked() {
+                    app.ui.journal.kind_filter = kind;
+                }
+            }
+            let months = journal_months(&app.ws.journal_entries);
+            let mut options = vec![(String::new(), "All months".to_string())];
+            options.extend(months.iter().map(|month| (month.clone(), month.clone())));
+            if let Some(month) = dropdown(ui, t, "journal-month", "Filter by month", &app.ui.journal.month_filter, &options, 130.0) {
+                app.ui.journal.month_filter = month;
+            }
+            let width = ui.available_width().max(160.0);
+            text_input(ui, t, "journal-search", "Search journal", &mut app.ui.journal.search, "Search entries…", width, 30.0);
+        });
+        ui.add_space(12.0);
+        let filtered = filter_journal_entries(
+            &app.ws.journal_entries,
+            &JournalFilter {
+                kind: app.ui.journal.kind_filter,
+                month: if app.ui.journal.month_filter.is_empty() { None } else { Some(app.ui.journal.month_filter.clone()) },
+                search: Some(app.ui.journal.search.clone()),
+            },
+        );
+        if filtered.is_empty() {
             ui.label(rt(
-                format!("{} entries · {} this month · {} on calendar", summary.total, summary.this_month, summary.on_calendar),
-                12.0,
+                if app.ui.journal.kind_filter.is_some() || !app.ui.journal.month_filter.is_empty() || !app.ui.journal.search.trim().is_empty() {
+                    "No entries match your filters."
+                } else {
+                    "No entries yet. Add a quick note or write your first entry above."
+                },
+                13.0,
                 W::R,
                 t.muted,
             ));
-        });
-        if button(ui, t, Some(I::Spark), "Brain dump", Look::Outline, vec2(0.0, 32.0), true).clicked() {
-            app.ui.journal.braindump_open = !app.ui.journal.braindump_open;
         }
-        if button(ui, t, Some(I::Import), "Import", Look::Outline, vec2(0.0, 32.0), true).clicked() {
-            app.ui.journal.import_open = true;
-        }
-        if button(ui, t, Some(I::Download), "Export", Look::Outline, vec2(0.0, 32.0), true).clicked() {
-            app.export_journal();
-        }
-    });
-    ui.add_space(12.0);
-    ui.horizontal(|ui| {
-        let width = (ui.available_width() - 112.0).max(160.0);
-        let response = text_input(
-            ui,
-            t,
-            "quick-note",
-            "Quick note",
-            &mut app.ui.journal.quick_note,
-            "Add a quick note for today…",
-            width,
-            34.0,
-        );
-        let enter = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-        if button(ui, t, Some(I::Plus), "Quick note", Look::Primary, vec2(104.0, 34.0), !app.ui.journal.quick_note.trim().is_empty()).clicked() || enter {
-            app.add_quick_note();
-        }
-    });
-    ui.add_space(12.0);
-    braindump(app, ui, t);
-    ui.add_space(12.0);
-    composer(app, ui, t);
-    ui.add_space(12.0);
-    ui.horizontal_wrapped(|ui| {
-        for (kind, label) in [
-            (None, "All"),
-            (Some(JournalEntryKind::Note), "Notes"),
-            (Some(JournalEntryKind::Reflection), "Reflections"),
-            (Some(JournalEntryKind::UnlockReason), "Unlock reasons"),
-            (Some(JournalEntryKind::Imported), "Imported"),
-        ] {
-            if pill(ui, t, label, app.ui.journal.kind_filter == kind, 28.0).clicked() {
-                app.ui.journal.kind_filter = kind;
-            }
-        }
-        let months = journal_months(&app.ws.journal_entries);
-        let mut options = vec![(String::new(), "All months".to_string())];
-        options.extend(months.iter().map(|month| (month.clone(), month.clone())));
-        if let Some(month) = dropdown(ui, t, "journal-month", "Filter by month", &app.ui.journal.month_filter, &options, 130.0) {
-            app.ui.journal.month_filter = month;
-        }
-        let width = ui.available_width().max(160.0);
-        text_input(ui, t, "journal-search", "Search journal", &mut app.ui.journal.search, "Search entries…", width, 30.0);
-    });
-    ui.add_space(12.0);
-    let filtered = filter_journal_entries(
-        &app.ws.journal_entries,
-        &JournalFilter {
-            kind: app.ui.journal.kind_filter,
-            month: if app.ui.journal.month_filter.is_empty() { None } else { Some(app.ui.journal.month_filter.clone()) },
-            search: Some(app.ui.journal.search.clone()),
-        },
-    );
-    if filtered.is_empty() {
-        ui.label(rt(
-            if app.ui.journal.kind_filter.is_some() || !app.ui.journal.month_filter.is_empty() || !app.ui.journal.search.trim().is_empty() {
-                "No entries match your filters."
-            } else {
-                "No entries yet. Add a quick note or write your first entry above."
-            },
-            13.0,
-            W::R,
-            t.muted,
-        ));
-    }
-    for entry in filtered {
-        card_frame(t).show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(rt(format_long_date(&entry.date), 11.0, W::M, t.muted));
-                ui.label(rt(kind_label(entry.kind), 11.0, W::M, t.muted));
-                if entry.source != JournalEntrySource::Local {
-                    ui.label(rt(format!("Imported from {}", entry_source_label(entry.source)), 11.0, W::R, t.muted));
-                }
-                if entry.show_on_calendar {
-                    ui.label(rt("On calendar", 11.0, W::R, t.muted));
-                }
-                if button(
-                    ui,
-                    t,
-                    Some(I::Cal),
-                    if entry.show_on_calendar { "Remove from calendar" } else { "Show on calendar" },
-                    Look::Ghost,
-                    vec2(0.0, 26.0),
-                    true,
-                )
-                .clicked()
-                {
-                    if let Ok(updated) = update_journal_entry(
-                        &entry,
-                        JournalEntryPatch {
-                            show_on_calendar: Some(!entry.show_on_calendar),
-                            ..JournalEntryPatch::default()
-                        },
-                        app.ws.now(),
-                    ) {
-                        app.ws.save_journal_entry(updated);
+        for entry in filtered {
+            card_frame(t).show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(rt(format_long_date(&entry.date), 11.0, W::M, t.muted));
+                    ui.label(rt(kind_label(entry.kind), 11.0, W::M, t.muted));
+                    if entry.source != JournalEntrySource::Local {
+                        ui.label(rt(format!("Imported from {}", entry_source_label(entry.source)), 11.0, W::R, t.muted));
                     }
-                }
-                if button(ui, t, Some(I::Edit), "Edit", Look::Ghost, vec2(0.0, 26.0), true).clicked() {
-                    app.edit_journal_entry(entry.id);
-                }
-                if app.ui.journal.pending_delete == Some(entry.id) {
-                    if button(ui, t, Some(I::Trash), "Confirm delete", Look::Danger, vec2(0.0, 26.0), true).clicked() {
-                        app.ws.delete_journal_entry(entry.id);
-                        app.ui.journal.pending_delete = None;
-                        if app.ui.journal.composer.editing == Some(entry.id) {
-                            app.ui.journal.composer.reset(app.ws.today.clone());
+                    if entry.show_on_calendar {
+                        ui.label(rt("On calendar", 11.0, W::R, t.muted));
+                    }
+                    if button(
+                        ui,
+                        t,
+                        Some(I::Cal),
+                        if entry.show_on_calendar { "Remove from calendar" } else { "Show on calendar" },
+                        Look::Ghost,
+                        vec2(0.0, 26.0),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        if let Ok(updated) = update_journal_entry(
+                            &entry,
+                            JournalEntryPatch {
+                                show_on_calendar: Some(!entry.show_on_calendar),
+                                ..JournalEntryPatch::default()
+                            },
+                            app.ws.now(),
+                        ) {
+                            app.ws.save_journal_entry(updated);
                         }
                     }
-                    if button(ui, t, None, "Cancel", Look::Ghost, vec2(0.0, 26.0), true).clicked() {
-                        app.ui.journal.pending_delete = None;
+                    if button(ui, t, Some(I::Edit), "Edit", Look::Ghost, vec2(0.0, 26.0), true).clicked() {
+                        app.edit_journal_entry(entry.id);
                     }
-                } else if button(ui, t, Some(I::Trash), "Delete", Look::Ghost, vec2(0.0, 26.0), true).clicked() {
-                    app.ui.journal.pending_delete = Some(entry.id);
+                    if app.ui.journal.pending_delete == Some(entry.id) {
+                        if button(ui, t, Some(I::Trash), "Confirm delete", Look::Danger, vec2(0.0, 26.0), true).clicked() {
+                            app.ws.delete_journal_entry(entry.id);
+                            app.ui.journal.pending_delete = None;
+                            if app.ui.journal.composer.editing == Some(entry.id) {
+                                app.ui.journal.composer.reset(app.ws.today.clone());
+                            }
+                        }
+                        if button(ui, t, None, "Cancel", Look::Ghost, vec2(0.0, 26.0), true).clicked() {
+                            app.ui.journal.pending_delete = None;
+                        }
+                    } else if button(ui, t, Some(I::Trash), "Delete", Look::Ghost, vec2(0.0, 26.0), true).clicked() {
+                        app.ui.journal.pending_delete = Some(entry.id);
+                    }
+                });
+                if let Some(title) = &entry.title {
+                    ui.label(rt(title, 15.0, W::S, t.fg));
+                }
+                if entry.format == JournalEntryFormat::Markdown {
+                    render_markdown(ui, &entry.body, t);
+                } else {
+                    ui.label(rt(&entry.body, 13.0, W::R, t.fg));
+                }
+                if let Some(id) = attachments_view(ui, t, &entry.attachments, false) {
+                    app.play_voice_note(&entry.attachments, &id);
+                }
+                if !entry.tags.is_empty() {
+                    ui.label(rt(entry.tags.iter().map(|tag| format!("#{tag}")).collect::<Vec<_>>().join("  "), 11.0, W::R, t.muted));
                 }
             });
-            if let Some(title) = &entry.title {
-                ui.label(rt(title, 15.0, W::S, t.fg));
-            }
-            if entry.format == JournalEntryFormat::Markdown {
-                render_markdown(ui, &entry.body, t);
-            } else {
-                ui.label(rt(&entry.body, 13.0, W::R, t.fg));
-            }
-            if let Some(id) = attachments_view(ui, t, &entry.attachments, false) {
-                app.play_voice_note(&entry.attachments, &id);
-            }
-            if !entry.tags.is_empty() {
-                ui.label(rt(entry.tags.iter().map(|tag| format!("#{tag}")).collect::<Vec<_>>().join("  "), 11.0, W::R, t.muted));
-            }
-        });
-        ui.add_space(8.0);
-    }
+            ui.add_space(8.0);
+        }
+    });
+    app.ui.journal.scroll_offset = scroll.state.offset.y;
     import_dialog(app, ui.ctx(), t);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::apply_markdown_format;
+
+    #[test]
+    fn gtd_330_composer_formatting_wraps_the_selected_text() {
+        let mut body = "hello world".to_string();
+        apply_markdown_format(&mut body, Some((6, 11)), "**", "**", false);
+        assert_eq!(body, "hello **world**");
+    }
+
+    #[test]
+    fn gtd_330_composer_list_formatting_covers_every_selected_line() {
+        let mut body = "first\nsecond".to_string();
+        apply_markdown_format(&mut body, Some((0, 12)), "- ", "", true);
+        assert_eq!(body, "- first\n- second");
+    }
 }

@@ -3,6 +3,7 @@
 use crate::icons::{icon, I};
 pub use crate::theme::{font, Theme, W};
 use chrono::Datelike;
+use eframe::egui::text_edit::TextEditOutput;
 use eframe::egui::*;
 use sf_core::{
     add_days, add_months, from_date_key, is_same_month, month_grid_keys_on, start_of_week_on,
@@ -719,6 +720,19 @@ pub fn text_area(
     width: f32,
     height: f32,
 ) -> Response {
+    text_area_output(ui, t, id, label, text, hint, width, height).response
+}
+
+pub fn text_area_output(
+    ui: &mut Ui,
+    t: &Theme,
+    id: impl std::hash::Hash,
+    label: &str,
+    text: &mut String,
+    hint: &str,
+    width: f32,
+    height: f32,
+) -> TextEditOutput {
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let hot = ui.rect_contains_pointer(rect);
     ui.painter().rect(
@@ -729,13 +743,13 @@ pub fn text_area(
         StrokeKind::Inside,
     );
     let inner = rect.shrink2(vec2(8.0, 6.0));
-    let response = ui
+    let output = ui
         .push_id(("ta", id), |ui| {
-            ui.put(inner, area(text, hint, t, 4))
+            ui.allocate_new_ui(UiBuilder::new().max_rect(inner), |ui| area(text, hint, t, 4).show(ui)).inner
         })
         .inner;
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, label));
-    response
+    output.response.widget_info(|| WidgetInfo::labeled(WidgetType::TextEdit, true, label));
+    output
 }
 
 pub fn dropdown(

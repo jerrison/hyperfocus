@@ -1102,6 +1102,9 @@ impl Workspace {
                 Some(imported)
             }
             Err(error) => {
+                if let Ok(entries) = self.store.journal_entries.list() {
+                    self.journal_entries = entries;
+                }
                 self.set_error(error);
                 None
             }

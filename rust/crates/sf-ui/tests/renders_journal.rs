@@ -41,4 +41,17 @@ fn journal_render_gallery() {
     narrow.run();
     click(&mut narrow, "Journal");
     save_render(&mut narrow, "06-journal-narrow");
+    focus_and_replace(&mut narrow, "Quick note", "A note reachable in the narrow window");
+    click(&mut narrow, "Quick note");
+    narrow.input_mut().events.push(eframe::egui::Event::PointerMoved(eframe::egui::pos2(600.0, 500.0)));
+    for _ in 0..8 {
+        narrow.input_mut().events.push(eframe::egui::Event::MouseWheel {
+            unit: eframe::egui::MouseWheelUnit::Point,
+            delta: eframe::egui::vec2(0.0, -200.0),
+            modifiers: eframe::egui::Modifiers::NONE,
+        });
+        narrow.step();
+    }
+    narrow.run();
+    save_render(&mut narrow, "07-journal-narrow-scrolled");
 }

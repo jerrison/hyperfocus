@@ -469,7 +469,26 @@ fn month_number(name: &str) -> Option<u32> {
     months.iter().find(|(name, _)| *name == normalized).map(|(_, number)| *number)
 }
 
-fn detect_date_order(texts: &[String]) -> DateOrder {
+fn default_date_order_for_locale(locale: Option<&str>) -> DateOrder {
+    let Some(locale) = locale else { return DateOrder::MonthFirst; };
+    let normalized = locale.to_lowercase().replace('_', "-");
+    let mut parts = normalized.split('-');
+    let language = parts.next().unwrap_or("");
+    let region = parts.find(|part| part.len() == 2 && part.chars().all(|ch| ch.is_ascii_alphabetic()));
+    match language {
+        "en" if region.is_none_or(|region| region == "us") => DateOrder::MonthFirst,
+        "en" => DateOrder::DayFirst,
+        "zh" | "ja" | "ko" | "hu" => DateOrder::MonthFirst,
+        "" => DateOrder::MonthFirst,
+        _ => DateOrder::DayFirst,
+    }
+}
+
+fn default_date_order() -> DateOrder {
+    default_date_order_for_locale(sys_locale::get_locale().as_deref())
+}
+
+fn detect_date_order(texts: &[String], fallback: DateOrder) -> DateOrder {
     let pattern = Regex::new(r"^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$").unwrap();
     let mut seen = HashSet::new();
     for text in texts {
@@ -488,7 +507,7 @@ fn detect_date_order(texts: &[String]) -> DateOrder {
     if seen.len() == 1 {
         seen.into_iter().next().unwrap()
     } else {
-        DateOrder::MonthFirst
+        fallback
     }
 }
 
@@ -1855,6 +1874,14 @@ fn parse_markdown_files(
     files: &BTreeMap<String, Vec<u8>>,
     source: JournalImportSource,
 ) -> JournalImportResult {
+    parse_markdown_files_with_date_order(files, source, default_date_order())
+}
+
+fn parse_markdown_files_with_date_order(
+    files: &BTreeMap<String, Vec<u8>>,
+    source: JournalImportSource,
+    fallback: DateOrder,
+) -> JournalImportResult {
     let mut by_base_name = HashMap::new();
     for path in files.keys() {
         by_base_name.entry(basename(path).to_lowercase()).or_insert_with(|| path.clone());
@@ -1875,7 +1902,7 @@ fn parse_markdown_files(
                 .filter_map(|line| heading.captures(line).map(|captures| captures[2].to_string())),
         );
     }
-    let order = detect_date_order(&date_texts);
+    let order = detect_date_order(&date_texts, fallback);
     let mut entries = Vec::new();
     let mut undated = 0;
     for file in markdown_files {
@@ -2310,5 +2337,20 @@ pub fn preview_journal_import(existing: &[JournalEntry], result: &JournalImportR
         too_long: result.too_long,
         day_only: result.source == Some(JournalImportSource::AppleJournal) && !new_entries.is_empty(),
         new_entries,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gtd_407_ambiguous_markdown_dates_follow_the_system_date_order() {
+        assert_eq!(default_date_order_for_locale(Some("en-US")), DateOrder::MonthFirst);
+        assert_eq!(default_date_order_for_locale(Some("en_GB")), DateOrder::DayFirst);
+        assert_eq!(default_date_order_for_locale(Some("fr-FR")), DateOrder::DayFirst);
+        let files = BTreeMap::from([("01.02.2026.md".to_string(), b"A day-first note".to_vec())]);
+        let result = parse_markdown_files_with_date_order(&files, JournalImportSource::Markdown, DateOrder::DayFirst);
+        assert_eq!(result.entries[0].date.as_str(), "2026-02-01");
     }
 }

@@ -126,13 +126,17 @@ impl JournalHost for NativeJournalHost {
 
     fn play_voice_note(&mut self, attachment: &JournalAttachment) -> std::result::Result<(), String> {
         let bytes = decode_voice_note(&attachment.data_url)?;
-        let decoder = rodio::Decoder::new(Cursor::new(bytes))
-            .map_err(|error| format!("Couldn't play that voice note: {error}"))?;
         let (stream, handle) = rodio::OutputStream::try_default()
             .map_err(|error| format!("Couldn't open audio playback: {error}"))?;
         let sink = rodio::Sink::try_new(&handle)
             .map_err(|error| format!("Couldn't open audio playback: {error}"))?;
-        sink.append(decoder);
+        if attachment.mime_type == "audio/webm" {
+            sink.append(decode_webm_voice_note(bytes)?);
+        } else {
+            let decoder = rodio::Decoder::new(Cursor::new(bytes))
+                .map_err(|error| format!("Couldn't play that voice note: {error}"))?;
+            sink.append(decoder);
+        }
         sink.play();
         if let Some((_, previous)) = self.playback.replace((stream, sink)) {
             previous.stop();
@@ -165,6 +169,73 @@ where
         .map_err(|error| format!("Couldn't start recording: {error}"))
 }
 
+fn decode_webm_voice_note(bytes: Vec<u8>) -> std::result::Result<rodio::buffer::SamplesBuffer<f32>, String> {
+    use symphonia::core::audio::{Audio, GenericAudioBufferRef};
+    use symphonia::core::codecs::audio::AudioDecoderOptions;
+    use symphonia::core::codecs::registry::CodecRegistry;
+    use symphonia::core::common::Tier;
+    use symphonia::core::errors::Error;
+    use symphonia::core::formats::probe::Hint;
+    use symphonia::core::formats::{FormatOptions, TrackType};
+    use symphonia::core::io::MediaSourceStream;
+    use symphonia::core::meta::MetadataOptions;
+
+    let mut codecs = CodecRegistry::new();
+    symphonia::default::register_enabled_codecs(&mut codecs);
+    codecs.register_audio_decoder_at_tier::<symphonia_opus::OpusDecoder>(Tier::Fallback);
+    let source = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension("webm");
+    let mut format = symphonia::default::get_probe()
+        .probe(&hint, source, FormatOptions::default(), MetadataOptions::default())
+        .map_err(|error| format!("Couldn't read that WebM voice note: {error}"))?;
+    let track = format
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| "That WebM voice note has no audio track.".to_string())?;
+    let track_id = track.id;
+    let mut params = track
+        .codec_params
+        .as_ref()
+        .and_then(|params| params.audio())
+        .ok_or_else(|| "That WebM voice note has no audio format.".to_string())?
+        .clone();
+    params.with_sample_rate(48_000);
+    let mut decoder = codecs
+        .make_audio_decoder(&params, &AudioDecoderOptions::default())
+        .map_err(|error| format!("Couldn't decode that WebM voice note: {error}"))?;
+    let mut samples = Vec::new();
+    let mut rate = 0;
+    let mut channels = 0;
+    while let Some(packet) = format
+        .next_packet()
+        .map_err(|error| format!("Couldn't read that WebM voice note: {error}"))?
+    {
+        if packet.track_id != track_id {
+            continue;
+        }
+        match decoder.decode(&packet) {
+            Ok(decoded) => {
+                let GenericAudioBufferRef::F32(decoded) = decoded else {
+                    return Err("The WebM decoder returned an unsupported sample format.".to_string());
+                };
+                rate = decoded.spec().rate();
+                channels = decoded.num_planes();
+                for frame in 0..decoded.frames() {
+                    for channel in 0..channels {
+                        samples.push(decoded.plane(channel).expect("decoded channel")[frame]);
+                    }
+                }
+            }
+            Err(Error::DecodeError(_)) => continue,
+            Err(error) => return Err(format!("Couldn't decode that WebM voice note: {error}")),
+        }
+    }
+    if samples.is_empty() || rate == 0 || channels == 0 {
+        return Err("That WebM voice note has no decodable audio.".to_string());
+    }
+    Ok(rodio::buffer::SamplesBuffer::new(channels as u16, rate, samples))
+}
+
 fn decode_voice_note(data_url: &str) -> std::result::Result<Vec<u8>, String> {
     let (_, encoded) = data_url
         .split_once(',')
@@ -175,17 +246,39 @@ fn decode_voice_note(data_url: &str) -> std::result::Result<Vec<u8>, String> {
 }
 
 fn encode_wav(samples: &[f32], channels: u16, sample_rate: u32) -> std::result::Result<Vec<u8>, String> {
+    if channels == 0 || sample_rate == 0 {
+        return Err("The microphone reported an invalid audio format.".to_string());
+    }
+    const TARGET_RATE: u32 = 8_000;
+    let source_frames = samples.len() / channels as usize;
+    let output_frames = (source_frames as u64 * TARGET_RATE as u64 / sample_rate as u64) as usize;
+    let mut mono = Vec::with_capacity(output_frames);
+    for output_index in 0..output_frames {
+        let start = output_index * sample_rate as usize / TARGET_RATE as usize;
+        let end = (((output_index + 1) * sample_rate as usize / TARGET_RATE as usize).max(start + 1)).min(source_frames);
+        let mut sum = 0.0;
+        let mut count = 0;
+        for frame in start..end {
+            for channel in 0..channels as usize {
+                sum += samples[frame * channels as usize + channel];
+                count += 1;
+            }
+        }
+        mono.push(if count == 0 { 0.0 } else { sum / count as f32 });
+    }
+    // Eight-bit mono voice PCM keeps the two-minute limit below the shared 1.5 MB data-URL cap.
     let spec = hound::WavSpec {
-        channels,
-        sample_rate,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
+        channels: 1,
+        sample_rate: TARGET_RATE,
+        bits_per_sample: 8,
+        sample_format: hound::SampleFormat::Int,
     };
     let mut cursor = Cursor::new(Vec::new());
     {
         let mut writer = hound::WavWriter::new(&mut cursor, spec).map_err(|error| error.to_string())?;
-        for sample in samples {
-            writer.write_sample(*sample).map_err(|error| error.to_string())?;
+        for sample in mono {
+            let pcm = (sample.clamp(-1.0, 1.0) * 127.0).round() as i8;
+            writer.write_sample(pcm).map_err(|error| error.to_string())?;
         }
         writer.finalize().map_err(|error| error.to_string())?;
     }
@@ -195,10 +288,41 @@ fn encode_wav(samples: &[f32], channels: u16, sample_rate: u32) -> std::result::
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rodio::Source as _;
+
+    #[test]
+    fn gtd_330_webm_opus_voice_notes_decode_for_playback() {
+        let bytes = include_bytes!("../tests/fixtures/voice-note.webm").to_vec();
+        let decoded = decode_webm_voice_note(bytes).unwrap();
+        assert_eq!(decoded.channels(), 1);
+        assert_eq!(decoded.sample_rate(), 48_000);
+        assert!(decoded.count() > 1_000);
+    }
+
+    #[test]
+    fn gtd_330_two_minute_native_recording_fits_the_shared_attachment_limit() {
+        let samples = vec![0.125; 120 * 48_000 * 2];
+        let bytes = encode_wav(&samples, 2, 48_000).unwrap();
+        let attachment = sf_ui::journal::voice_attachment_from_bytes(
+            "voice-note.wav",
+            &bytes,
+            120_000,
+            sf_core::Timestamp::new("2026-12-29T18:00:00.000Z").unwrap(),
+        )
+        .expect("the maximum-duration recording must remain attachable");
+        assert_eq!(attachment.duration_ms, Some(120_000));
+        let decoded = decode_voice_note(&attachment.data_url).unwrap();
+        let mut reader = hound::WavReader::new(Cursor::new(decoded.clone())).unwrap();
+        assert_eq!(reader.spec().channels, 1);
+        assert_eq!(reader.spec().sample_rate, 8_000);
+        assert_eq!(reader.spec().bits_per_sample, 8);
+        assert_eq!(reader.samples::<i8>().count(), 960_000);
+        rodio::Decoder::new(Cursor::new(decoded)).expect("the saved voice note must remain playable");
+    }
 
     #[test]
     fn gtd_330_voice_notes_are_encoded_as_local_wav_files() {
-        let bytes = encode_wav(&[0.0, 0.25, -0.25, 0.5], 1, 48_000).unwrap();
+        let bytes = encode_wav(&vec![0.25; 4_800], 1, 48_000).unwrap();
         assert!(bytes.starts_with(b"RIFF"));
         let data_url = format!(
             "data:audio/wav;base64,{}",
@@ -207,7 +331,7 @@ mod tests {
         assert_eq!(decode_voice_note(&data_url).unwrap(), bytes);
         let mut reader = hound::WavReader::new(Cursor::new(bytes)).unwrap();
         assert_eq!(reader.spec().channels, 1);
-        assert_eq!(reader.spec().sample_rate, 48_000);
-        assert_eq!(reader.samples::<f32>().collect::<Vec<_>>().len(), 4);
+        assert_eq!(reader.spec().sample_rate, 8_000);
+        assert_eq!(reader.samples::<i8>().collect::<Vec<_>>().len(), 800);
     }
 }
