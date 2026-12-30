@@ -21,7 +21,7 @@ use crate::top_thing::{
 use crate::workspace::{upsert, Workspace};
 
 impl Workspace {
-    pub(crate) fn reload_blocking_cache(&mut self) -> Result<()> {
+    pub fn reload_blocking_cache(&mut self) -> Result<()> {
         self.blocking_presets = blocking::list_blocking_presets(&self.store)?;
         self.blocking_settings = blocking::get_blocking_settings(&self.store)?;
         self.blocking_unlocks = self.store.blocking_unlocks.list()?;
