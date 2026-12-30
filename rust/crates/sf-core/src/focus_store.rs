@@ -354,10 +354,12 @@ impl Workspace {
         } else {
             result.session.clone()
         };
+        if !self.save_focus_session(ended_with_block.clone()) {
+            return None;
+        }
         if let Some(series) = series {
             self.save_block_commit(series, "Finished focus");
         }
-        self.save_focus_session(ended_with_block.clone());
         if let Some(updated) = &result.block {
             self.save_block_commit(updated.clone(), "Finished focus");
         }
@@ -1294,6 +1296,61 @@ mod tests {
         let store = create_local_store(MemoryStorageAdapter::new());
         let ws = Workspace::open_at(store, Arc::new(clock.clone())).unwrap();
         (ws, clock)
+    }
+
+    struct SessionFailAdapter {
+        inner: Arc<MemoryStorageAdapter>,
+        fail: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl crate::storage::StorageAdapter for SessionFailAdapter {
+        fn get(&self, collection: crate::storage::CollectionName, id: &str) -> Result<Option<serde_json::Value>> {
+            self.inner.get(collection, id)
+        }
+
+        fn put(&self, collection: crate::storage::CollectionName, id: &str, value: &serde_json::Value) -> Result<()> {
+            if collection == crate::storage::CollectionName::FocusSessions
+                && self.fail.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                return Err(CoreError::Io("disk full".into()));
+            }
+            self.inner.put(collection, id, value)
+        }
+
+        fn delete(&self, collection: crate::storage::CollectionName, id: &str) -> Result<()> {
+            self.inner.delete(collection, id)
+        }
+
+        fn list(&self, collection: crate::storage::CollectionName) -> Result<Vec<serde_json::Value>> {
+            self.inner.list(collection)
+        }
+
+        fn clear(&self, collection: crate::storage::CollectionName) -> Result<()> {
+            self.inner.clear(collection)
+        }
+    }
+
+    #[test]
+    fn finish_keeps_the_session_running_when_the_session_save_fails() {
+        let clock = TestClock::at_local_date(&DateKey::new("2026-12-26").unwrap(), 10, 0);
+        let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let store = create_local_store(SessionFailAdapter {
+            inner: Arc::new(MemoryStorageAdapter::new()),
+            fail: fail.clone(),
+        });
+        let mut ws = Workspace::open_at(store, Arc::new(clock.clone())).unwrap();
+        let task = task_for(&mut ws, "Deep work", Some(30));
+        ws.execute_focus_command(DesktopCommand::StartTask { task_id: task.id }, None);
+        let session_id = ws.open_focus_session().unwrap().id;
+        clock.advance_secs(600);
+        fail.store(true, std::sync::atomic::Ordering::SeqCst);
+        let result = ws.execute_focus_command(DesktopCommand::Finish { origin: None }, None);
+        fail.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(!result.changed);
+        assert!(result.summary_session_id.is_none());
+        assert_eq!(ws.open_focus_session().map(|session| session.id), Some(session_id));
+        assert!(ws.task(task.id).unwrap().completed_at.is_none());
+        assert!(ws.take_error().is_some());
     }
 
     fn block_at(ws: &mut Workspace, title: &str, start: f64, end: f64) -> Block {

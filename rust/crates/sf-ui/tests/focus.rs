@@ -839,3 +839,51 @@ fn floating_timer_setting_toggle_updates_an_open_window() {
     assert!(h.state().ui.focus.floating.mini);
     assert!(h.query_by_label("Expand floating timer").is_some());
 }
+
+#[test]
+fn dismissing_a_notice_does_not_show_the_main_window() {
+    let mut app = default_app();
+    app.ws.add_notice(
+        sf_core::NoticeType::System,
+        "Heads up",
+        "Body",
+        Some("/focus"),
+        None,
+    );
+    let mut h = harness_for(app);
+    press_cmd_shift(&mut h, Key::A);
+    assert!(h.state().ui.focus.spotlight.open);
+    click_last_button(&mut h, "Dismiss");
+    assert!(h.state().ui.focus.reminder.current.is_none());
+    assert!(h.state().ui.focus.spotlight.open, "dismissing a notice must not focus the main window");
+    assert_eq!(h.state().ui.route, sf_ui::state::Route::Calendar);
+}
+
+#[test]
+fn floating_notes_do_not_carry_between_unlinked_blocks() {
+    let (app, clock) = fixed_app_with_clock(TODAY);
+    let mut h = harness_for(app);
+    click(&mut h, "Focus");
+    click(&mut h, "Start focus on lunch");
+    click(&mut h, "Expand floating timer");
+    click(&mut h, "Expand");
+    let notes = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Notes");
+    notes.focus();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Notes")
+        .type_text("Lunch notes");
+    h.run();
+    clock.advance_secs(1);
+    h.run();
+    let lunch = h.state().ws.blocks.iter().find(|block| block.title == "lunch").unwrap().clone();
+    assert_eq!(lunch.notes, "Lunch notes");
+    // Finish the lunch session and dismiss the summary.
+    click_first_button(&mut h, "Finish focus");
+    click(&mut h, "Close");
+    // Start a second block that also has no linked task.
+    click(&mut h, "Start focus on Dinner at Aziza (4 people)");
+    click(&mut h, "Expand floating timer");
+    click(&mut h, "Expand");
+    let notes = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Notes");
+    assert_eq!(notes.value().unwrap_or_default(), "", "editor starts empty for a new unlinked block");
+}

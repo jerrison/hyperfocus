@@ -7,6 +7,7 @@ use sf_core::{
     ReminderWindowData, TrayMenuState,
 };
 use sf_ui::SfApp;
+use std::collections::HashSet;
 
 use crate::native::{self, NativeShortcuts, Tray};
 
@@ -15,7 +16,7 @@ pub struct DesktopApp {
     tray: Option<Tray>,
     shortcuts: NativeShortcuts,
     last_tray_key: String,
-    last_notice_id: Option<NoticeId>,
+    notified_notices: HashSet<NoticeId>,
     startup_done: bool,
     quitting: bool,
 }
@@ -27,7 +28,7 @@ impl DesktopApp {
             tray: None,
             shortcuts: NativeShortcuts::new(),
             last_tray_key: String::new(),
-            last_notice_id: None,
+            notified_notices: HashSet::new(),
             startup_done: false,
             quitting: false,
         }
@@ -102,14 +103,18 @@ impl DesktopApp {
         }
     }
 
-    fn sync_notifications(&mut self) {
+    fn notice_to_notify(&mut self) -> Option<(String, String)> {
         if let Some(ReminderWindowData::Notice(notice)) = &self.app.ui.focus.reminder.current {
-            if self.last_notice_id != Some(notice.id) {
-                self.last_notice_id = Some(notice.id);
-                native::notify(&notice.title, &notice.body);
+            if self.notified_notices.insert(notice.id) {
+                return Some((notice.title.clone(), notice.body.clone()));
             }
-        } else {
-            self.last_notice_id = None;
+        }
+        None
+    }
+
+    fn sync_notifications(&mut self) {
+        if let Some((title, body)) = self.notice_to_notify() {
+            native::notify(&title, &body);
         }
     }
 }
@@ -213,6 +218,48 @@ mod tests {
         desktop.process_commands();
         assert_eq!(desktop.app.ws.task(task_id).unwrap().notes, "Final note");
         assert!(desktop.app.ui.focus.floating.notes_pending.is_none());
+    }
+
+    #[test]
+    fn notices_notify_once_even_after_a_block_reminder_interrupts_them() {
+        let mut desktop = DesktopApp::new(test_app());
+        let notice = desktop.app.ws.add_notice(
+            sf_core::NoticeType::System,
+            "Heads up",
+            "Budget almost used",
+            Some("/focus"),
+            None,
+        );
+        let notice_data = ReminderWindowData::Notice(sf_core::NoticeReminderData {
+            id: notice.id,
+            notice_type: notice.notice_type,
+            title: notice.title.clone(),
+            body: notice.body.clone(),
+            cta_label: None,
+            route: notice.route.clone(),
+            theme: sf_core::DesktopTheme::Dark,
+        });
+        desktop.app.ui.focus.reminder.current = Some(notice_data.clone());
+        assert_eq!(
+            desktop.notice_to_notify(),
+            Some(("Heads up".to_string(), "Budget almost used".to_string()))
+        );
+        let block = desktop.app.ws.blocks.iter().find(|block| block.title == "lunch").cloned().unwrap();
+        desktop.app.ui.focus.reminder.current = Some(ReminderWindowData::Block(sf_core::BlockReminderData {
+            block_id: block.id,
+            title: block.title.clone(),
+            color: None,
+            goal_name: None,
+            goal_icon: None,
+            block_kind: sf_core::ReminderBlockKind::Task,
+            start_ms: desktop.app.ws.now().to_millis(),
+            lead_seconds: 120,
+            theme: sf_core::DesktopTheme::Dark,
+            session_running: false,
+        }));
+        assert_eq!(desktop.notice_to_notify(), None);
+        desktop.app.ui.focus.reminder.current = Some(notice_data);
+        assert_eq!(desktop.notice_to_notify(), None, "returning notice is not notified twice");
     }
 
     #[test]

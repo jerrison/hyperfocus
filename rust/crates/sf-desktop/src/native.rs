@@ -52,6 +52,28 @@ pub fn command_for_shortcut(action: ShortcutAction) -> DesktopCommand {
     }
 }
 
+pub fn menu_key_equivalent(accelerator: &str) -> Option<(String, usize)> {
+    let mut key: Option<String> = None;
+    let mut mask = 0usize;
+    for part in accelerator.split('+') {
+        match part.trim().to_ascii_lowercase().as_str() {
+            "commandorcontrol" | "command" | "cmd" => mask |= 1 << 20,
+            "control" | "ctrl" => mask |= 1 << 18,
+            "shift" => mask |= 1 << 17,
+            "alt" | "option" => mask |= 1 << 19,
+            other => {
+                let mut chars = other.chars();
+                let character = chars.next()?;
+                if chars.next().is_some() {
+                    return None;
+                }
+                key = Some(character.to_string());
+            }
+        }
+    }
+    Some((key?, mask))
+}
+
 pub fn applescript_escape(text: &str) -> String {
     text.replace('\\', "\\\\")
         .replace('"', "\\\"")
@@ -67,10 +89,15 @@ pub fn notify(title: &str, body: &str) {
             applescript_escape(body),
             applescript_escape(title)
         );
-        let _ = std::process::Command::new("osascript")
+        if let Ok(mut child) = std::process::Command::new("osascript")
             .arg("-e")
             .arg(script)
-            .spawn();
+            .spawn()
+        {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -163,6 +190,7 @@ mod macos {
     use objc2::{define_class, msg_send, sel, AllocAnyThread, MainThreadMarker};
     use objc2_app_kit::{
         NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
+        NSEventModifierFlags,
     };
     use objc2_foundation::NSString;
 
@@ -224,6 +252,14 @@ mod macos {
         }
     }
 
+    fn apply_accelerator(entry: &NSMenuItem, accelerator: Option<&str>) {
+        let Some((key, mask)) = accelerator.and_then(menu_key_equivalent) else {
+            return;
+        };
+        entry.setKeyEquivalent(&NSString::from_str(&key));
+        entry.setKeyEquivalentModifierMask(NSEventModifierFlags(mask as _));
+    }
+
     fn add_items(menu: &NSMenu, items: &[TrayMenuItem], mtm: MainThreadMarker, target: &TrayTarget) {
         for item in items {
             match item {
@@ -240,13 +276,14 @@ mod macos {
                 TrayMenuItem::Item {
                     id,
                     label,
+                    accelerator,
                     command,
                     enabled,
-                    ..
                 } => {
                     let entry = NSMenuItem::new(mtm);
                     entry.setTitle(&NSString::from_str(label));
                     entry.setEnabled(*enabled && command.is_some());
+                    apply_accelerator(&entry, accelerator.as_deref());
                     attach_action(&entry, id, command.as_ref(), mtm, target);
                     menu.addItem(&entry);
                 }
@@ -254,10 +291,18 @@ mod macos {
                     id,
                     label,
                     checked,
+                    accelerator,
                     command,
-                    ..
+                } => {
+                    let entry = NSMenuItem::new(mtm);
+                    entry.setTitle(&NSString::from_str(label));
+                    entry.setState(if *checked { 1 } else { 0 });
+                    entry.setEnabled(command.is_some());
+                    apply_accelerator(&entry, accelerator.as_deref());
+                    attach_action(&entry, id, command.as_ref(), mtm, target);
+                    menu.addItem(&entry);
                 }
-                | TrayMenuItem::Radio {
+                TrayMenuItem::Radio {
                     id,
                     label,
                     checked,
@@ -590,6 +635,25 @@ pub use macos::{NativeShortcuts, Tray};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builds_menu_key_equivalents_from_accelerators() {
+        assert_eq!(
+            menu_key_equivalent("CommandOrControl+Shift+A"),
+            Some(("a".to_string(), (1 << 20) | (1 << 17)))
+        );
+        assert_eq!(
+            menu_key_equivalent("CommandOrControl+Shift+F"),
+            Some(("f".to_string(), (1 << 20) | (1 << 17)))
+        );
+        assert_eq!(
+            menu_key_equivalent("CommandOrControl+Shift+S"),
+            Some(("s".to_string(), (1 << 20) | (1 << 17)))
+        );
+        assert_eq!(menu_key_equivalent("Alt+X"), Some(("x".to_string(), 1 << 19)));
+        assert_eq!(menu_key_equivalent("Shift+"), None);
+        assert_eq!(menu_key_equivalent("Hyper+AB"), None);
+    }
 
     #[test]
     fn parses_shortcut_accelerators() {

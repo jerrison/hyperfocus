@@ -222,6 +222,7 @@ impl SfApp {
     pub fn show_main(&mut self) {
         self.close_spotlight();
         if let Some(ctx) = &self.ctx {
+            ctx.send_viewport_cmd(ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(ViewportCommand::Focus);
         }
     }
@@ -245,8 +246,8 @@ impl SfApp {
                 "/" | "" => self.ui.route = Route::Calendar,
                 _ => {}
             }
+            self.show_main();
         }
-        self.show_main();
     }
 
     pub fn tick_focus(&mut self, now: Timestamp) {

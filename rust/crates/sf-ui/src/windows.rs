@@ -174,9 +174,19 @@ fn floating_content(app: &mut SfApp, ui: &mut Ui, t: &Theme, pos: Pos2, bubble: 
         .as_ref()
         .map(|task| task.notes.clone())
         .unwrap_or_default();
-    if app.ui.focus.floating.notes_task != task_id {
+    let notes_key = format!(
+        "{}:{}",
+        task_id.map(|id| id.to_string()).unwrap_or_default(),
+        snapshot
+            .current_task
+            .as_ref()
+            .and_then(|task| task.block_id)
+            .map(|id| id.to_string())
+            .unwrap_or_default()
+    );
+    if app.ui.focus.floating.notes_key.as_deref() != Some(notes_key.as_str()) {
         app.flush_floating_notes();
-        app.ui.focus.floating.notes_task = task_id;
+        app.ui.focus.floating.notes_key = Some(notes_key);
         app.ui.focus.floating.notes = notes.clone();
         app.ui.focus.floating.subtask_draft.clear();
     }
