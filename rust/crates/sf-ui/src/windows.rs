@@ -175,6 +175,7 @@ fn floating_content(app: &mut SfApp, ui: &mut Ui, t: &Theme, pos: Pos2, bubble: 
         .map(|task| task.notes.clone())
         .unwrap_or_default();
     if app.ui.focus.floating.notes_task != task_id {
+        app.flush_floating_notes();
         app.ui.focus.floating.notes_task = task_id;
         app.ui.focus.floating.notes = notes.clone();
         app.ui.focus.floating.subtask_draft.clear();
@@ -187,6 +188,7 @@ fn floating_content(app: &mut SfApp, ui: &mut Ui, t: &Theme, pos: Pos2, bubble: 
     let mut delete_subtask: Option<sf_core::SubtaskId> = None;
     let mut toggle_subtask: Option<sf_core::SubtaskId> = None;
     let mut notes_changed = false;
+    let mut flush_notes = false;
 
     let width = ui.available_width();
     let header_w = (width - 150.0).max(80.0);
@@ -253,6 +255,7 @@ fn floating_content(app: &mut SfApp, ui: &mut Ui, t: &Theme, pos: Pos2, bubble: 
                 app.ui.focus.floating.expanded = !app.ui.focus.floating.expanded;
             }
             if small_icon_button(ui, t, "floating-finish", I::Check, "Finish") {
+                app.flush_floating_notes();
                 command = Some(DesktopCommand::Finish {
                     origin: Some(CommandOrigin::Widget),
                 });
@@ -291,6 +294,7 @@ fn floating_content(app: &mut SfApp, ui: &mut Ui, t: &Theme, pos: Pos2, bubble: 
                     command = Some(DesktopCommand::DismissBlockEnd { session_id });
                 }
                 if choice_button(ui, t, "Stop focus", true) {
+                    app.flush_floating_notes();
                     command = Some(DesktopCommand::Finish {
                         origin: Some(CommandOrigin::Widget),
                     });
@@ -405,6 +409,9 @@ fn floating_content(app: &mut SfApp, ui: &mut Ui, t: &Theme, pos: Pos2, bubble: 
         if resp.changed() {
             notes_changed = true;
         }
+        if resp.lost_focus() {
+            flush_notes = true;
+        }
     }
     let resize_rect = Rect::from_min_max(
         pos2(ui.max_rect().right() - 6.0, ui.max_rect().top() + 8.0),
@@ -425,10 +432,11 @@ fn floating_content(app: &mut SfApp, ui: &mut Ui, t: &Theme, pos: Pos2, bubble: 
     app.ui.focus.floating.notes = notes;
     app.ui.focus.floating.subtask_draft = subtask_draft;
     if notes_changed {
-        command = Some(DesktopCommand::UpdateNotes {
-            session_id,
-            text: app.ui.focus.floating.notes.clone(),
-        });
+        app.ui.focus.floating.notes_pending = Some((session_id, app.ui.focus.floating.notes.clone()));
+        app.ui.focus.floating.notes_deadline_ms = Some(now_ms + 600);
+    }
+    if flush_notes {
+        app.flush_floating_notes();
     }
     if let Some(title) = new_subtask {
         if let Some(task_id) = task_id {
@@ -599,20 +607,21 @@ fn spotlight_content(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                 SpotlightMode::Journal => I::Note,
                 SpotlightMode::Coach => I::Spark,
             };
+            let tab_fg = if active { t.fg } else { t.muted };
             let g = ui.painter().layout_no_wrap(
                 format!("  {}", item.label()),
                 font(12.0, if active { W::M } else { W::R }),
-                Color32::WHITE,
+                tab_fg,
             );
             let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 28.0, 28.0), Sense::click());
             if active || r.hovered() {
                 ui.painter().rect_filled(rect, 8, if active { t.surface3 } else { t.hover });
             }
-            icon(ui.painter(), icon_id, pos2(rect.left() + 16.0, rect.center().y), 13.0, if active { t.fg } else { t.muted });
+            icon(ui.painter(), icon_id, pos2(rect.left() + 16.0, rect.center().y), 13.0, tab_fg);
             ui.painter().galley(
                 pos2(rect.left() + 24.0, rect.center().y - g.size().y / 2.0),
                 g,
-                if active { t.fg } else { t.muted },
+                tab_fg,
             );
             r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, item.label()));
             if r.on_hover_cursor(CursorIcon::PointingHand).clicked() {
@@ -976,6 +985,10 @@ pub fn reminder_viewport(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
     }
 }
 
+fn reminder_occurrence_date(start_ms: i64) -> sf_core::DateKey {
+    sf_core::date_key_of_timestamp(&sf_core::Timestamp::from_millis(start_ms))
+}
+
 fn apply_reminder_action(app: &mut SfApp, action: ReminderActionKind) {
     match action {
         ReminderActionKind::DismissBlock { block_id, start_ms } => {
@@ -1003,7 +1016,6 @@ fn apply_reminder_action(app: &mut SfApp, action: ReminderActionKind) {
 fn reminder_card(app: &mut SfApp, ui: &mut Ui, t: &Theme) -> Option<ReminderActionKind> {
     let data = app.ui.focus.reminder.current.clone()?;
     let now_ms = app.ws.now().to_millis();
-    let today = app.ws.today.clone();
     let mut action: Option<ReminderActionKind> = None;
     Frame::new()
         .fill(t.card)
@@ -1072,7 +1084,7 @@ fn reminder_card(app: &mut SfApp, ui: &mut Ui, t: &Theme) -> Option<ReminderActi
                                     action = Some(match cta.action {
                                         ReminderAction::Start => ReminderActionKind::StartBlock {
                                             block_id: block.block_id,
-                                            occurrence_date: today.clone(),
+                                            occurrence_date: reminder_occurrence_date(block.start_ms),
                                         },
                                         ReminderAction::OpenSync | ReminderAction::Join => {
                                             ReminderActionKind::OpenSync {
@@ -1145,15 +1157,17 @@ pub fn floating_viewport(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
         && !snapshot.block_ended
         && snapshot.summary.is_none();
     let width = if bubble {
-        68.0
+        sf_core::WIDGET_BUBBLE_SIZE as f32
     } else {
         floating.width.clamp(WIDGET_MIN_WIDTH as f32, WIDGET_MAX_WIDTH as f32)
     };
-    Frame::new()
+    let pos = app.ui.focus.floating.pos.unwrap_or(pos2(0.0, 0.0));
+    let available = ui.available_size();
+    let response = Frame::new()
         .fill(t.card)
         .stroke(Stroke::new(1.0, t.border))
         .corner_radius(if bubble { 34 } else { 16 })
-        .inner_margin(if bubble { 0 } else { 14 })
+        .inner_margin(14)
         .shadow(Shadow {
             offset: [0, 8],
             blur: 24,
@@ -1162,8 +1176,35 @@ pub fn floating_viewport(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
         })
         .show(ui, |ui| {
             ui.set_width(width);
-            floating_content(app, ui, t, pos2(0.0, 0.0), bubble);
+            if bubble {
+                floating_content(app, ui, t, pos, bubble);
+            } else {
+                ScrollArea::vertical()
+                    .id_salt("floating-viewport-scroll")
+                    .max_height(available.y.max(120.0))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_width(width);
+                        floating_content(app, ui, t, pos, bubble);
+                    });
+            }
         });
+    let inside = ui
+        .input(|input| input.pointer.hover_pos())
+        .is_some_and(|pointer| response.response.rect.contains(pointer));
+    let floating = &mut app.ui.focus.floating;
+    if !inside
+        && floating.hover_expanded
+        && floating.drag_origin.is_none()
+        && floating.resize_origin.is_none()
+    {
+        floating.hover_expanded = false;
+    }
+    if let Some(next) = floating.pos {
+        if next.distance(pos) > 0.5 {
+            ui.ctx().send_viewport_cmd(ViewportCommand::OuterPosition(next));
+        }
+    }
 }
 
 pub fn spotlight_viewport(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
@@ -1188,6 +1229,28 @@ pub fn spotlight_viewport(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
         })
         .show(ui, |ui| {
             ui.set_width(width);
-            spotlight_content(app, ui, t);
+            let available = ui.available_size();
+            ScrollArea::vertical()
+                .id_salt("spotlight-viewport-scroll")
+                .max_height(available.y.max(80.0))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    spotlight_content(app, ui, t);
+                });
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reminder_occurrence_date_uses_the_block_start_date() {
+        let date = sf_core::DateKey::new("2026-12-30").unwrap();
+        let start = sf_core::timestamp_for(&date, 2.0);
+        assert_eq!(reminder_occurrence_date(start.to_millis()).as_str(), "2026-12-30");
+        let late = sf_core::timestamp_for(&sf_core::DateKey::new("2026-12-29").unwrap(), 23.0 * 60.0 + 58.0);
+        assert_eq!(reminder_occurrence_date(late.to_millis()).as_str(), "2026-12-29");
+    }
 }

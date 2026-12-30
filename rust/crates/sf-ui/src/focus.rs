@@ -93,7 +93,7 @@ pub fn choice_button(ui: &mut Ui, t: &Theme, label: &str, active: bool) -> bool 
     let g = ui.painter().layout_no_wrap(
         label.to_string(),
         font(12.0, if active { W::M } else { W::R }),
-        Color32::WHITE,
+        t.fg,
     );
     let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 28.0), Sense::click());
     let hot = r.hovered();
@@ -1396,7 +1396,7 @@ fn summary_toggle(ui: &mut Ui, t: &Theme, label: &str, active: bool, i: Option<I
     let g = ui.painter().layout_no_wrap(
         text.clone(),
         font(12.0, if active { W::M } else { W::R }),
-        Color32::WHITE,
+        t.fg,
     );
     let iw = if i.is_some() { 18.0 } else { 0.0 };
     let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + iw + 20.0, 30.0), Sense::click());

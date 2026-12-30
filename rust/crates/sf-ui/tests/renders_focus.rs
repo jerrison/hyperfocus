@@ -60,7 +60,28 @@ fn render_focus_gallery() {
     save_render(&mut h, "36-spotlight-coach");
     press(&mut h, Key::Escape);
 
-    // Focus history with the finished session.
+    // Finish the lunch session from the floating timer, dismiss the compact
+    // summary, then scroll the page to its focus history section.
+    let finishes: Vec<_> = h
+        .get_all_by_role_and_label(egui::accesskit::Role::Button, "Finish")
+        .collect();
+    finishes.last().expect("floating finish").click();
+    h.run();
+    let closes: Vec<_> = h
+        .get_all_by_role_and_label(egui::accesskit::Role::Button, "Close")
+        .collect();
+    closes.first().expect("summary close").click();
+    h.run();
+    h.input_mut().events.push(eframe::egui::Event::PointerMoved(eframe::egui::pos2(700.0, 500.0)));
+    h.run();
+    for _ in 0..8 {
+        h.input_mut().events.push(eframe::egui::Event::MouseWheel {
+            unit: eframe::egui::MouseWheelUnit::Point,
+            delta: eframe::egui::vec2(0.0, -300.0),
+            modifiers: eframe::egui::Modifiers::NONE,
+        });
+        h.run();
+    }
     save_render(&mut h, "37-focus-history");
 
     // Light theme focus page.

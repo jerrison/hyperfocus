@@ -54,7 +54,10 @@ fn focus_page_shows_stats_history_and_settings() {
     assert!(h.query_all_by_label("50m").count() >= 1);
     assert!(h.query_by_label("Pomodoro").is_some());
     assert!(h.query_by_label("Music").is_some());
-    assert!(h.query_by_label("Focus quality").is_some() || true);
+    assert!(h.query_by_label("Focus quality").is_none());
+    assert!(h
+        .query_by_label("Start a focus session, keep a break rhythm, and review your focus quality.")
+        .is_some());
     // Today's finished session appears in history.
     assert!(h.query_by_label_contains("Draft the season plan").is_some());
     assert!(h.query_by_label_contains("1 session").is_some());
@@ -205,6 +208,7 @@ fn starts_focus_from_focus_page_pauses_resumes_and_finishes_with_summary() {
     click(&mut h, "Close");
     assert!(h.query_by_label("Focus session complete").is_none());
     assert!(h.state().ui.focus.summary_draft.is_none());
+    assert_eq!(h.state().ws.desktop_settings.summary_owner, None);
     // Finished session shows up in history.
     assert!(h.query_by_label_contains("sessions ·").is_some());
     assert!(h.query_by_label("No finished sessions yet today.").is_none());
@@ -232,6 +236,7 @@ fn summary_can_start_the_next_block() {
         Some("Dinner at Aziza (4 people)")
     );
     assert_eq!(snapshot.summary, None);
+    assert_eq!(h.state().ws.desktop_settings.summary_owner, None);
 }
 
 #[test]
@@ -418,7 +423,8 @@ fn spotlight_goal_suggestions_and_journal_and_coach() {
 
 #[test]
 fn floating_timer_bubble_expands_with_subtasks_notes_and_station_menu() {
-    let mut h = harness_for(default_app());
+    let (app, clock) = fixed_app_with_clock(TODAY);
+    let mut h = harness_for(app);
     click(&mut h, "Focus");
     click(&mut h, "Start focus on Configuring GitHub Copilot and Stripe tax settings");
     assert!(h.state().ui.focus.floating.visible);
@@ -466,14 +472,27 @@ fn floating_timer_bubble_expands_with_subtasks_notes_and_station_menu() {
         .unwrap()
         .completed_at
         .is_some());
-    // Notes update the task.
+    // Notes are debounced, then flushed after the pause.
     let notes = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Notes");
     notes.focus();
     h.run();
     h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Notes").type_text("Check the tax table");
     h.run();
     let task = h.state().ws.task(task.id).unwrap().clone();
+    assert_eq!(task.notes, "", "notes are not saved per keystroke");
+    clock.advance_secs(1);
+    h.run();
+    let task = h.state().ws.task(task.id).unwrap().clone();
     assert_eq!(task.notes, "Check the tax table");
+    // Typing again and moving focus flushes immediately.
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Notes").focus();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Notes").type_text(" — done");
+    h.run();
+    assert_eq!(h.state().ws.task(task.id).unwrap().notes, "Check the tax table");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Add subtask").focus();
+    h.run();
+    assert_eq!(h.state().ws.task(task.id).unwrap().notes, "Check the tax table — done");
     // Collapse details.
     click(&mut h, "Collapse");
     assert!(!h.state().ui.focus.floating.expanded);
@@ -697,4 +716,126 @@ fn reminder_notice_dismiss_marks_it_read() {
     assert!(h.state().ui.focus.reminder.current.is_none());
     let stored = h.state().ws.notices.iter().find(|item| item.id == notice.id).cloned().unwrap();
     assert!(stored.read_at.is_some());
+}
+
+#[test]
+fn spotlight_handles_non_ascii_queries_and_leading_single_digit_time() {
+    let mut h = harness_for(default_app());
+    press_cmd_shift(&mut h, Key::A);
+    let input = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Quick schedule");
+    input.focus();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Quick schedule")
+        .type_text("Café planning 写报告 at 2pm");
+    h.run();
+    assert!(h.query_by_label("Café planning 写报告").is_some());
+    focus_and_replace(&mut h, "Quick schedule", "9:30 standup");
+    assert!(h.query_by_label("standup").is_some());
+}
+
+struct SharedAdapter(Arc<sf_core::MemoryStorageAdapter>);
+
+impl sf_core::StorageAdapter for SharedAdapter {
+    fn get(&self, collection: sf_core::CollectionName, id: &str) -> sf_core::Result<Option<serde_json::Value>> {
+        self.0.get(collection, id)
+    }
+    fn put(&self, collection: sf_core::CollectionName, id: &str, value: &serde_json::Value) -> sf_core::Result<()> {
+        self.0.put(collection, id, value)
+    }
+    fn delete(&self, collection: sf_core::CollectionName, id: &str) -> sf_core::Result<()> {
+        self.0.delete(collection, id)
+    }
+    fn list(&self, collection: sf_core::CollectionName) -> sf_core::Result<Vec<serde_json::Value>> {
+        self.0.list(collection)
+    }
+    fn clear(&self, collection: sf_core::CollectionName) -> sf_core::Result<()> {
+        self.0.clear(collection)
+    }
+}
+
+#[test]
+fn summary_owner_clears_and_pending_summary_restores_on_restart() {
+    use sf_core::{create_local_store, seed_sample_data, Clock, DateKey, MemoryStorageAdapter, Workspace};
+    use sf_ui::SfApp;
+    use std::str::FromStr;
+    let clock = sf_core::TestClock::at_local_date(&DateKey::from_str(TODAY).unwrap(), 18, 0);
+    let shared = Arc::new(MemoryStorageAdapter::new());
+    let store = create_local_store(SharedAdapter(shared.clone()));
+    seed_sample_data(&store, &clock.today(), &clock.now()).expect("seed");
+    let ws = Workspace::open_at(store, Arc::new(clock.clone())).expect("workspace");
+    let mut app = SfApp::new(ws);
+    let task_id = app
+        .ws
+        .tasks
+        .iter()
+        .find(|task| task.title == "Configuring GitHub Copilot and Stripe tax settings")
+        .unwrap()
+        .id;
+    app.start_focus_task(task_id);
+    app.focus_command(DesktopCommand::Finish { origin: None });
+    let summary_id = app.ui.focus.summary_session.expect("summary session");
+    assert_eq!(app.ws.desktop_settings.summary_owner, Some(SummaryOwner::Main));
+    // Restart against the same store: the undismissed summary comes back.
+    let store = create_local_store(SharedAdapter(shared.clone()));
+    let ws = Workspace::open_at(store, Arc::new(clock.clone())).expect("workspace");
+    let mut h = harness_for(SfApp::new(ws));
+    assert_eq!(h.state().ui.focus.summary_session, Some(summary_id));
+    assert!(h.query_by_label("Focus session complete").is_some());
+    click(&mut h, "Close");
+    assert_eq!(h.state().ws.desktop_settings.summary_owner, None);
+    // A dismissed summary does not come back on the next restart.
+    let store = create_local_store(SharedAdapter(shared));
+    let ws = Workspace::open_at(store, Arc::new(clock)).expect("workspace");
+    let mut h = harness_for(SfApp::new(ws));
+    assert_eq!(h.state().ui.focus.summary_session, None);
+    assert!(h.query_by_label("Focus session complete").is_none());
+}
+
+#[test]
+fn notice_window_lingers_ten_minutes_then_shows_the_next_notice() {
+    let (mut app, clock) = fixed_app_with_clock(TODAY);
+    let first = app
+        .ws
+        .add_notice(sf_core::NoticeType::System, "First notice", "Body one", Some("/focus"), None);
+    clock.advance_secs(1);
+    let second = app
+        .ws
+        .add_notice(sf_core::NoticeType::System, "Second notice", "Body two", Some("/journal"), None);
+    let mut h = harness_for(app);
+    assert!(h.query_by_label("First notice").is_some());
+    assert!(h.query_by_label("Second notice").is_none());
+    clock.advance_secs(9 * 60);
+    h.run();
+    assert!(h.query_by_label("First notice").is_some(), "notice lingers for ten minutes");
+    clock.advance_secs(61);
+    h.run();
+    assert!(h.query_by_label("First notice").is_none());
+    assert!(h.query_by_label("Second notice").is_some());
+    click(&mut h, "Open");
+    assert_eq!(h.state().ui.route, sf_ui::state::Route::Journal);
+    let stored = h.state().ws.notices.iter().find(|item| item.id == second.id).unwrap();
+    assert!(stored.read_at.is_some());
+    let first = h.state().ws.notices.iter().find(|item| item.id == first.id).unwrap();
+    assert!(first.read_at.is_none(), "lingering out does not mark a notice read");
+    assert!(h.state().ui.focus.reminder.current.is_none());
+}
+
+#[test]
+fn floating_timer_setting_toggle_updates_an_open_window() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Focus");
+    click(&mut h, "Start focus on lunch");
+    assert!(h.state().ui.focus.floating.mini);
+    assert!(h.query_by_label("Expand floating timer").is_some());
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Minimise floating timer to bubble")
+        .click();
+    h.run();
+    assert!(!h.state().ui.focus.floating.mini);
+    assert!(h.query_by_label("Minimise to bubble").is_some());
+    assert!(h.query_by_label("Expand floating timer").is_none());
+    h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Minimise floating timer to bubble")
+        .click();
+    h.run();
+    assert!(h.state().ui.focus.floating.mini);
+    assert!(h.query_by_label("Expand floating timer").is_some());
 }

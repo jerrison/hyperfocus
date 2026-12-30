@@ -1688,6 +1688,7 @@ mod tests {
         let snapshot = ws.desktop_snapshot_at(DesktopTheme::Dark, clock.now().to_millis(), true);
         assert_eq!(snapshot.status, crate::focus::DesktopStatus::Idle);
         let summary = snapshot.summary.expect("summary");
+        let summary_id = summary.session_id;
         assert_eq!(summary.label, "Deep work");
         assert_eq!(summary.focused_ms, 10 * 60_000);
         assert_eq!(summary.quality, 17);
@@ -1699,6 +1700,7 @@ mod tests {
         );
         let snapshot = ws.desktop_snapshot_at(DesktopTheme::Dark, clock.now().to_millis(), true);
         assert!(snapshot.summary.is_none());
-        assert_eq!(ws.desktop_settings.summary_owner, None);
+        let stored = ws.focus_sessions.iter().find(|session| session.id == summary_id).unwrap();
+        assert!(stored.summary_dismissed_at.is_some());
     }
 }

@@ -267,15 +267,17 @@ fn parse_duration(input: &str) -> Option<(u32, SpanMatch)> {
 }
 
 fn parse_goal(input: &str, goals: &[QuickTaskGoal]) -> Option<(GoalId, String, SpanMatch)> {
-    let hash = input.find('#')?;
-    let token_len = input[hash + 1..]
-        .bytes()
-        .take_while(|byte| !byte.is_ascii_whitespace())
-        .count();
-    if token_len == 0 {
-        return None;
-    }
-    let token = input[hash + 1..hash + 1 + token_len].to_ascii_lowercase().replace('-', " ");
+    let hash = input.char_indices().find_map(|(index, character)| {
+        if character != '#' {
+            return None;
+        }
+        let rest = &input[index + 1..];
+        let token_len = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        (token_len > 0).then_some(index)
+    })?;
+    let rest = &input[hash + 1..];
+    let token_len = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let token = rest[..token_len].to_ascii_lowercase().replace('-', " ");
     let normalize = |name: &str| name.to_ascii_lowercase().replace('-', " ");
     let goal = goals.iter().find(|item| normalize(&item.name) == token)?;
     Some((
@@ -291,34 +293,24 @@ fn parse_goal(input: &str, goals: &[QuickTaskGoal]) -> Option<(GoalId, String, S
 
 fn parse_meridiem(input: &str) -> Option<TimeMatch> {
     let bytes = input.as_bytes();
-    let lower = input.to_ascii_lowercase();
-    let mut search = 0;
-    let mut next_meridiem: Option<usize> = None;
-    while search + 2 <= lower.len() {
-        let candidate = &lower[search..search + 2];
-        let after_ok = boundary_after(bytes, search + 2);
-        let before_ok = search == 0 || !(bytes[search - 1].is_ascii_alphabetic() || bytes[search - 1] == b'_');
-        if (candidate == "am" || candidate == "pm") && after_ok && before_ok {
-            next_meridiem = Some(search);
-            break;
-        }
-        search += 1;
-    }
-    while let Some(am_index) = next_meridiem {
-        search = am_index + 2;
-        let mut scan = search;
-        next_meridiem = None;
-        while scan + 2 <= lower.len() {
-            let candidate = &lower[scan..scan + 2];
-            let after_ok = boundary_after(bytes, scan + 2);
-            let before_ok = scan == 0 || !(bytes[scan - 1].is_ascii_alphabetic() || bytes[scan - 1] == b'_');
-            if (candidate == "am" || candidate == "pm") && after_ok && before_ok {
-                next_meridiem = Some(scan);
-                break;
+    let lower: Vec<u8> = bytes.iter().map(|byte| byte.to_ascii_lowercase()).collect();
+    let find_meridiem = |from: usize| -> Option<usize> {
+        let mut search = from;
+        while search + 2 <= lower.len() {
+            let candidate = &lower[search..search + 2];
+            let after_ok = boundary_after(bytes, search + 2);
+            let before_ok = search == 0 || !(bytes[search - 1].is_ascii_alphabetic() || bytes[search - 1] == b'_');
+            if (candidate == b"am" || candidate == b"pm") && after_ok && before_ok {
+                return Some(search);
             }
-            scan += 1;
+            search += 1;
         }
-        let is_pm = &lower[am_index..am_index + 2] == "pm";
+        None
+    };
+    let mut next_meridiem = find_meridiem(0);
+    while let Some(am_index) = next_meridiem {
+        next_meridiem = find_meridiem(am_index + 2);
+        let is_pm = &lower[am_index..am_index + 2] == b"pm";
         let mut cursor = am_index;
         while cursor > 0 && bytes[cursor - 1].is_ascii_whitespace() {
             cursor -= 1;
@@ -363,7 +355,7 @@ fn parse_meridiem(input: &str) -> Option<TimeMatch> {
             raw_hour
         };
         let mut match_start = hour_start;
-        let before = &lower[..hour_start];
+        let before = input[..hour_start].to_ascii_lowercase();
         if let Some(prefix) = before.strip_suffix("at ") {
             if prefix.is_empty() || !is_word_byte(prefix.as_bytes()[prefix.len() - 1]) {
                 match_start = hour_start - 3;
@@ -387,13 +379,13 @@ fn parse_colon_time(input: &str) -> Option<TimeMatch> {
     let mut search = 0;
     while let Some(colon) = lower[search..].find(':').map(|offset| search + offset) {
         search = colon + 1;
-        if colon < 2 || colon + 3 > bytes.len() {
+        if colon < 1 || colon + 3 > bytes.len() {
+            continue;
+        }
+        if !bytes[colon + 1].is_ascii_digit() || !bytes[colon + 2].is_ascii_digit() {
             continue;
         }
         let minute_digits = &input[colon + 1..colon + 3];
-        if !minute_digits.bytes().all(|byte| byte.is_ascii_digit()) {
-            continue;
-        }
         if colon + 3 < bytes.len() && is_word_byte(bytes[colon + 3]) {
             continue;
         }
@@ -1604,6 +1596,37 @@ mod tests {
         let unknown = parse("Deep work #unknown");
         assert_eq!(unknown.goal_id, None);
         assert_eq!(unknown.title, "Deep work #unknown");
+    }
+
+    #[test]
+    fn parses_non_ascii_input_without_panicking() {
+        let cafe = parse("Café at 2pm");
+        assert_eq!(cafe.title, "Café");
+        assert_eq!(date_of("Café at 2pm"), Some(("2026-12-26".into(), 14, 0)));
+        let rocket = parse("Plan 🚀 launch at 2pm");
+        assert_eq!(rocket.title, "Plan 🚀 launch");
+        assert_eq!(date_of("Plan 🚀 launch at 2pm"), Some(("2026-12-26".into(), 14, 0)));
+        let cjk = parse("写报告 tomorrow at 9am");
+        assert_eq!(cjk.title, "写报告");
+        assert_eq!(date_of("写报告 tomorrow at 9am"), Some(("2026-12-27".into(), 9, 0)));
+        assert_eq!(parse("写报告").title, "写报告");
+        assert_eq!(parse("12:é meeting").title, "12:é meeting");
+        assert_eq!(parse("12:é meeting").start_time, None);
+        let leading = parse("9:30 standup");
+        assert_eq!(leading.title, "standup");
+        assert_eq!(leading.start_time.as_ref().map(local), Some(("2026-12-27".into(), 9, 30)));
+        assert_eq!(parse("É at 2pm").title, "É");
+        assert_eq!(parse("2pm Café").title, "Café");
+    }
+
+    #[test]
+    fn matches_goal_after_an_unmatched_hash() {
+        let matched = parse("# foo #fully-backtest-5-pmt-strategies");
+        assert_eq!(matched.goal_id, Some(goals()[1].id));
+        assert_eq!(matched.title, "# foo");
+        let spaced = parse("Plan # fully-backtest-5-pmt-strategies");
+        assert_eq!(spaced.goal_id, None);
+        assert_eq!(spaced.title, "Plan # fully-backtest-5-pmt-strategies");
     }
 
     #[test]

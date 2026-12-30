@@ -48,6 +48,7 @@ impl DesktopApp {
                     self.app.ui.focus.floating.hover_expanded = false;
                 }
                 DesktopCommand::HideWidget => {
+                    self.app.flush_floating_notes();
                     self.app.ui.focus.floating.visible = false;
                     self.app.ui.focus.floating.hover_expanded = false;
                 }
@@ -129,6 +130,12 @@ impl eframe::App for DesktopApp {
         self.app.show(ctx);
         self.sync_tray();
         self.sync_notifications();
+        let interval = if self.app.ui.focus.snapshot.status == sf_core::DesktopStatus::Idle {
+            500
+        } else {
+            250
+        };
+        ctx.request_repaint_after(std::time::Duration::from_millis(interval));
     }
 }
 

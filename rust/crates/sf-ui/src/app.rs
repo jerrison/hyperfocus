@@ -31,11 +31,32 @@ pub struct SfApp {
 }
 
 impl SfApp {
-    pub fn new(ws: Workspace) -> Self {
+    pub fn new(mut ws: Workspace) -> Self {
         let today = ws.today.clone();
+        let mut ui = UiState::new(today);
+        let mut restored_summary = false;
+        if ws.open_focus_session().is_none() {
+            if let Some(latest) = ws
+                .latest_ended_session()
+                .filter(|session| session.summary_dismissed_at.is_none())
+            {
+                ui.focus.summary_session = Some(latest.id);
+                restored_summary = true;
+                if ws.desktop_settings.summary_owner == Some(SummaryOwner::Widget) {
+                    ui.focus.floating.visible = true;
+                }
+            }
+        }
+        if !restored_summary && ws.desktop_settings.summary_owner.is_some() {
+            let settings = DesktopSettings {
+                summary_owner: None,
+                ..ws.desktop_settings.clone()
+            };
+            ws.save_desktop_settings(settings);
+        }
         Self {
             ws,
-            ui: UiState::new(today),
+            ui,
             fonts_installed: false,
             ctx: None,
             live_today: false,
@@ -81,6 +102,8 @@ impl SfApp {
             self.ui.focus.summary_draft = None;
             self.ui.focus.summary_session = None;
             self.ui.focus.reminder.current = None;
+            self.ui.focus.reminder.notice_shown = None;
+            self.clear_summary_owner();
             let title = result
                 .session
                 .as_ref()
@@ -120,12 +143,17 @@ impl SfApp {
         {
             self.ui.focus.summary_draft = None;
             self.ui.focus.summary_session = None;
+            self.clear_summary_owner();
             if self.ws.open_focus_session().is_none() {
                 self.ui.focus.floating.visible = false;
                 self.ui.focus.floating.hover_expanded = false;
             }
         }
         if result.changed {
+            if self.ui.focus.floating.mini != self.ws.focus_settings.widget_mini {
+                self.ui.focus.floating.mini = self.ws.focus_settings.widget_mini;
+                self.ui.focus.floating.hover_expanded = false;
+            }
             let now_ms = self.ws.now().to_millis();
             let theme = if self.ui.dark {
                 DesktopTheme::Dark
@@ -164,10 +192,30 @@ impl SfApp {
 
     pub fn toggle_widget(&mut self) {
         let visible = !self.ui.focus.floating.visible;
+        if !visible {
+            self.flush_floating_notes();
+        }
         self.ui.focus.floating.visible = visible;
         if visible {
             self.ui.focus.floating.mini = self.ws.focus_settings.widget_mini;
             self.ui.focus.floating.hover_expanded = false;
+        }
+    }
+
+    fn clear_summary_owner(&mut self) {
+        if self.ws.desktop_settings.summary_owner.is_some() {
+            let settings = DesktopSettings {
+                summary_owner: None,
+                ..self.ws.desktop_settings.clone()
+            };
+            self.ws.save_desktop_settings(settings);
+        }
+    }
+
+    pub fn flush_floating_notes(&mut self) {
+        self.ui.focus.floating.notes_deadline_ms = None;
+        if let Some((session_id, text)) = self.ui.focus.floating.notes_pending.take() {
+            self.focus_command(DesktopCommand::UpdateNotes { session_id, text });
         }
     }
 
@@ -187,15 +235,31 @@ impl SfApp {
     pub fn open_notice(&mut self, notice_id: sf_core::NoticeId, route: Option<&str>) {
         self.focus_command(DesktopCommand::MarkNoticeRead { notice_id });
         self.ui.focus.reminder.current = None;
+        self.ui.focus.reminder.notice_shown = None;
         if let Some(route) = route {
-            if route.starts_with("/focus") {
-                self.ui.route = Route::Focus;
+            match route.split('?').next().unwrap_or(route) {
+                "/focus" => self.ui.route = Route::Focus,
+                "/journal" => self.ui.route = Route::Journal,
+                "/tasks" => self.ui.route = Route::Tasks,
+                "/season" => self.ui.route = Route::Season,
+                "/" | "" => self.ui.route = Route::Calendar,
+                _ => {}
             }
         }
+        self.show_main();
     }
 
     pub fn tick_focus(&mut self, now: Timestamp) {
         let now_ms = now.to_millis();
+        if self
+            .ui
+            .focus
+            .floating
+            .notes_deadline_ms
+            .is_some_and(|deadline| now_ms >= deadline)
+        {
+            self.flush_floating_notes();
+        }
         let theme = if self.ui.dark {
             DesktopTheme::Dark
         } else {
@@ -264,6 +328,7 @@ impl SfApp {
         if snapshot.summary.is_none() && self.ui.focus.summary_session.is_some() {
             self.ui.focus.summary_session = None;
             self.ui.focus.summary_draft = None;
+            self.clear_summary_owner();
         }
         match &snapshot.summary {
             Some(summary) => {
@@ -332,19 +397,45 @@ impl SfApp {
                 return;
             }
         }
+        if let Some(ReminderWindowData::Notice(current)) = &self.ui.focus.reminder.current {
+            let active_id = current.id;
+            let shown_at = self
+                .ui
+                .focus
+                .reminder
+                .notice_shown
+                .filter(|(id, _)| *id == active_id)
+                .map(|(_, at)| at)
+                .unwrap_or(now_ms);
+            let read = self
+                .ws
+                .notices
+                .iter()
+                .find(|notice| notice.id == active_id)
+                .is_none_or(|notice| notice.read_at.is_some());
+            if read || now_ms.saturating_sub(shown_at) >= sf_core::NOTICE_LINGER_MS {
+                self.ui.focus.reminder.seen_notices.insert(active_id);
+                self.ui.focus.reminder.current = None;
+                self.ui.focus.reminder.notice_shown = None;
+            } else {
+                return;
+            }
+        }
         let notice = self
             .ws
             .notices
             .iter()
-            .filter(|notice| notice.read_at.is_none())
+            .filter(|notice| notice.read_at.is_none() && !self.ui.focus.reminder.seen_notices.contains(&notice.id))
             .min_by(|a, b| {
                 a.created_at
                     .as_str()
                     .cmp(b.created_at.as_str())
                     .then_with(|| a.id.to_string().cmp(&b.id.to_string()))
-            });
+            })
+            .cloned();
         if let Some(notice) = notice {
             let cta = sf_core::reminder_data_cta_label(notice.notice_type, notice.route.as_deref());
+            self.ui.focus.reminder.notice_shown = Some((notice.id, now_ms));
             self.ui.focus.reminder.current = Some(ReminderWindowData::Notice(sf_core::NoticeReminderData {
                 id: notice.id,
                 notice_type: notice.notice_type,
@@ -356,6 +447,7 @@ impl SfApp {
             }));
         } else {
             self.ui.focus.reminder.current = None;
+            self.ui.focus.reminder.notice_shown = None;
         }
     }
 
@@ -438,10 +530,7 @@ impl SfApp {
             let remaining = (toast.until - now_secs()).max(0.05);
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
         }
-        if self.live_today
-            && (self.ui.focus.snapshot.status != DesktopStatus::Idle
-                || self.ui.focus.reminder.current.is_some())
-        {
+        if self.live_today && self.ui.focus.snapshot.status != DesktopStatus::Idle {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         self.ui.text_focus = ctx.memory(|memory| memory.focused().is_some());
@@ -1231,17 +1320,50 @@ impl SfApp {
 
     fn render_detached_windows(&mut self, ctx: &Context, t: &Theme) {
         if self.ui.focus.floating.visible {
-            let size = if self.ui.focus.floating.mini
-                && !self.ui.focus.floating.hover_expanded
-                && self.ui.focus.snapshot.summary.is_none()
-            {
-                [96.0, 96.0]
+            let snapshot = self.ui.focus.snapshot.clone();
+            let floating = self.ui.focus.floating.clone();
+            let running = snapshot.status != DesktopStatus::Idle;
+            let bubble = floating.mini
+                && running
+                && !floating.hover_expanded
+                && !snapshot.block_ended
+                && snapshot.summary.is_none();
+            let width = if bubble {
+                96.0
             } else {
-                [400.0, 360.0]
+                (sf_core::clamp_widget_width(floating.width as f64, sf_core::WIDGET_MIN_WIDTH) + 28.0) as f32
             };
+            let work = work_area(ctx);
+            let height: f64 = if bubble {
+                96.0
+            } else if snapshot.summary.is_some() {
+                640.0
+            } else if floating.expanded {
+                520.0
+            } else {
+                360.0
+            };
+            let height = height.min((work.height - 48.0).max(120.0)) as f32;
+            let desired = floating.pos.map(|pos| (pos.x as f64, pos.y as f64)).unwrap_or_else(|| {
+                let point = sf_core::default_widget_position(work, width as f64);
+                (point.x, point.y)
+            });
+            let fit = sf_core::fit_on_screen(
+                sf_core::Rect {
+                    x: desired.0,
+                    y: desired.1,
+                    width: width as f64,
+                    height: height as f64,
+                },
+                work,
+            );
+            if floating.pos.is_none() || (fit.x - desired.0).abs() > 0.5 || (fit.y - desired.1).abs() > 0.5 {
+                self.ui.focus.floating.pos = Some(pos2(fit.x as f32, fit.y as f32));
+            }
             let viewport = ViewportBuilder::default()
                 .with_title("Superfocus Timer")
-                .with_inner_size(size)
+                .with_inner_size([width, height])
+                .with_position(pos2(fit.x as f32, fit.y as f32))
                 .with_decorations(false)
                 .with_always_on_top()
                 .with_resizable(false)
@@ -1252,6 +1374,11 @@ impl SfApp {
                 |ctx, _class| {
                     let t = Theme::new(self.ui.dark);
                     apply(ctx, &t);
+                    if let Some(rect) = ctx.input(|input| input.viewport().inner_rect) {
+                        if (rect.width() - width).abs() > 0.5 || (rect.height() - height).abs() > 0.5 {
+                            ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(width, height)));
+                        }
+                    }
                     CentralPanel::default()
                         .frame(Frame::new().fill(Color32::TRANSPARENT))
                         .show(ctx, |ui| {
@@ -1262,13 +1389,17 @@ impl SfApp {
         }
         if self.ui.focus.spotlight.open {
             let width = if self.ui.focus.spotlight.mode == SpotlightMode::Coach {
-                744.0
+                720.0
             } else {
-                504.0
+                sf_core::SPOTLIGHT_WIDTH as f32
             };
+            let height = 360.0;
+            let work = work_area(ctx);
+            let point = sf_core::spotlight_position(work, width as f64);
             let viewport = ViewportBuilder::default()
                 .with_title("Spotlight")
-                .with_inner_size([width, 260.0])
+                .with_inner_size([width, height])
+                .with_position(pos2(point.x as f32, point.y as f32))
                 .with_decorations(false)
                 .with_always_on_top()
                 .with_transparent(true);
@@ -1278,6 +1409,16 @@ impl SfApp {
                 |ctx, _class| {
                     let t = Theme::new(self.ui.dark);
                     apply(ctx, &t);
+                    if let Some(rect) = ctx.input(|input| input.viewport().inner_rect) {
+                        if (rect.width() - width).abs() > 0.5 || (rect.height() - height).abs() > 0.5 {
+                            ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(width, height)));
+                        }
+                    }
+                    if let Some(rect) = ctx.input(|input| input.viewport().outer_rect) {
+                        if (rect.min.x - point.x as f32).abs() > 0.5 || (rect.min.y - point.y as f32).abs() > 0.5 {
+                            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(point.x as f32, point.y as f32)));
+                        }
+                    }
                     CentralPanel::default()
                         .frame(Frame::new().fill(Color32::TRANSPARENT))
                         .show(ctx, |ui| {
@@ -1287,9 +1428,24 @@ impl SfApp {
             );
         }
         if self.ui.focus.reminder.current.is_some() {
+            let width = (sf_core::REMINDER_WIDTH + 24.0) as f32;
+            let height = 140.0;
+            let work = work_area(ctx);
+            let timer_bounds = if self.ui.focus.floating.visible {
+                self.ui.focus.floating.pos.map(|pos| sf_core::Rect {
+                    x: pos.x as f64,
+                    y: pos.y as f64,
+                    width: self.ui.focus.floating.width as f64,
+                    height: sf_core::COMPACT_HEIGHT,
+                })
+            } else {
+                None
+            };
+            let point = sf_core::reminder_window_position(work, width as f64, height as f64, timer_bounds);
             let viewport = ViewportBuilder::default()
                 .with_title("Reminder")
-                .with_inner_size([404.0, 140.0])
+                .with_inner_size([width, height])
+                .with_position(pos2(point.x as f32, point.y as f32))
                 .with_decorations(false)
                 .with_always_on_top()
                 .with_transparent(true);
@@ -1299,6 +1455,11 @@ impl SfApp {
                 |ctx, _class| {
                     let t = Theme::new(self.ui.dark);
                     apply(ctx, &t);
+                    if let Some(rect) = ctx.input(|input| input.viewport().outer_rect) {
+                        if (rect.min.x - point.x as f32).abs() > 0.5 || (rect.min.y - point.y as f32).abs() > 0.5 {
+                            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(point.x as f32, point.y as f32)));
+                        }
+                    }
                     CentralPanel::default()
                         .frame(Frame::new().fill(Color32::TRANSPARENT))
                         .show(ctx, |ui| {
@@ -1331,6 +1492,20 @@ impl SfApp {
                         ui.label(rt(toast.text.clone(), 12.0, W::M, t.on_primary));
                     });
             });
+    }
+}
+
+fn work_area(ctx: &Context) -> sf_core::Rect {
+    let screen = ctx.screen_rect();
+    let monitor = ctx.input(|input| input.viewport().monitor_size);
+    let width = monitor.map(|size| size.x).filter(|width| *width > 0.0).unwrap_or(screen.width());
+    let height = monitor.map(|size| size.y).filter(|height| *height > 0.0).unwrap_or(screen.height());
+    let top = 25.0_f32.min(height * 0.05);
+    sf_core::Rect {
+        x: 0.0,
+        y: top as f64,
+        width: width as f64,
+        height: (height - top) as f64,
     }
 }
 

@@ -162,7 +162,7 @@ mod macos {
     use objc2::runtime::{NSObject, NSObjectProtocol};
     use objc2::{define_class, msg_send, sel, AllocAnyThread, MainThreadMarker};
     use objc2_app_kit::{
-        NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
+        NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
     };
     use objc2_foundation::NSString;
 
@@ -201,6 +201,7 @@ mod macos {
     pub struct Tray {
         item: Retained<NSStatusItem>,
         target: Retained<TrayTarget>,
+        has_image: bool,
     }
 
     fn collect_commands(items: &[TrayMenuItem], map: &mut Vec<(String, DesktopCommand)>) {
@@ -307,10 +308,25 @@ mod macos {
             let bar = NSStatusBar::systemStatusBar();
             let item = bar.statusItemWithLength(NSVariableStatusItemLength);
             item.setVisible(false);
+            let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str("timer"),
+                Some(&NSString::from_str("Superfocus")),
+            );
+            let has_image = image.is_some();
+            if let Some(image) = image {
+                image.setTemplate(true);
+                if let Some(button) = item.button(mtm) {
+                    button.setImage(Some(&image));
+                }
+            }
             let alloc = TrayTarget::alloc().set_ivars(());
             let target: Retained<TrayTarget> = unsafe { msg_send![super(alloc), init] };
             let _ = mtm;
-            Some(Self { item, target })
+            Some(Self {
+                item,
+                target,
+                has_image,
+            })
         }
 
         #[allow(deprecated)]
@@ -319,7 +335,12 @@ mod macos {
                 return;
             };
             self.item.setVisible(true);
-            self.item.setTitle(Some(&NSString::from_str(title)));
+            let fallback = if title.is_empty() && !self.has_image {
+                "\u{25D4}"
+            } else {
+                title
+            };
+            self.item.setTitle(Some(&NSString::from_str(fallback)));
             self.item.setToolTip(Some(&NSString::from_str(tooltip)));
             let mut map = Vec::new();
             collect_commands(items, &mut map);

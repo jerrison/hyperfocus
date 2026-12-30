@@ -4,7 +4,7 @@ use eframe::egui::{Pos2, Rect};
 use sf_core::{
     Block, BlockChanges, BlockId, BlockMoveTarget, DateKey, DesktopSnapshot, DesktopSummary,
     DesktopTheme, EnergyRating, FocusAssessmentRating, FocusSessionId, Goal, GoalHandoffAction,
-    GoalId, GoalKind, MilestoneId, ReminderWindowData, Season, SeasonPlanFollowup, SeasonPlanId,
+    GoalId, GoalKind, MilestoneId, NoticeId, ReminderWindowData, Season, SeasonPlanFollowup, SeasonPlanId,
     SpotlightMode, SubtaskId, Task, TaskId,
 };
 use std::collections::{HashMap, HashSet};
@@ -289,6 +289,8 @@ pub struct FloatingUi {
     pub station_menu_open: bool,
     pub notes: String,
     pub notes_task: Option<TaskId>,
+    pub notes_pending: Option<(FocusSessionId, String)>,
+    pub notes_deadline_ms: Option<i64>,
     pub subtask_draft: String,
     pub width: f32,
     pub pos: Option<Pos2>,
@@ -306,6 +308,8 @@ impl Default for FloatingUi {
             station_menu_open: false,
             notes: String::new(),
             notes_task: None,
+            notes_pending: None,
+            notes_deadline_ms: None,
             subtask_draft: String::new(),
             width: 360.0,
             pos: None,
@@ -369,6 +373,8 @@ impl SpotlightUi {
 #[derive(Clone, Debug, Default)]
 pub struct ReminderUi {
     pub current: Option<ReminderWindowData>,
+    pub notice_shown: Option<(NoticeId, i64)>,
+    pub seen_notices: HashSet<NoticeId>,
 }
 
 #[derive(Clone, Debug)]
