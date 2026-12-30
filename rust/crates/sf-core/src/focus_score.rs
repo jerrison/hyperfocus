@@ -70,13 +70,13 @@ pub fn compute_focus_score(date_key: &DateKey, blocks: &[Block], tasks: &[Task])
         .copied()
         .collect();
 
-    let planned_task_minutes: u32 = planned_tasks
+    let planned_task_minutes: u64 = planned_tasks
         .iter()
-        .map(|task| task.estimated_minutes.unwrap_or(0))
+        .map(|task| task.estimated_minutes.unwrap_or(0) as u64)
         .sum();
-    let completed_planned_task_minutes: u32 = completed_tasks
+    let completed_planned_task_minutes: u64 = completed_tasks
         .iter()
-        .map(|task| task.estimated_minutes.unwrap_or(0))
+        .map(|task| task.estimated_minutes.unwrap_or(0) as u64)
         .sum();
     let total_minutes = counted_blocks
         .iter()
@@ -106,8 +106,8 @@ pub fn compute_focus_score(date_key: &DateKey, blocks: &[Block], tasks: &[Task])
             total_blocks: counted_blocks.len() as u32 + planned_tasks.len() as u32,
             planned_tasks: planned_tasks.len() as u32,
             completed_planned_tasks: completed_tasks.len() as u32,
-            planned_task_minutes,
-            completed_planned_task_minutes,
+            planned_task_minutes: planned_task_minutes.min(u32::MAX as u64) as u32,
+            completed_planned_task_minutes: completed_planned_task_minutes.min(u32::MAX as u64) as u32,
         },
     }
 }
@@ -197,5 +197,36 @@ mod tests {
         assert_eq!(empty.score, 0);
         assert_eq!(empty.fraction, 0.0);
         let _ = TaskId::new();
+    }
+
+    #[test]
+    fn huge_estimates_do_not_overflow_the_score() {
+        let day = dk("2026-12-21");
+        let make = |title: &str, estimate: u32, completed: bool| Task {
+            id: TaskId::new(),
+            title: title.into(),
+            notes: String::new(),
+            goal_id: None,
+            milestone_id: None,
+            estimated_minutes: Some(estimate),
+            deadline: None,
+            planned_for: Some(day.clone()),
+            planned_order: Some(0),
+            is_habit: false,
+            recurrence: None,
+            completed_at: completed.then(|| ts("2026-12-21T12:00:00.000Z")),
+            completion_dates: Vec::new(),
+            order: 0,
+            created_at: ts("2026-12-20T12:00:00.000Z"),
+        };
+        let tasks = vec![
+            make("Huge", u32::MAX, true),
+            make("One", 1, false),
+        ];
+        let score = compute_focus_score(&day, &[], &tasks);
+        assert_eq!(score.detail.planned_task_minutes, u32::MAX);
+        assert_eq!(score.detail.completed_planned_task_minutes, u32::MAX);
+        assert!((0.0..=1.0).contains(&score.fraction));
+        assert!(score.score <= 100);
     }
 }

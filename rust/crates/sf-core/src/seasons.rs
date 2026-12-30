@@ -214,9 +214,9 @@ fn split_clauses(text: &str) -> Vec<String> {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        if c == '\n' || c == ';' {
+        if c == '\n' || (c == '\r' && i + 1 < chars.len() && chars[i + 1] == '\n') || c == ';' {
             out.push(std::mem::take(&mut cur));
-            i += 1;
+            i += if c == '\r' { 2 } else { 1 };
             continue;
         }
         if (c == '.' || c == ',') && (i + 1 == chars.len() || chars[i + 1].is_whitespace()) {
@@ -273,8 +273,29 @@ fn clean_clause(raw: &str) -> String {
             }
         }
     }
-    let collapsed = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
-    let trimmed = collapsed.trim_end_matches(['.', '!', '?', ',', ';', ':']).trim();
+    let mut collapsed = String::new();
+    let mut previous_was_space = false;
+    for ch in stripped.chars() {
+        if ch.is_whitespace() {
+            if !previous_was_space {
+                collapsed.push(' ');
+            }
+            previous_was_space = true;
+        } else {
+            collapsed.push(ch);
+            previous_was_space = false;
+        }
+    }
+    let without_punctuation = if collapsed
+        .chars()
+        .last()
+        .is_some_and(|ch| matches!(ch, '.' | '!' | '?' | ',' | ';' | ':'))
+    {
+        collapsed.trim_end_matches(['.', '!', '?', ',', ';', ':'])
+    } else {
+        collapsed.as_str()
+    };
+    let trimmed = without_punctuation.trim();
     if trimmed.is_empty() {
         return String::new();
     }
@@ -731,7 +752,7 @@ pub fn season_recap(input: SeasonRecapInput<'_>) -> SeasonRecap {
                 total_milestones: goal_milestone_list.len() as u32,
                 minutes,
                 share: if total_minutes > 0.0 {
-                    raw_minutes / total_minutes
+                    minutes as f64 / total_minutes
                 } else {
                     0.0
                 },
@@ -1338,5 +1359,82 @@ mod tests {
         assert_eq!(recap.focus_sessions, 1);
         assert_eq!(recap.focus_minutes, 30);
         assert_eq!(recap.blocks_completed, 1);
+    }
+
+    #[test]
+    fn goal_share_uses_the_rounded_goal_minutes() {
+        let now = ts("2026-12-26T12:00:00.000Z");
+        let season = make_season(|s| {
+            s.start_date = dk("2026-12-01");
+            s.end_date = dk("2026-12-31");
+        });
+        let goal = make_goal("Ship", GoalKind::Season, 0, &now);
+        let session = FocusSession {
+            id: FocusSessionId::new(),
+            block_id: None,
+            task_id: None,
+            status: FocusSessionStatus::Ended,
+            started_at: ts("2026-12-10T22:00:00.000Z"),
+            planned_duration_ms: None,
+            pauses: vec![],
+            ended_at: None,
+            actual_focus_duration_ms: Some(30_000),
+            pomodoro: None,
+            duration_offset_ms: 0,
+            focus_quality: None,
+            label: None,
+            assessment: None,
+            energy_rating: None,
+            reflection: None,
+            task_finished: None,
+            summary_dismissed_at: None,
+            block_end_dismissed: false,
+            occurrence_date: None,
+        };
+        // Attach the session to the goal through a completed block.
+        let block = Block {
+            id: crate::ids::BlockId::new(),
+            title: "Work".into(),
+            notes: String::new(),
+            block_type: BlockType::Task,
+            start_time: crate::date::timestamp_for(&dk("2026-12-10"), 14.0 * 60.0),
+            end_time: crate::date::timestamp_for(&dk("2026-12-10"), 15.0 * 60.0),
+            goal_id: Some(goal.id),
+            task_id: None,
+            is_completed: false,
+            is_all_day: false,
+            ritual: None,
+            recurrence: None,
+            recurrence_exceptions: vec![],
+            excluded_from_focus_score: false,
+            energy_rating: None,
+            reflection: None,
+            source: BlockSource::Local,
+            external_id: None,
+        };
+        let mut session = session;
+        session.block_id = Some(block.id);
+        let recap = season_recap(SeasonRecapInput {
+            season: &season,
+            goals: &[goal],
+            tasks: &[],
+            milestones: &[],
+            blocks: &[block],
+            focus_sessions: &[session],
+        });
+        assert_eq!(recap.goals[0].minutes, 1);
+        assert_eq!(recap.goals[0].share, 2.0);
+    }
+
+    #[test]
+    fn ramble_parsing_handles_crlf_and_trailing_punctuation_like_typescript() {
+        let drafts = draft_goals_from_ramble("Run a half marathon\r\nRead 12 books", &[]);
+        let names: Vec<&str> = drafts.iter().map(|draft| draft.name.as_str()).collect();
+        assert_eq!(names, vec!["Run a half marathon", "Read 12 books"]);
+
+        let drafts = draft_goals_from_ramble("Ship it! ", &[]);
+        assert_eq!(drafts[0].name, "Ship it!");
+        let drafts = draft_goals_from_ramble("Ship it!", &[]);
+        assert_eq!(drafts[0].name, "Ship it");
     }
 }

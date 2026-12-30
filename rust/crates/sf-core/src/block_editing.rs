@@ -3,7 +3,7 @@
 
 use crate::date::{
     add_days, date_key_of_timestamp, from_date_key, minutes_between, start_of_week,
-    timestamp_for, timestamp_minutes_of_day, to_date_key,
+    timestamp_for, timestamp_minutes_of_day,
 };
 use crate::domain::{
     Block, BlockSource, BlockType, CalendarSettings, DateKey, EnergyRating, ProtectedTimeScope,
@@ -11,7 +11,7 @@ use crate::domain::{
 };
 use crate::ids::{BlockId, GoalId, TaskId};
 use crate::recurrence::{
-    count_occurrences_before, ensure_recurrence_includes_date, expand_block, expand_blocks,
+    count_occurrences_before, ensure_recurrence_includes_date, expand_block, expand_blocks, has_recurrence,
     matches_recurrence, normalize_recurrence_rule, parse_recurrence, recurrence_count,
     shift_contained_weekdays, shift_timestamp, split_block_occurrence, split_series_for_following,
     truncate_series_before, with_recurrence_count, weekday_of, RecurrenceFrequency, RecurrenceRule,
@@ -333,7 +333,7 @@ pub fn apply_block_edit(
     changes: &BlockChanges,
     scope: RecurrenceScope,
 ) -> BlockMutation {
-    if block.recurrence.is_none() {
+    if !has_recurrence(block) {
         return BlockMutation {
             save: vec![changes.apply_to(block)],
             delete: Vec::new(),
@@ -508,7 +508,7 @@ pub fn apply_block_move(
     let end = target.end_minutes.round().clamp(start + 15.0, 1440.0);
     let target_start = timestamp_for(&target.date_key, start);
     let target_end = timestamp_for(&target.date_key, end);
-    if block.recurrence.is_none() {
+    if !has_recurrence(block) {
         return BlockMutation {
             save: vec![Block {
                 start_time: target_start,
@@ -617,7 +617,7 @@ pub fn apply_block_delete(
     occurrence_date: &DateKey,
     scope: RecurrenceScope,
 ) -> BlockMutation {
-    if block.recurrence.is_none() || scope == RecurrenceScope::Series {
+    if !has_recurrence(block) || scope == RecurrenceScope::Series {
         return BlockMutation {
             save: Vec::new(),
             delete: vec![block.id],
@@ -678,7 +678,7 @@ pub fn apply_block_all_day_move(
     target_date: &DateKey,
     scope: RecurrenceScope,
 ) -> BlockMutation {
-    if block.recurrence.is_none() {
+    if !has_recurrence(block) {
         return BlockMutation {
             save: vec![block_to_all_day(block, target_date)],
             delete: Vec::new(),
@@ -825,7 +825,7 @@ pub fn is_occurrence_visible(
     if settings.show_all_finished_tasks {
         return true;
     }
-    let completed_today = if block.recurrence.is_some() {
+    let completed_today = if has_recurrence(block) {
         let task_completed_today = match task {
             Some(task) => {
                 if task.is_habit {
@@ -887,9 +887,9 @@ pub fn find_free_slot(
 // ---- contained moves (moving a protected block carries the blocks inside it) ----
 
 fn try_add_days(key: &DateKey, days: i64) -> Option<DateKey> {
-    from_date_key(key)
-        .checked_add_signed(Duration::days(days))
-        .map(to_date_key)
+    let duration = Duration::try_days(days)?;
+    let date = from_date_key(key).checked_add_signed(duration)?;
+    DateKey::new(date.format("%Y-%m-%d").to_string()).ok()
 }
 
 fn rule_weekday_offsets(rule: &RecurrenceRule, series_start_key: &DateKey) -> Vec<u8> {
@@ -962,8 +962,12 @@ fn occurrence_index(rule: &RecurrenceRule, series_start_key: &DateKey, date_key:
 }
 
 fn occurrence_date_at(rule: &RecurrenceRule, series_start_key: &DateKey, index: i64) -> Option<DateKey> {
+    if index < 1 {
+        return None;
+    }
     if rule.frequency == RecurrenceFrequency::Daily {
-        return try_add_days(series_start_key, (index - 1) * rule.interval as i64);
+        let days = (index - 1).checked_mul(rule.interval as i64)?;
+        return try_add_days(series_start_key, days);
     }
     let week_start = start_of_week(series_start_key);
     let week_start_day = crate::recurrence::day_number(&week_start);
@@ -980,10 +984,11 @@ fn occurrence_date_at(rule: &RecurrenceRule, series_start_key: &DateKey, index: 
     let remaining = index - first_week_offsets.len() as i64;
     let week_index = 1 + (remaining - 1) / offsets.len() as i64;
     let offset_index = ((remaining - 1) % offsets.len() as i64) as usize;
-    try_add_days(
-        &week_start,
-        week_index * rule.interval as i64 * 7 + offsets[offset_index] as i64,
-    )
+    let days = week_index
+        .checked_mul(rule.interval as i64)?
+        .checked_mul(7)?
+        .checked_add(offsets[offset_index] as i64)?;
+    try_add_days(&week_start, days)
 }
 
 fn count_occurrences_up_to(rule: &RecurrenceRule, series_start_key: &DateKey, date_key: &DateKey) -> i64 {
@@ -1273,7 +1278,11 @@ fn weekday_slot_index(first_w: &DateKey, interval: i64, date_key: &DateKey) -> O
 }
 
 fn weekday_slot_date(first_w: &DateKey, interval: i64, slot_index: i64) -> Option<DateKey> {
-    try_add_days(first_w, (slot_index - 1) * interval * 7)
+    if slot_index < 1 {
+        return None;
+    }
+    let days = (slot_index - 1).checked_mul(interval)?.checked_mul(7)?;
+    try_add_days(first_w, days)
 }
 
 fn weekday_slots_up_to(first_w: &DateKey, interval: i64, date_key: &DateKey) -> i64 {
@@ -1960,7 +1969,7 @@ pub fn apply_contained_block_moves(
     target: &BlockMoveTarget,
     scope: RecurrenceScope,
 ) -> BlockMutation {
-    if protected_block.recurrence.is_none() && scope != RecurrenceScope::Occurrence {
+    if !has_recurrence(protected_block) && scope != RecurrenceScope::Occurrence {
         return BlockMutation::default();
     }
     let Some(original) = expand_block(protected_block, occurrence_date, occurrence_date)
@@ -2066,7 +2075,7 @@ pub fn apply_contained_block_moves(
         let Some(block) = contained_blocks.remove(&id) else {
             continue;
         };
-        if block.recurrence.is_none() {
+        if !has_recurrence(&block) {
             let date_key = affected_dates.iter().find(|date| {
                 expand_block(&block, date, date).into_iter().any(|occurrence| {
                     occurrence.block.id == block.id
@@ -2097,7 +2106,7 @@ pub fn apply_contained_block_moves(
             });
             continue;
         }
-        if scope == RecurrenceScope::Occurrence || protected_block.recurrence.is_none() {
+        if scope == RecurrenceScope::Occurrence || !has_recurrence(protected_block) {
             let Some(occurrence) = expand_block(&block, occurrence_date, occurrence_date)
                 .into_iter()
                 .find(|item| item.block.id == block.id)
@@ -2247,7 +2256,12 @@ pub fn apply_contained_block_moves(
             })
             .unwrap_or(7);
         let horizon_days = match remaining_count {
-            Some(count) => (366 * 100).min(366.max(count * gap_days + gap_days)),
+            Some(count) => {
+                let span = (count as i64)
+                    .saturating_mul(gap_days.max(1))
+                    .saturating_add(gap_days.max(1));
+                (366 * 100).min(366.max(span))
+            }
             None => 366,
         };
         let mut block_affected_dates = affected_dates.clone();
@@ -3623,5 +3637,80 @@ mod tests {
                 ("2026-12-25".to_string(), 630.0),
             ]
         );
+    }
+
+    #[test]
+    fn empty_recurrence_is_treated_as_non_recurring() {
+        let mut block = create_block(CreateBlockInput {
+            title: "Empty rule".into(),
+            date_key: dk("2026-12-21"),
+            start_minutes: 9.0 * 60.0,
+            end_minutes: 10.0 * 60.0,
+            ..Default::default()
+        });
+        block.recurrence = Some(String::new());
+        assert!(!has_recurrence(&block));
+
+        let target = BlockMoveTarget {
+            date_key: dk("2026-12-22"),
+            start_minutes: 9.0 * 60.0,
+            end_minutes: 10.0 * 60.0,
+        };
+        let moved = apply_block_move(&block, &dk("2026-12-21"), &target, RecurrenceScope::Occurrence);
+        assert_eq!(moved.save.len(), 1);
+        assert_eq!(moved.save[0].id, block.id);
+        assert!(moved.delete.is_empty());
+
+        let edited = apply_block_edit(
+            &block,
+            &dk("2026-12-21"),
+            &BlockChanges::title("Renamed".to_string()),
+            RecurrenceScope::Occurrence,
+        );
+        assert_eq!(edited.save.len(), 1);
+        assert_eq!(edited.save[0].id, block.id);
+        assert_eq!(edited.save[0].title, "Renamed");
+
+        let deleted = apply_block_delete(&block, &dk("2026-12-21"), RecurrenceScope::Occurrence);
+        assert_eq!(deleted.delete, vec![block.id]);
+        assert!(deleted.save.is_empty());
+    }
+
+    #[test]
+    fn extreme_recurrence_intervals_and_counts_do_not_overflow_or_emit_invalid_dates() {
+        for rule in [
+            "FREQ=DAILY;INTERVAL=4294967295;COUNT=4294967295",
+            "FREQ=WEEKLY;INTERVAL=4294967295;COUNT=4294967295",
+        ] {
+            let mut protected_block = weekday_protected();
+            protected_block.recurrence = Some(rule.to_string());
+            let standup = create_block(CreateBlockInput {
+                title: "Standup".into(),
+                date_key: dk("2026-12-23"),
+                start_minutes: 9.0 * 60.0 + 30.0,
+                end_minutes: 10.0 * 60.0 + 30.0,
+                recurrence: Some("FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR".into()),
+                ..Default::default()
+            });
+            for scope in [RecurrenceScope::Following, RecurrenceScope::Series] {
+                let mutation = apply_contained_block_moves(
+                    &[protected_block.clone(), standup.clone()],
+                    &protected_block,
+                    &dk("2026-12-23"),
+                    &BlockMoveTarget {
+                        date_key: dk("2026-12-24"),
+                        start_minutes: 10.0 * 60.0,
+                        end_minutes: 12.0 * 60.0,
+                    },
+                    scope,
+                );
+                for saved in &mutation.save {
+                    assert!(DateKey::new(date_key_of_timestamp(&saved.start_time).as_str().to_string()).is_ok());
+                    assert!(DateKey::new(date_key_of_timestamp(&saved.end_time).as_str().to_string()).is_ok());
+                    assert!(saved.start_time.as_str().starts_with("20"));
+                    let _ = expand_blocks(std::slice::from_ref(saved), &dk("2026-12-21"), &dk("2026-12-27"));
+                }
+            }
+        }
     }
 }

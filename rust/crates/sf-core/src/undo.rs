@@ -2,7 +2,7 @@
 //! adapted to Rust's owned data: each entry stores the before/after state of
 //! the plan collections instead of closures).
 
-use crate::domain::{Block, Goal, Milestone, Season, Subtask, Task};
+use crate::domain::{Block, Goal, Milestone, Season, SeasonPlan, Subtask, Task};
 use crate::ids::BlockId;
 
 pub const UNDO_HISTORY_LIMIT: usize = 10;
@@ -15,6 +15,7 @@ pub struct PlanSnapshot {
     pub goals: Vec<Goal>,
     pub milestones: Vec<Milestone>,
     pub seasons: Vec<Season>,
+    pub season_plans: Vec<SeasonPlan>,
 }
 
 #[derive(Clone, Debug)]

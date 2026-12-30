@@ -98,7 +98,7 @@ pub fn parse_recurrence(rule: Option<&str>) -> Option<RecurrenceRule> {
     }
     let mut parts = std::collections::BTreeMap::new();
     for chunk in trimmed.split(';') {
-        let mut split = chunk.splitn(2, '=');
+        let mut split = chunk.split('=');
         if let (Some(key), Some(value)) = (split.next(), split.next()) {
             let key = key.trim().to_ascii_uppercase();
             let value = value.trim().to_ascii_uppercase();
@@ -141,13 +141,25 @@ pub fn parse_recurrence(rule: Option<&str>) -> Option<RecurrenceRule> {
     })
 }
 
+pub fn has_recurrence(block: &Block) -> bool {
+    block
+        .recurrence
+        .as_deref()
+        .is_some_and(|rule| !rule.trim().is_empty())
+}
+
 pub fn recurrence_count(rule: Option<&str>) -> Option<u32> {
     let rule = rule?;
     for chunk in rule.trim().split(';') {
-        let mut split = chunk.splitn(2, '=');
+        let mut split = chunk.split('=');
         if let (Some(key), Some(value)) = (split.next(), split.next()) {
-            if key.trim().eq_ignore_ascii_case("COUNT") {
-                let parsed = value.trim().parse::<f64>().ok()?;
+            let key = key.trim();
+            let value = value.trim();
+            if key.is_empty() || value.is_empty() {
+                continue;
+            }
+            if key.eq_ignore_ascii_case("COUNT") {
+                let parsed = value.parse::<f64>().ok()?;
                 if parsed.is_finite() && parsed >= 1.0 {
                     return Some(parsed.floor().min(u32::MAX as f64) as u32);
                 }
@@ -290,7 +302,7 @@ pub struct SplitBlockOccurrenceResult {
 }
 
 pub fn split_block_occurrence(block: &Block, occurrence_date: &DateKey) -> Option<SplitBlockOccurrenceResult> {
-    if block.recurrence.is_none() {
+    if !has_recurrence(block) {
         return None;
     }
     let occurrence = expand_block(block, occurrence_date, occurrence_date)
@@ -423,24 +435,38 @@ pub fn shift_contained_weekdays(rule: &str, delta_days: i64, affected_dates: &[D
     parts.join(";")
 }
 
-pub fn shift_timestamp(timestamp: &Timestamp, delta_days: i64, delta_minutes: f64) -> Timestamp {
-    let local = timestamp.to_datetime().with_timezone(&Local).naive_local();
-    let shifted = local
-        + Duration::days(delta_days)
-        + Duration::minutes(delta_minutes.round() as i64);
-    let instant = match Local.from_local_datetime(&shifted) {
+fn resolve_local_timestamp(local: chrono::NaiveDateTime) -> Timestamp {
+    let instant = match Local.from_local_datetime(&local) {
         LocalResult::Single(dt) => dt.with_timezone(&Utc),
         LocalResult::Ambiguous(earliest, _) => earliest.with_timezone(&Utc),
         LocalResult::None => {
             let offset = Local
-                .from_local_datetime(&(shifted - Duration::days(1)))
+                .from_local_datetime(&(local - Duration::days(1)))
                 .earliest()
                 .map(|local| local.offset().fix().local_minus_utc())
                 .unwrap_or(0);
-            Utc.from_utc_datetime(&shifted) - Duration::seconds(offset as i64)
+            Utc.from_utc_datetime(&local) - Duration::seconds(offset as i64)
         }
     };
     Timestamp::from_utc(instant)
+}
+
+pub fn shift_timestamp(timestamp: &Timestamp, delta_days: i64, delta_minutes: f64) -> Timestamp {
+    if delta_days == 0 && delta_minutes == 0.0 {
+        return timestamp.clone();
+    }
+    let local = timestamp.to_datetime().with_timezone(&Local).naive_local();
+    let day_instant = if delta_days == 0 {
+        timestamp.clone()
+    } else {
+        resolve_local_timestamp(local + Duration::days(delta_days))
+    };
+    let minutes = delta_minutes.trunc() as i64;
+    if minutes == 0 {
+        return day_instant;
+    }
+    let after_days = day_instant.to_datetime().with_timezone(&Local).naive_local();
+    resolve_local_timestamp(after_days + Duration::minutes(minutes))
 }
 
 pub fn count_occurrences_before(block: &Block, occurrence_date: &DateKey) -> u32 {
@@ -492,7 +518,7 @@ pub struct SplitSeriesResult {
 }
 
 pub fn split_series_for_following(block: &Block, occurrence_date: &DateKey) -> Option<SplitSeriesResult> {
-    let recurrence = block.recurrence.as_deref()?;
+    let recurrence = block.recurrence.as_deref().filter(|rule| !rule.trim().is_empty())?;
     let count_before = count_occurrences_before(block, occurrence_date);
     let existing = recurrence_count(Some(recurrence));
     let before = if count_before > 0 {
@@ -907,5 +933,23 @@ mod tests {
         assert_eq!(date_key_of_timestamp(&shifted_back), dk("2026-12-22"));
         assert_eq!(timestamp_minutes_of_day(&shifted_back), 450.0);
         let _ = add_days(&dk("2026-12-23"), 1);
+    }
+
+    #[test]
+    fn shift_timestamp_matches_js_dst_and_fractional_minutes() {
+        let spring = Timestamp::new("2026-03-07T10:30:00.000Z").unwrap();
+        let shifted = shift_timestamp(&spring, 1, -60.0);
+        assert_eq!(shifted.as_str(), "2026-03-08T10:30:00.000Z");
+        let fractional = Timestamp::new("2026-12-21T17:00:30.000Z").unwrap();
+        let shifted = shift_timestamp(&fractional, 0, 59.5);
+        assert_eq!(shifted.as_str(), "2026-12-21T17:59:30.000Z");
+    }
+
+    #[test]
+    fn recurrence_parser_matches_typescript_chunk_edge_cases() {
+        assert_eq!(recurrence_count(Some("COUNT=;COUNT=5")), Some(5));
+        assert_eq!(recurrence_count(Some("FREQ=DAILY;COUNT=abc")), None);
+        let rule = parse_recurrence(Some("FREQ=WEEKLY=BAD")).expect("weekly rule");
+        assert_eq!(rule.frequency, RecurrenceFrequency::Weekly);
     }
 }

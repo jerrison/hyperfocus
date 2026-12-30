@@ -2,6 +2,7 @@
 //! persistence, and snapshot-based undo/redo for plan entities.
 
 use crate::collection::Entity;
+use crate::storage::CollectionName;
 use crate::block_editing::{
     apply_block_delete, apply_block_edit, apply_block_move, create_ritual_block,
     duplicate_block_to_next_day, find_free_slot, paste_block_at, BlockChanges, BlockMoveTarget,
@@ -15,6 +16,7 @@ use crate::domain::{
 };
 use crate::error::Result;
 use crate::focus_score::{compute_focus_score, FocusScore};
+use crate::recurrence::has_recurrence;
 use crate::ids::{BlockId, GoalId, MilestoneId, SeasonPlanId, SubtaskId, TaskId};
 use crate::seasons::{
     apply_goal_handoff, apply_season_plan, create_season_plan, season_recap, ApplySeasonPlanInput,
@@ -31,6 +33,8 @@ use crate::tasks::{
     MoveDirection,
 };
 use crate::undo::{PlanSnapshot, UndoEntry, UndoHistory};
+use serde_json::Value;
+use std::collections::BTreeMap;
 
 pub struct Workspace {
     pub store: LocalStore,
@@ -47,6 +51,7 @@ pub struct Workspace {
     pub app_settings: AppSettings,
     pub undo: UndoHistory,
     pub today: DateKey,
+    last_error: Option<String>,
 }
 
 fn plan_snapshot(
@@ -56,6 +61,7 @@ fn plan_snapshot(
     goals: &[Goal],
     milestones: &[Milestone],
     seasons: &[Season],
+    season_plans: &[SeasonPlan],
 ) -> PlanSnapshot {
     PlanSnapshot {
         blocks: blocks.to_vec(),
@@ -64,7 +70,16 @@ fn plan_snapshot(
         goals: goals.to_vec(),
         milestones: milestones.to_vec(),
         seasons: seasons.to_vec(),
+        season_plans: season_plans.to_vec(),
     }
+}
+
+fn serialize_items<T: serde::Serialize>(items: &[T]) -> Result<Vec<Value>> {
+    items
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(Into::into)
 }
 
 fn upsert<T: Clone + Entity>(items: &mut Vec<T>, item: T) {
@@ -77,27 +92,6 @@ fn upsert<T: Clone + Entity>(items: &mut Vec<T>, item: T) {
 
 fn remove_by_id<T: Entity>(items: &mut Vec<T>, id: &str) {
     items.retain(|item| item.entity_id() != id);
-}
-
-fn sync_collection<T, F>(collection: &crate::collection::Collection<T>, before: &[T], after: &[T], id: F) -> Result<()>
-where
-    T: Entity + Clone + PartialEq + serde::Serialize + serde::de::DeserializeOwned + crate::validation::Validate,
-    F: Fn(&T) -> String,
-{
-    for item in after {
-        let key = id(item);
-        let previous = before.iter().find(|existing| id(existing) == key);
-        if previous != Some(item) {
-            collection.save(item)?;
-        }
-    }
-    for item in before {
-        let key = id(item);
-        if !after.iter().any(|next| id(next) == key) {
-            collection.delete(&key)?;
-        }
-    }
-    Ok(())
 }
 
 impl Workspace {
@@ -117,6 +111,7 @@ impl Workspace {
             app_settings: crate::domain::default_app_settings(),
             undo: UndoHistory::new(),
             today,
+            last_error: None,
         };
         workspace.reload()?;
         Ok(workspace)
@@ -157,7 +152,20 @@ impl Workspace {
             &self.goals,
             &self.milestones,
             &self.seasons,
+            &self.season_plans,
         )
+    }
+
+    pub fn take_error(&mut self) -> Option<String> {
+        self.last_error.take()
+    }
+
+    pub fn last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
+    }
+
+    fn set_error(&mut self, error: crate::error::CoreError) {
+        self.last_error = Some(error.to_string());
     }
 
     fn apply_snapshot_memory(&mut self, snapshot: &PlanSnapshot) {
@@ -167,45 +175,76 @@ impl Workspace {
         self.goals = snapshot.goals.clone();
         self.milestones = snapshot.milestones.clone();
         self.seasons = snapshot.seasons.clone();
+        self.season_plans = snapshot.season_plans.clone();
     }
 
-    fn persist_diff(&self, before: &PlanSnapshot) -> Result<()> {
-        sync_collection(&self.store.blocks, &before.blocks, &self.blocks, |item| item.id.to_string())?;
-        sync_collection(&self.store.tasks, &before.tasks, &self.tasks, |item| item.id.to_string())?;
-        sync_collection(&self.store.subtasks, &before.subtasks, &self.subtasks, |item| {
-            item.id.to_string()
-        })?;
-        sync_collection(&self.store.goals, &before.goals, &self.goals, |item| item.id.to_string())?;
-        sync_collection(&self.store.milestones, &before.milestones, &self.milestones, |item| {
-            item.id.to_string()
-        })?;
-        sync_collection(&self.store.seasons, &before.seasons, &self.seasons, |item| {
-            item.id.to_string()
-        })?;
-        Ok(())
+    fn persist_overrides(&self, overrides: &[(CollectionName, Vec<Value>)]) -> Result<()> {
+        let adapter = self.store.adapter();
+        let mut collections = BTreeMap::new();
+        for name in CollectionName::ALL {
+            collections.insert(name, adapter.list(name)?);
+        }
+        for (name, items) in overrides {
+            collections.insert(*name, items.clone());
+        }
+        adapter.replace_all(&collections)
     }
 
-    fn commit(&mut self, before: PlanSnapshot, description: &str) {
-        let _ = self.persist_diff(&before);
+    fn persist_diff(&self, _before: &PlanSnapshot) -> Result<()> {
+        self.persist_overrides(&[
+            (CollectionName::Blocks, serialize_items(&self.blocks)?),
+            (CollectionName::Tasks, serialize_items(&self.tasks)?),
+            (CollectionName::Subtasks, serialize_items(&self.subtasks)?),
+            (CollectionName::Goals, serialize_items(&self.goals)?),
+            (CollectionName::Milestones, serialize_items(&self.milestones)?),
+            (CollectionName::Seasons, serialize_items(&self.seasons)?),
+            (CollectionName::SeasonPlans, serialize_items(&self.season_plans)?),
+        ])
+    }
+
+    fn persist_plans(&self) -> Result<()> {
+        self.persist_overrides(&[(
+            CollectionName::SeasonPlans,
+            serialize_items(&self.season_plans)?,
+        )])
+    }
+
+    fn commit(&mut self, before: PlanSnapshot, description: &str) -> bool {
+        if let Err(error) = self.persist_diff(&before) {
+            self.apply_snapshot_memory(&before);
+            self.set_error(error);
+            return false;
+        }
         let after = self.snapshot();
         if after != before {
             self.undo.push(description, before, after);
         }
+        true
     }
 
     pub fn undo(&mut self) -> Option<UndoEntry> {
         let entry = self.undo.undo()?;
-        let before = self.snapshot();
+        let current = self.snapshot();
         self.apply_snapshot_memory(&entry.before);
-        let _ = self.persist_diff(&before);
+        if let Err(error) = self.persist_diff(&current) {
+            self.apply_snapshot_memory(&current);
+            let _ = self.undo.redo();
+            self.set_error(error);
+            return None;
+        }
         Some(entry)
     }
 
     pub fn redo(&mut self) -> Option<UndoEntry> {
         let entry = self.undo.redo()?;
-        let before = self.snapshot();
+        let current = self.snapshot();
         self.apply_snapshot_memory(&entry.after);
-        let _ = self.persist_diff(&before);
+        if let Err(error) = self.persist_diff(&current) {
+            self.apply_snapshot_memory(&current);
+            let _ = self.undo.undo();
+            self.set_error(error);
+            return None;
+        }
         Some(entry)
     }
 
@@ -413,7 +452,7 @@ impl Workspace {
             .iter()
             .filter(|block| {
                 block.task_id == Some(task.id)
-                    && block.recurrence.is_none()
+                    && !has_recurrence(block)
                     && (!task.is_habit || &date_key_of_timestamp(&block.start_time) == date_key)
             })
             .cloned()
@@ -534,7 +573,7 @@ impl Workspace {
                 ..Default::default()
             }),
         };
-        let scope = if block.recurrence.is_some() {
+        let scope = if has_recurrence(block) {
             RecurrenceScope::Occurrence
         } else {
             RecurrenceScope::Series
@@ -567,7 +606,7 @@ impl Workspace {
             title: block.title.clone(),
             order: next_order(existing.iter().map(|item| item.order)),
         });
-        let scope = if block.recurrence.is_some() {
+        let scope = if has_recurrence(block) {
             RecurrenceScope::Occurrence
         } else {
             RecurrenceScope::Series
@@ -942,25 +981,41 @@ impl Workspace {
     // ---- settings ----
 
     pub fn save_calendar_settings(&mut self, settings: CalendarSettings) {
+        let previous = self.calendar_settings.clone();
         self.calendar_settings = settings.clone();
-        let _ = self.store.settings.save(&settings);
+        if let Err(error) = self.store.settings.save(&settings) {
+            self.calendar_settings = previous;
+            self.set_error(error);
+        }
     }
 
     pub fn save_app_settings(&mut self, settings: AppSettings) {
+        let previous = self.app_settings.clone();
         self.app_settings = settings.clone();
-        let _ = self.store.app_settings.save(&settings);
+        if let Err(error) = self.store.app_settings.save(&settings) {
+            self.app_settings = previous;
+            self.set_error(error);
+        }
     }
 
     // ---- season operations ----
 
     pub fn save_season_plan(&mut self, plan: SeasonPlan) {
-        self.season_plans = vec![plan.clone()];
-        let _ = self.store.season_plans.save(&plan);
+        let previous = self.season_plans.clone();
+        self.season_plans = vec![plan];
+        if let Err(error) = self.persist_plans() {
+            self.season_plans = previous;
+            self.set_error(error);
+        }
     }
 
     pub fn delete_season_plan(&mut self, plan_id: SeasonPlanId) {
+        let previous = self.season_plans.clone();
         self.season_plans.retain(|plan| plan.id != plan_id);
-        let _ = self.store.season_plans.delete(&plan_id.to_string());
+        if let Err(error) = self.persist_plans() {
+            self.season_plans = previous;
+            self.set_error(error);
+        }
     }
 
     pub fn ensure_season_plan(&mut self) -> SeasonPlan {
@@ -971,7 +1026,10 @@ impl Workspace {
             now: Some(Timestamp::now()),
             ..Default::default()
         });
-        self.save_season_plan(plan.clone());
+        self.season_plans = vec![plan.clone()];
+        if let Err(error) = self.persist_plans() {
+            self.set_error(error);
+        }
         plan
     }
 
@@ -981,9 +1039,7 @@ impl Workspace {
         selected_goal_ids: Vec<GoalId>,
         keep_coach_memory: bool,
     ) -> SeasonPlan {
-        for plan in self.season_plans.clone() {
-            let _ = self.store.season_plans.delete(&plan.id.to_string());
-        }
+        let before = self.snapshot();
         let plan = create_season_plan(CreateSeasonPlanInput {
             now: Some(Timestamp::now()),
             step: Some(step),
@@ -991,7 +1047,8 @@ impl Workspace {
             keep_coach_memory: Some(keep_coach_memory),
             ..Default::default()
         });
-        self.save_season_plan(plan.clone());
+        self.season_plans = vec![plan.clone()];
+        self.commit(before, "Planned the next season");
         plan
     }
 
@@ -1066,13 +1123,21 @@ impl Workspace {
                 },
             );
         }
-        self.commit(before, "Restarted season");
         let kept_ids: Vec<GoalId> = handoff
             .iter()
             .filter(|entry| entry.action != GoalHandoffAction::Archive)
             .map(|entry| entry.goal_id)
             .collect();
-        self.replace_season_plan(SeasonPlanStep::Duration, kept_ids, keep_coach_memory)
+        let plan = create_season_plan(CreateSeasonPlanInput {
+            now: Some(now),
+            step: Some(SeasonPlanStep::Duration),
+            selected_goal_ids: Some(kept_ids),
+            keep_coach_memory: Some(keep_coach_memory),
+            ..Default::default()
+        });
+        self.season_plans = vec![plan.clone()];
+        self.commit(before, "Restarted season");
+        plan
     }
 
     pub fn goal_tasks(&self, goal_id: GoalId) -> Vec<Task> {
@@ -1347,5 +1412,190 @@ mod tests {
         let stored = ws.store.settings.list().unwrap();
         assert_eq!(stored[0].hour_height, 96);
         assert!(stored[0].show_all_finished_tasks);
+    }
+
+    struct FailingAdapter {
+        inner: std::sync::Arc<MemoryStorageAdapter>,
+        fail: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        replace_all_calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl crate::storage::StorageAdapter for FailingAdapter {
+        fn get(&self, collection: CollectionName, id: &str) -> Result<Option<Value>> {
+            self.inner.get(collection, id)
+        }
+
+        fn put(&self, collection: CollectionName, id: &str, value: &Value) -> Result<()> {
+            if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(crate::error::CoreError::Io("disk full".into()));
+            }
+            self.inner.put(collection, id, value)
+        }
+
+        fn delete(&self, collection: CollectionName, id: &str) -> Result<()> {
+            if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(crate::error::CoreError::Io("disk full".into()));
+            }
+            self.inner.delete(collection, id)
+        }
+
+        fn list(&self, collection: CollectionName) -> Result<Vec<Value>> {
+            self.inner.list(collection)
+        }
+
+        fn clear(&self, collection: CollectionName) -> Result<()> {
+            if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(crate::error::CoreError::Io("disk full".into()));
+            }
+            self.inner.clear(collection)
+        }
+
+        fn replace_all(&self, collections: &BTreeMap<CollectionName, Vec<Value>>) -> Result<()> {
+            self.replace_all_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(crate::error::CoreError::Io("disk full".into()));
+            }
+            self.inner.replace_all(collections)
+        }
+    }
+
+    fn failing_workspace() -> (
+        Workspace,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+        std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ) {
+        let fail = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let adapter = FailingAdapter {
+            inner: std::sync::Arc::new(MemoryStorageAdapter::new()),
+            fail: fail.clone(),
+            replace_all_calls: calls.clone(),
+        };
+        let store = create_local_store(adapter);
+        let now = Timestamp::now();
+        seed_sample_data(&store, &today(), &now).unwrap();
+        let ws = Workspace::open(store, today()).unwrap();
+        (ws, fail, calls)
+    }
+
+    #[test]
+    fn failed_commit_rolls_back_memory_and_disk_atomically() {
+        let (mut ws, fail, calls) = failing_workspace();
+        let block = ws.blocks.iter().find(|block| !block.is_all_day).cloned().unwrap();
+        let occurrence = date_key_of_timestamp(&block.start_time);
+        let original_title = block.title.clone();
+        let edits_before = ws.undo.undo_size();
+        let calls_before = calls.load(std::sync::atomic::Ordering::SeqCst);
+
+        let changes = BlockChanges {
+            title: Some("Should not persist".into()),
+            ..Default::default()
+        };
+        let mutation = apply_block_edit(&block, &occurrence, &changes, RecurrenceScope::Occurrence);
+        fail.store(true, std::sync::atomic::Ordering::SeqCst);
+        ws.apply_block_mutation(&mutation, "Renamed block");
+        fail.store(false, std::sync::atomic::Ordering::SeqCst);
+
+        assert_eq!(ws.undo.undo_size(), edits_before, "failed commit must not push undo");
+        assert_eq!(ws.block(block.id).unwrap().title, original_title, "memory rolled back");
+        let stored = ws.store.blocks.list().unwrap();
+        assert!(stored.iter().all(|item| item.title != "Should not persist"));
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            calls_before + 1,
+            "a commit must use one atomic replace_all write"
+        );
+        assert_eq!(ws.take_error().as_deref(), Some("disk full"));
+        assert!(ws.last_error().is_none());
+    }
+
+    #[test]
+    fn failed_undo_and_redo_restore_history_and_surface_the_error() {
+        let (mut ws, fail, _calls) = failing_workspace();
+        let block = ws.blocks.iter().find(|block| !block.is_all_day).cloned().unwrap();
+        let occurrence = date_key_of_timestamp(&block.start_time);
+        let original_title = block.title.clone();
+        let changes = BlockChanges {
+            title: Some("Renamed".into()),
+            ..Default::default()
+        };
+        let mutation = apply_block_edit(&block, &occurrence, &changes, RecurrenceScope::Series);
+        ws.apply_block_mutation(&mutation, "Renamed block");
+        assert_eq!(ws.block(block.id).unwrap().title, "Renamed");
+        assert_eq!(ws.undo.undo_size(), 1);
+
+        fail.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(ws.undo().is_none());
+        assert_eq!(ws.block(block.id).unwrap().title, "Renamed", "memory kept on failed undo");
+        assert_eq!(ws.undo.undo_size(), 1, "undo entry returned to the undo stack");
+        assert_eq!(ws.undo.redo_size(), 0);
+        assert_eq!(ws.take_error().as_deref(), Some("disk full"));
+
+        fail.store(false, std::sync::atomic::Ordering::SeqCst);
+        let entry = ws.undo().unwrap();
+        assert_eq!(entry.description, "Renamed block");
+        assert_eq!(ws.block(block.id).unwrap().title, original_title);
+
+        fail.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(ws.redo().is_none());
+        assert_eq!(ws.block(block.id).unwrap().title, original_title, "memory kept on failed redo");
+        assert_eq!(ws.undo.redo_size(), 1, "redo entry returned to the redo stack");
+        assert_eq!(ws.take_error().as_deref(), Some("disk full"));
+
+        fail.store(false, std::sync::atomic::Ordering::SeqCst);
+        ws.redo().unwrap();
+        assert_eq!(ws.block(block.id).unwrap().title, "Renamed");
+    }
+
+    #[test]
+    fn failed_season_plan_and_settings_writes_roll_back() {
+        let (mut ws, fail, _calls) = failing_workspace();
+        let first = ws.ensure_season_plan();
+        let stored_ids: Vec<_> = ws.store.season_plans.list().unwrap().into_iter().map(|p| p.id).collect();
+        assert_eq!(stored_ids, vec![first.id]);
+
+        fail.store(true, std::sync::atomic::Ordering::SeqCst);
+        let replacement = SeasonPlan {
+            id: SeasonPlanId::new(),
+            step: SeasonPlanStep::Duration,
+            ..first.clone()
+        };
+        ws.save_season_plan(replacement.clone());
+        assert_eq!(ws.season_plans.len(), 1);
+        assert_eq!(ws.season_plans[0].id, first.id, "failed save keeps the old plan");
+        assert_eq!(ws.store.season_plans.list().unwrap()[0].id, first.id);
+        assert!(ws.take_error().is_some());
+
+        ws.delete_season_plan(first.id);
+        assert_eq!(ws.season_plans[0].id, first.id, "failed delete keeps the plan");
+        assert_eq!(ws.store.season_plans.list().unwrap().len(), 1);
+        assert!(ws.take_error().is_some());
+
+        let replaced = ws.replace_season_plan(SeasonPlanStep::Duration, Vec::new(), true);
+        assert_eq!(ws.season_plans[0].id, first.id, "failed replace restores the old plan");
+        assert_eq!(ws.store.season_plans.list().unwrap()[0].id, first.id);
+        assert!(ws.take_error().is_some());
+        let _ = replaced;
+
+        let mut settings = ws.calendar_settings.clone();
+        settings.hour_height = 96;
+        let previous_height = ws.calendar_settings.hour_height;
+        ws.save_calendar_settings(settings);
+        assert_eq!(ws.calendar_settings.hour_height, previous_height);
+        assert!(ws.take_error().is_some());
+        fail.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    #[test]
+    fn undo_restores_replaced_season_plans() {
+        let mut ws = workspace();
+        let first = ws.ensure_season_plan();
+        let replaced = ws.replace_season_plan(SeasonPlanStep::Duration, Vec::new(), true);
+        assert_ne!(replaced.id, first.id);
+        assert_eq!(ws.season_plans[0].id, replaced.id);
+        assert!(ws.undo().is_some());
+        assert_eq!(ws.season_plans.len(), 1);
+        assert_eq!(ws.season_plans[0].id, first.id);
+        assert_eq!(ws.store.season_plans.list().unwrap()[0].id, first.id);
     }
 }
