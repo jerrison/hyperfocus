@@ -81,13 +81,15 @@ impl SfApp {
         }
         let t = Theme::new(self.ui.dark);
         apply(ctx, &t);
+        self.ui.hour_height = self.ws.calendar_settings.hour_height as f32;
+        self.refresh_hover_from_pointer(ctx);
+        self.handle_global_shortcuts(ctx);
         self.ui.hit_all_day.clear();
+        self.ui.hit_all_day_blocks.clear();
         self.ui.hit_stack.clear();
         self.ui.hit_blocks.clear();
         self.ui.hit_columns.clear();
         self.ui.grid_clip = None;
-        self.ui.hour_height = self.ws.calendar_settings.hour_height as f32;
-        self.handle_global_shortcuts(ctx);
         self.ui.hovered_block = None;
         self.ui.hovered_slot = None;
         self.ui.hovered_stack_task_id = None;
@@ -105,6 +107,46 @@ impl SfApp {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
         }
         self.ui.text_focus = ctx.memory(|memory| memory.focused().is_some());
+    }
+
+    fn refresh_hover_from_pointer(&mut self, ctx: &Context) {
+        self.ui.hovered_block = None;
+        self.ui.hovered_slot = None;
+        self.ui.hovered_stack_task_id = None;
+        let Some(pointer) = ctx.input(|i| i.pointer.hover_pos()) else {
+            return;
+        };
+        if let Some((task_id, _)) = self.ui.hit_stack.iter().find(|(_, rect)| rect.contains(pointer)) {
+            self.ui.hovered_stack_task_id = Some(*task_id);
+        }
+        if let Some((block_id, date, _)) = self
+            .ui
+            .hit_blocks
+            .iter()
+            .find(|(_, _, rect)| rect.contains(pointer))
+        {
+            self.ui.hovered_block = Some((*block_id, date.clone()));
+        } else if let Some((block_id, date, _)) = self
+            .ui
+            .hit_all_day_blocks
+            .iter()
+            .find(|(_, _, rect)| rect.contains(pointer))
+        {
+            self.ui.hovered_block = Some((*block_id, date.clone()));
+        }
+        if self.ui.grid_clip.is_some_and(|clip| clip.contains(pointer)) {
+            if let Some((date, column)) = self
+                .ui
+                .hit_columns
+                .iter()
+                .find(|(_, rect)| rect.contains(pointer))
+            {
+                let hour_height = self.ui.hour_height.max(1.0);
+                let raw = ((pointer.y - column.top()) / hour_height) * 60.0;
+                let snapped = (raw / 15.0).round() * 15.0;
+                self.ui.hovered_slot = Some((date.clone(), snapped.clamp(0.0, 1440.0) as f64));
+            }
+        }
     }
 
     fn render_shell(&mut self, ctx: &Context, t: &Theme) {
@@ -737,6 +779,7 @@ impl SfApp {
                 (
                     "General",
                     &[
+                        ("j", "New journal entry"),
                         ("?", "Show keyboard shortcuts"),
                         ("⌘B", "Toggle side panel"),
                         ("Esc", "Close / clear selection"),

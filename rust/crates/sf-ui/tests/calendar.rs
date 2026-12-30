@@ -925,6 +925,67 @@ fn hover_shortcuts_clear_between_frames_and_work_on_all_day_chips() {
 }
 
 #[test]
+fn same_frame_pointer_move_and_p_uses_the_current_hover() {
+    let mut h = harness_for(default_app());
+    let chip = h
+        .get_by_label("Configuring GitHub Copilot and Stripe tax settings — Stack")
+        .raw_bounds()
+        .expect("stack chip bounds");
+    let chip_center = Pos2::new(
+        ((chip.x0 + chip.x1) / 2.0) as f32,
+        ((chip.y0 + chip.y1) / 2.0) as f32,
+    );
+    h.input_mut().events.push(egui::Event::PointerMoved(chip_center));
+    h.step();
+    assert_eq!(h.state().ui.hovered_stack_task_id.is_some(), true);
+    let blocks_before = h.state().ws.blocks.len();
+
+    h.input_mut().events.push(egui::Event::PointerMoved(Pos2::new(1200.0, 500.0)));
+    h.input_mut().events.push(egui::Event::Key {
+        key: Key::P,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.input_mut().events.push(egui::Event::Key {
+        key: Key::P,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.step();
+    assert_eq!(
+        h.state().ws.blocks.len(),
+        blocks_before,
+        "moving away and pressing P in the same frame must not pin the stale hover"
+    );
+
+    h.input_mut().events.push(egui::Event::PointerMoved(chip_center));
+    h.input_mut().events.push(egui::Event::Key {
+        key: Key::P,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.input_mut().events.push(egui::Event::Key {
+        key: Key::P,
+        physical_key: None,
+        pressed: false,
+        repeat: false,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.step();
+    assert_eq!(
+        h.state().ws.blocks.len(),
+        blocks_before + 1,
+        "moving onto a stack chip and pressing P in the same frame must pin it"
+    );
+}
+
+#[test]
 fn block_detail_blur_escape_and_scope_cancel_resync_buffers() {
     let mut h = harness_for(default_app());
     click(&mut h, "Day");

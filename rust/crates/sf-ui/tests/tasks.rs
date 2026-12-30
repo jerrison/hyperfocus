@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use eframe::egui::Key;
+use eframe::egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use sf_core::{GoalKind, RecurrenceFrequency};
 
@@ -535,6 +535,113 @@ fn task_detail_blur_commits_resyncs_and_custom_does_not_mutate() {
 }
 
 #[test]
+fn custom_recurrence_blur_without_editing_does_not_create_a_rule() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    h.get_by_label("Backtest PMT strategy v2").click();
+    h.run();
+    let v2 = h
+        .state()
+        .ws
+        .tasks
+        .iter()
+        .find(|t| t.title == "Backtest PMT strategy v2")
+        .cloned()
+        .unwrap();
+    pick_dropdown(&mut h, "Recurrence: None", "Custom…");
+    assert!(h.state().ws.task(v2.id).unwrap().recurrence.is_none());
+
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Repeat interval")
+        .focus();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Task title")
+        .focus();
+    h.run();
+    assert!(
+        h.state().ws.task(v2.id).unwrap().recurrence.is_none(),
+        "blurring an unchanged interval must not create a recurrence"
+    );
+
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Number of occurrences")
+        .focus();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Task title")
+        .focus();
+    h.run();
+    assert!(
+        h.state().ws.task(v2.id).unwrap().recurrence.is_none(),
+        "blurring an empty count must not create a recurrence"
+    );
+
+    focus_and_replace(&mut h, "Repeat interval", "2");
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Task title")
+        .focus();
+    h.run();
+    let rule = sf_core::parse_recurrence(h.state().ws.task(v2.id).unwrap().recurrence.as_deref())
+        .expect("rule created by editing interval");
+    assert_eq!(rule.frequency, RecurrenceFrequency::Weekly);
+    assert_eq!(rule.interval, 2);
+
+    let before = h.state().ws.task(v2.id).unwrap().recurrence.clone();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Number of occurrences")
+        .focus();
+    h.run();
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Task title")
+        .focus();
+    h.run();
+    assert_eq!(h.state().ws.task(v2.id).unwrap().recurrence, before);
+}
+
+#[test]
+fn batched_recurrence_interval_edit_and_weekday_click_keep_both_changes() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Tasks");
+    h.get_by_label("Backtest PMT strategy v2").click();
+    h.run();
+    let v2 = h
+        .state()
+        .ws
+        .tasks
+        .iter()
+        .find(|t| t.title == "Backtest PMT strategy v2")
+        .cloned()
+        .unwrap();
+    pick_dropdown(&mut h, "Recurrence: None", "Custom…");
+    focus_and_replace(&mut h, "Repeat interval", "2");
+
+    let bounds = h
+        .get_by_role_and_label(egui::accesskit::Role::Button, "Repeat on Wednesday")
+        .raw_bounds()
+        .expect("wednesday bounds");
+    let pos = Pos2::new(
+        ((bounds.x0 + bounds.x1) / 2.0) as f32,
+        ((bounds.y0 + bounds.y1) / 2.0) as f32,
+    );
+    h.input_mut().events.push(eframe::egui::Event::PointerMoved(pos));
+    h.input_mut().events.push(eframe::egui::Event::PointerButton {
+        pos,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.input_mut().events.push(eframe::egui::Event::PointerButton {
+        pos,
+        button: eframe::egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: eframe::egui::Modifiers::NONE,
+    });
+    h.step();
+    h.run();
+    let rule = sf_core::parse_recurrence(h.state().ws.task(v2.id).unwrap().recurrence.as_deref())
+        .expect("rule after batched edit");
+    assert_eq!(
+        rule.interval, 2,
+        "the interval edit and weekday click in one frame must both apply"
+    );
+    assert!(rule.weekdays.as_ref().is_some_and(|days| days.contains(&3)));
+}
+
+#[test]
 fn task_detail_title_and_completion_saves_in_one_frame_do_not_clobber() {
     let mut h = harness_for(default_app());
     click(&mut h, "Tasks");
@@ -601,6 +708,76 @@ fn bulk_bar_controls_stay_inside_the_bar() {
         combo.y0 >= complete.y0 - 12.0 && combo.y1 <= complete.y1 + 12.0,
         "Move to dropdown should sit in the bar: {combo:?} vs {complete:?}"
     );
+}
+
+#[test]
+fn bulk_bar_wraps_within_panel_at_narrow_widths_with_detail_open() {
+    for width in [960.0_f32, 1280.0] {
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(eframe::egui::vec2(width, 700.0))
+            .with_max_steps(64)
+            .build_state(|ctx, app: &mut sf_ui::SfApp| app.show(ctx), default_app());
+        h.run();
+        click(&mut h, "Tasks");
+        h.get_by_label("Backtest PMT strategy v3").click();
+        h.run();
+        h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v2")
+            .click();
+        h.run();
+        let width_limit = width as f64;
+        let detail_x0 = h
+            .get_by_label("Task detail")
+            .raw_bounds()
+            .expect("task detail label bounds")
+            .x0
+            - 16.0;
+        for label in [
+            "Complete",
+            "Reopen",
+            "Add to Stack",
+            "Remove from Stack",
+            "Delete",
+            "Clear selection",
+        ] {
+            let nodes: Vec<_> = h
+                .get_all_by_role_and_label(egui::accesskit::Role::Button, label)
+                .collect();
+            assert!(!nodes.is_empty(), "{width}: missing {label}");
+            let mut in_tasks_panel = false;
+            for node in nodes {
+                let bounds = node
+                    .raw_bounds()
+                    .unwrap_or_else(|| panic!("{width}: missing bounds for {label}"));
+                assert!(
+                    bounds.x0 >= 0.0 && bounds.x1 <= width_limit,
+                    "{width}: {label} outside window: {bounds:?}"
+                );
+                assert!(
+                    bounds.x1 <= detail_x0 - 4.0 || bounds.x0 >= detail_x0 - 1.0,
+                    "{width}: {label} overlaps detail panel: {bounds:?} vs detail {detail_x0}"
+                );
+                if bounds.x1 <= detail_x0 - 4.0 {
+                    in_tasks_panel = true;
+                }
+            }
+            assert!(
+                in_tasks_panel,
+                "{width}: {label} should have a bulk-bar control in the tasks panel"
+            );
+        }
+        let combo = h
+            .get_by_role_and_label(egui::accesskit::Role::ComboBox, "Move to goal: Move to…")
+            .raw_bounds()
+            .expect("move combo");
+        assert!(
+            combo.x0 >= 0.0 && combo.x1 <= width_limit,
+            "{width}: combo outside window: {combo:?}"
+        );
+        assert!(
+            combo.x1 <= detail_x0 - 4.0,
+            "{width}: combo overlaps detail panel: {combo:?} vs detail {detail_x0}"
+        );
+    }
 }
 
 #[test]

@@ -385,6 +385,7 @@ pub fn render_all_day_row(
                         ui.id().with(("allday-block", item.id.clone())),
                         Sense::click_and_drag(),
                     );
+                    app.ui.hit_all_day_blocks.push((block.id, occurrence_date.clone(), chip));
                     resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &item.title));
                     if resp.hovered() {
                         app.ui.hovered_block = Some((block.id, occurrence_date.clone()));

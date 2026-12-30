@@ -98,4 +98,9 @@ fn render_gallery() {
     narrow.get_by_label("Backtest PMT strategy v3").click();
     narrow.run();
     save_render(&mut narrow, "22-tasks-narrow-detail");
+    narrow
+        .get_by_role_and_label(egui::accesskit::Role::CheckBox, "Select Backtest PMT strategy v2")
+        .click();
+    narrow.run();
+    save_render(&mut narrow, "23-tasks-bulk-narrow");
 }

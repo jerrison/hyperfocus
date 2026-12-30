@@ -112,58 +112,57 @@ fn render_tasks_main(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
 }
 
 fn render_bulk_bar(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 42.0), Sense::hover());
-    ui.painter().rect_filled(rect, 0, t.surface2);
+    let count = app.ui.selected_task_ids.len();
+    let mut action: Option<BulkAction> = None;
+    let response = Frame::new()
+        .fill(t.surface2)
+        .inner_margin(Margin::symmetric(16, 8))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                ui.label(rt(format!("{count} selected"), 11.0, W::M, t.fg));
+                for (label, w, act) in [
+                    ("Complete", 68.0, BulkAction::Complete),
+                    ("Reopen", 58.0, BulkAction::Reopen),
+                    ("Add to Stack", 88.0, BulkAction::AddToStack),
+                    ("Remove from Stack", 116.0, BulkAction::RemoveFromStack),
+                ] {
+                    if button(ui, t, None, label, Look::Outline, vec2(w, 26.0), true).clicked() {
+                        action = Some(act);
+                    }
+                }
+                let mut options: Vec<(String, String)> = vec![("".to_string(), "Move to…".to_string())];
+                for goal in sort_goals(
+                    &app.ws
+                        .goals
+                        .iter()
+                        .filter(|goal| !goal.archived)
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                ) {
+                    options.push((goal.id.to_string(), goal.name));
+                }
+                if let Some(goal_id) = dropdown(ui, t, "bulk-move", "Move to goal", "Move to…", &options, 110.0) {
+                    if !goal_id.is_empty() {
+                        if let Some(goal) = app.ws.goals.iter().find(|goal| goal.id.to_string() == goal_id) {
+                            action = Some(BulkAction::MoveTo(goal.id));
+                        }
+                    }
+                }
+                if button(ui, t, None, "Delete", Look::Danger, vec2(58.0, 26.0), true).clicked() {
+                    action = Some(BulkAction::Delete);
+                }
+                if button(ui, t, None, "Clear selection", Look::Ghost, vec2(110.0, 26.0), true).clicked() {
+                    action = Some(BulkAction::Clear);
+                }
+            });
+        });
+    let rect = response.response.rect;
     ui.painter().line_segment(
         [pos2(rect.left(), rect.bottom()), pos2(rect.right(), rect.bottom())],
         Stroke::new(1.0, t.border_soft),
     );
-    let count = app.ui.selected_task_ids.len();
-    let mut action: Option<BulkAction> = None;
-    let mut bar = ui.new_child(
-        UiBuilder::new()
-            .max_rect(rect)
-            .layout(Layout::left_to_right(Align::Center)),
-    );
-    bar.spacing_mut().item_spacing.x = 6.0;
-    bar.spacing_mut().item_spacing.y = 0.0;
-    bar.add_space(16.0);
-    bar.label(rt(format!("{count} selected"), 11.0, W::M, t.fg));
-    for (label, w, act) in [
-        ("Complete", 68.0, BulkAction::Complete),
-        ("Reopen", 58.0, BulkAction::Reopen),
-        ("Add to Stack", 88.0, BulkAction::AddToStack),
-        ("Remove from Stack", 116.0, BulkAction::RemoveFromStack),
-    ] {
-        if button(&mut bar, t, None, label, Look::Outline, vec2(w, 26.0), true).clicked() {
-            action = Some(act);
-        }
-    }
-    let mut options: Vec<(String, String)> = vec![("".to_string(), "Move to…".to_string())];
-    for goal in sort_goals(
-        &app.ws
-            .goals
-            .iter()
-            .filter(|goal| !goal.archived)
-            .cloned()
-            .collect::<Vec<_>>(),
-    ) {
-        options.push((goal.id.to_string(), goal.name));
-    }
-    if let Some(goal_id) = dropdown(&mut bar, t, "bulk-move", "Move to goal", "Move to…", &options, 110.0) {
-        if !goal_id.is_empty() {
-            if let Some(goal) = app.ws.goals.iter().find(|goal| goal.id.to_string() == goal_id) {
-                action = Some(BulkAction::MoveTo(goal.id));
-            }
-        }
-    }
-    if button(&mut bar, t, None, "Delete", Look::Danger, vec2(58.0, 26.0), true).clicked() {
-        action = Some(BulkAction::Delete);
-    }
-    if button(&mut bar, t, None, "Clear selection", Look::Ghost, vec2(110.0, 26.0), true).clicked() {
-        action = Some(BulkAction::Clear);
-    }
     if let Some(action) = action {
         let ids: HashSet<TaskId> = app.ui.selected_task_ids.clone();
         match action {
@@ -198,9 +197,14 @@ fn render_bulk_bar(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                     app.ui.selected_task_id = None;
                 }
                 app.ui.selected_task_ids.clear();
-                app.ui.toast(format!("Deleted {count} {}.", if count == 1 { "task" } else { "tasks" }));
+                app.ui.toast(format!(
+                    "Deleted {count} {}.",
+                    if count == 1 { "task" } else { "tasks" }
+                ));
             }
-            BulkAction::Clear => app.ui.selected_task_ids.clear(),
+            BulkAction::Clear => {
+                app.ui.selected_task_ids.clear();
+            }
         }
     }
 }
@@ -865,6 +869,19 @@ fn latest_task(app: &SfApp, task_id: TaskId) -> Option<Task> {
     app.ws.task(task_id).cloned()
 }
 
+fn latest_recurrence_state(
+    app: &SfApp,
+    task_id: TaskId,
+) -> (Option<String>, sf_core::RecurrenceRule) {
+    let latest_recurrence = latest_task(app, task_id).and_then(|item| item.recurrence);
+    let base = parse_recurrence(latest_recurrence.as_deref()).unwrap_or(sf_core::RecurrenceRule {
+        frequency: RecurrenceFrequency::Weekly,
+        interval: 1,
+        weekdays: Some(vec![1]),
+    });
+    (latest_recurrence, base)
+}
+
 fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
     let today = app.ws.today.clone();
     app.ui.task_detail_sync(task);
@@ -1149,7 +1166,6 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                             interval: 1,
                             weekdays: Some(vec![1]),
                         });
-                        let current_count = recurrence_count(task.recurrence.as_deref());
                         ui.add_space(4.0);
                         Frame::new()
                             .fill(t.surface2)
@@ -1174,30 +1190,27 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                         );
                                         app.ui.task_interval = interval.clone();
                                         if resp.lost_focus() {
-                                            let latest_recurrence = latest_task(app, task.id)
-                                                .and_then(|item| item.recurrence);
-                                            let latest_parsed = parse_recurrence(latest_recurrence.as_deref());
+                                            let (latest_recurrence, base) =
+                                                latest_recurrence_state(app, task.id);
                                             if ui.input(|i| i.key_pressed(Key::Escape)) {
-                                                app.ui.task_interval = latest_parsed
-                                                    .as_ref()
-                                                    .map(|rule| rule.interval.to_string())
-                                                    .unwrap_or_else(|| "1".to_string());
+                                                app.ui.task_interval = base.interval.to_string();
                                             } else if let Ok(value) = interval.trim().parse::<u32>() {
                                                 let value = value.clamp(1, 52);
-                                                let rule = build_rule(
-                                                    parsed.frequency,
-                                                    value,
-                                                    parsed.weekdays.clone(),
-                                                    current_count,
-                                                );
-                                                update_task(app, task.id, "Edited task", |item| {
-                                                    item.recurrence = Some(rule);
-                                                });
+                                                if value == base.interval {
+                                                    app.ui.task_interval = value.to_string();
+                                                } else {
+                                                    let rule = build_rule(
+                                                        base.frequency,
+                                                        value,
+                                                        base.weekdays.clone(),
+                                                        recurrence_count(latest_recurrence.as_deref()),
+                                                    );
+                                                    update_task(app, task.id, "Edited task", |item| {
+                                                        item.recurrence = Some(rule);
+                                                    });
+                                                }
                                             } else {
-                                                app.ui.task_interval = latest_parsed
-                                                    .as_ref()
-                                                    .map(|rule| rule.interval.to_string())
-                                                    .unwrap_or_else(|| "1".to_string());
+                                                app.ui.task_interval = base.interval.to_string();
                                             }
                                         }
                                     });
@@ -1218,13 +1231,20 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                             } else {
                                                 RecurrenceFrequency::Weekly
                                             };
-                                            if frequency != parsed.frequency {
+                                            let (latest_recurrence, base) =
+                                                latest_recurrence_state(app, task.id);
+                                            if frequency != base.frequency {
                                                 let weekdays = if frequency == RecurrenceFrequency::Weekly {
-                                                    Some(parsed.weekdays.clone().unwrap_or_else(|| vec![1]))
+                                                    Some(base.weekdays.clone().unwrap_or_else(|| vec![1]))
                                                 } else {
                                                     None
                                                 };
-                                                let rule = build_rule(frequency, parsed.interval, weekdays, current_count);
+                                                let rule = build_rule(
+                                                    frequency,
+                                                    base.interval,
+                                                    weekdays,
+                                                    recurrence_count(latest_recurrence.as_deref()),
+                                                );
                                                 update_task(app, task.id, "Edited task", |item| {
                                                     item.recurrence = Some(rule);
                                                 });
@@ -1260,8 +1280,14 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                             );
                                             r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &label));
                                             if r.clicked() {
-                                                let mut days = parsed.weekdays.clone().unwrap_or_default();
-                                                if active {
+                                                let (latest_recurrence, base) =
+                                                    latest_recurrence_state(app, task.id);
+                                                let active_now = base
+                                                    .weekdays
+                                                    .as_ref()
+                                                    .is_some_and(|days| days.contains(&day));
+                                                let mut days = base.weekdays.clone().unwrap_or_default();
+                                                if active_now {
                                                     days.retain(|item| *item != day);
                                                 } else {
                                                     days.push(day);
@@ -1270,9 +1296,9 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                                 let weekdays = if days.is_empty() { None } else { Some(days) };
                                                 let rule = build_rule(
                                                     RecurrenceFrequency::Weekly,
-                                                    parsed.interval,
+                                                    base.interval,
                                                     weekdays,
-                                                    current_count,
+                                                    recurrence_count(latest_recurrence.as_deref()),
                                                 );
                                                 update_task(app, task.id, "Edited task", |item| {
                                                     item.recurrence = Some(rule);
@@ -1295,9 +1321,10 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                 );
                                 app.ui.task_count = count.clone();
                                 if resp.lost_focus() {
-                                    let latest_recurrence = latest_task(app, task.id)
-                                        .and_then(|item| item.recurrence);
-                                    let current_count_text = recurrence_count(latest_recurrence.as_deref())
+                                    let (latest_recurrence, base) =
+                                        latest_recurrence_state(app, task.id);
+                                    let latest_count = recurrence_count(latest_recurrence.as_deref());
+                                    let current_count_text = latest_count
                                         .map(|value| value.to_string())
                                         .unwrap_or_default();
                                     if ui.input(|i| i.key_pressed(Key::Escape)) {
@@ -1313,18 +1340,24 @@ fn render_task_detail(app: &mut SfApp, ui: &mut Ui, t: &Theme, task: &Task) {
                                                 .filter(|value| *value >= 1)
                                                 .map(Some)
                                         };
-                                        if let Some(value) = value {
-                                            let rule = build_rule(
-                                                parsed.frequency,
-                                                parsed.interval,
-                                                parsed.weekdays.clone(),
-                                                value,
-                                            );
-                                            update_task(app, task.id, "Edited task", |item| {
-                                                item.recurrence = Some(rule);
-                                            });
-                                        } else {
-                                            app.ui.task_count = current_count_text;
+                                        match value {
+                                            Some(value) if value == latest_count => {
+                                                app.ui.task_count = current_count_text;
+                                            }
+                                            Some(value) => {
+                                                let rule = build_rule(
+                                                    base.frequency,
+                                                    base.interval,
+                                                    base.weekdays.clone(),
+                                                    value,
+                                                );
+                                                update_task(app, task.id, "Edited task", |item| {
+                                                    item.recurrence = Some(rule);
+                                                });
+                                            }
+                                            None => {
+                                                app.ui.task_count = current_count_text;
+                                            }
                                         }
                                     }
                                 }

@@ -1525,11 +1525,6 @@ fn render_wrap_flow(app: &mut SfApp, ctx: &Context, t: &Theme, season: &Season) 
         return;
     }
     if close || plan_next {
-        app.ws.wrap_season(season.id);
-        if let Some(error) = app.ws.take_error() {
-            app.ui.toast(format!("Couldn't wrap the season: {error}"));
-            return;
-        }
         if plan_next {
             let season_goal_ids: Vec<sf_core::GoalId> = app
                 .ws
@@ -1538,16 +1533,33 @@ fn render_wrap_flow(app: &mut SfApp, ctx: &Context, t: &Theme, season: &Season) 
                 .filter(|goal| goal.kind == GoalKind::Season && !goal.archived)
                 .map(|goal| goal.id)
                 .collect();
-            app.ws
-                .replace_season_plan(SeasonPlanStep::Duration, season_goal_ids, true);
-            if let Some(error) = app.ws.take_error() {
-                app.ui.toast(format!("Couldn't start planning the next season: {error}"));
+            if app
+                .ws
+                .wrap_season_and_start_plan(
+                    season.id,
+                    SeasonPlanStep::Duration,
+                    season_goal_ids,
+                    true,
+                )
+                .is_none()
+            {
+                let message = app
+                    .ws
+                    .take_error()
+                    .map(|error| format!("Couldn't wrap the season: {error}"))
+                    .unwrap_or_else(|| "Couldn't wrap the season.".to_string());
+                app.ui.toast(message);
                 return;
             }
             app.ui.plan_ui = Default::default();
             app.ui.wrap_ui.index = 0;
             app.ui.season_flow = Some(SeasonFlow::Plan);
         } else {
+            app.ws.wrap_season(season.id);
+            if let Some(error) = app.ws.take_error() {
+                app.ui.toast(format!("Couldn't wrap the season: {error}"));
+                return;
+            }
             app.ui.season_flow = None;
             app.ui.wrap_ui.index = 0;
         }

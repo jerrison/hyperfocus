@@ -4,9 +4,15 @@ use common::*;
 use eframe::egui::Key;
 use egui_kittest::kittest::Queryable;
 use egui_kittest::Harness;
-use sf_core::{GoalKind, SeasonPlanStep, SeasonStatus};
+use sf_core::{
+    create_local_store, seed_sample_data, CollectionName, GoalKind, MemoryStorageAdapter,
+    SeasonPlanStep, SeasonStatus, StorageAdapter, Timestamp, Workspace,
+};
 use sf_ui::state::{Route, SeasonFlow};
 use sf_ui::SfApp;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 fn click_nth(h: &mut Harness<'_, SfApp>, label: &str, index: usize) {
     let nodes: Vec<_> = h
@@ -346,6 +352,152 @@ fn restart_flow_handoff_and_cancel() {
     click(&mut h, "Exit season planning");
     assert!(h.query_by_label("Let's kick off your Season").is_some());
     assert!(h.query_by_label("Past seasons").is_some());
+}
+
+struct FailingAdapter {
+    inner: Arc<MemoryStorageAdapter>,
+    fail: Arc<AtomicBool>,
+}
+
+impl StorageAdapter for FailingAdapter {
+    fn get(
+        &self,
+        collection: CollectionName,
+        id: &str,
+    ) -> sf_core::Result<Option<serde_json::Value>> {
+        self.inner.get(collection, id)
+    }
+
+    fn put(
+        &self,
+        collection: CollectionName,
+        id: &str,
+        value: &serde_json::Value,
+    ) -> sf_core::Result<()> {
+        self.inner.put(collection, id, value)
+    }
+
+    fn delete(&self, collection: CollectionName, id: &str) -> sf_core::Result<()> {
+        self.inner.delete(collection, id)
+    }
+
+    fn list(&self, collection: CollectionName) -> sf_core::Result<Vec<serde_json::Value>> {
+        self.inner.list(collection)
+    }
+
+    fn clear(&self, collection: CollectionName) -> sf_core::Result<()> {
+        self.inner.clear(collection)
+    }
+
+    fn replace_all(
+        &self,
+        collections: &BTreeMap<CollectionName, Vec<serde_json::Value>>,
+    ) -> sf_core::Result<()> {
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(sf_core::CoreError::Io("disk full".into()));
+        }
+        self.inner.replace_all(collections)
+    }
+}
+
+#[test]
+fn wrap_plan_failure_keeps_flow_open_and_retries_atomically() {
+    let fail = Arc::new(AtomicBool::new(false));
+    let adapter = FailingAdapter {
+        inner: Arc::new(MemoryStorageAdapter::new()),
+        fail: fail.clone(),
+    };
+    let store = create_local_store(adapter);
+    let today = sf_core::DateKey::new(TODAY).unwrap();
+    seed_sample_data(&store, &today, &Timestamp::now()).unwrap();
+    let ws = Workspace::open(store, today).unwrap();
+    let mut h = harness_for(SfApp::new(ws));
+    click(&mut h, "Season");
+    let season = h
+        .state()
+        .ws
+        .seasons
+        .iter()
+        .find(|season| season.status == SeasonStatus::Active)
+        .cloned()
+        .unwrap();
+    click(&mut h, "Wrap season");
+    for _ in 0..4 {
+        click(&mut h, "Next card");
+    }
+    fail.store(true, Ordering::SeqCst);
+    click(&mut h, "Plan my next season");
+    assert_eq!(
+        h.state().ui.season_flow,
+        Some(SeasonFlow::Wrap),
+        "failed wrap+plan must keep the wrap flow open"
+    );
+    assert_eq!(
+        h.state()
+            .ws
+            .seasons
+            .iter()
+            .find(|item| item.id == season.id)
+            .unwrap()
+            .status,
+        SeasonStatus::Active
+    );
+    assert!(h.state().ws.season_plans.is_empty());
+    assert!(h.state().ws.store.season_plans.list().unwrap().is_empty());
+    assert_eq!(
+        h.state()
+            .ws
+            .store
+            .seasons
+            .list()
+            .unwrap()
+            .iter()
+            .find(|item| item.id == season.id)
+            .unwrap()
+            .status,
+        SeasonStatus::Active
+    );
+    let toast = h
+        .state()
+        .ui
+        .toast
+        .as_ref()
+        .map(|toast| toast.text.clone())
+        .unwrap_or_default();
+    assert!(
+        toast.contains("Couldn't wrap the season"),
+        "expected wrap failure toast, got {toast:?}"
+    );
+
+    fail.store(false, Ordering::SeqCst);
+    click(&mut h, "Plan my next season");
+    assert_eq!(h.state().ui.season_flow, Some(SeasonFlow::Plan));
+    let plan = h.state().ws.season_plans.first().cloned().expect("plan created");
+    assert_eq!(plan.step, SeasonPlanStep::Duration);
+    assert_eq!(
+        h.state()
+            .ws
+            .seasons
+            .iter()
+            .find(|item| item.id == season.id)
+            .unwrap()
+            .status,
+        SeasonStatus::Completed
+    );
+    assert_eq!(h.state().ws.store.season_plans.list().unwrap().len(), 1);
+    assert_eq!(
+        h.state()
+            .ws
+            .store
+            .seasons
+            .list()
+            .unwrap()
+            .iter()
+            .find(|item| item.id == season.id)
+            .unwrap()
+            .status,
+        SeasonStatus::Completed
+    );
 }
 
 #[test]
