@@ -1065,6 +1065,65 @@ impl Workspace {
         self.commit(before, "Deleted milestone");
     }
 
+    // ---- journal and brain dump ----
+
+    pub fn save_journal_entry(&mut self, entry: JournalEntry) -> bool {
+        let previous = self.journal_entries.clone();
+        upsert(&mut self.journal_entries, entry.clone());
+        if let Err(error) = entry
+            .validate()
+            .and_then(|_| self.store.journal_entries.save(&entry))
+        {
+            self.journal_entries = previous;
+            self.set_error(error);
+            return false;
+        }
+        true
+    }
+
+    pub fn delete_journal_entry(&mut self, id: crate::ids::JournalEntryId) -> bool {
+        let previous = self.journal_entries.clone();
+        remove_by_id(&mut self.journal_entries, &id.to_string());
+        if let Err(error) = self.store.journal_entries.delete(&id.to_string()) {
+            self.journal_entries = previous;
+            self.set_error(error);
+            return false;
+        }
+        true
+    }
+
+    pub fn import_journal(
+        &mut self,
+        result: &crate::journal_import::JournalImportResult,
+    ) -> Option<crate::journal_import::ImportJournalResult> {
+        match crate::journal_import::import_journal_entries(&self.store, result) {
+            Ok(imported) => {
+                self.journal_entries.extend(imported.entries.clone());
+                Some(imported)
+            }
+            Err(error) => {
+                self.set_error(error);
+                None
+            }
+        }
+    }
+
+    pub fn apply_braindump(
+        &mut self,
+        drafts: &[crate::braindump::BraindumpDraft],
+    ) -> Option<Vec<Task>> {
+        match crate::braindump::apply_braindump(&self.store, drafts, self.now()) {
+            Ok(created) => {
+                self.tasks.extend(created.clone());
+                Some(created)
+            }
+            Err(error) => {
+                self.set_error(error);
+                None
+            }
+        }
+    }
+
     // ---- settings ----
 
     pub fn save_calendar_settings(&mut self, settings: CalendarSettings) {
@@ -1829,6 +1888,32 @@ mod tests {
         );
         assert_eq!(ws.store.season_plans.list().unwrap(), ws.season_plans);
         assert!(ws.last_error().is_none());
+    }
+
+    #[test]
+    fn gtd_407_journal_writes_and_braindump_tasks_persist_through_workspace() {
+        let mut ws = workspace();
+        let entry = crate::journal::create_journal_entry(crate::journal::CreateJournalEntryInput {
+            body: "Workspace note".to_string(),
+            date: Some(today()),
+            ..crate::journal::CreateJournalEntryInput::new("")
+        })
+        .unwrap();
+        assert!(ws.save_journal_entry(entry.clone()));
+        assert!(ws.store.journal_entries.list().unwrap().contains(&entry));
+        let parsed = crate::braindump::parse_braindump(
+            "Workspace task for 20 min tomorrow",
+            crate::braindump::ParseBraindumpInput {
+                goals: &ws.goals,
+                today_key: today(),
+                auto_assign_goals: true,
+            },
+        );
+        let created = ws.apply_braindump(&parsed.drafts).unwrap();
+        assert_eq!(created.len(), 1);
+        assert!(ws.store.tasks.list().unwrap().iter().any(|task| task.title == "Workspace task"));
+        assert!(ws.delete_journal_entry(entry.id));
+        assert!(!ws.store.journal_entries.list().unwrap().contains(&entry));
     }
 
     #[test]

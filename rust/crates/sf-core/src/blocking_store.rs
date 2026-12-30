@@ -260,13 +260,21 @@ impl Workspace {
         title: &str,
         now: &Timestamp,
     ) -> Option<JournalEntry> {
-        let entry = top_thing::create_journal_entry(
-            reason,
-            &date_key_of_timestamp(now),
-            JournalEntryKind::UnlockReason,
-            Some(title.to_string()),
-            now,
-        );
+        let entry = crate::journal::create_journal_entry(crate::journal::CreateJournalEntryInput {
+            body: reason.to_string(),
+            date: Some(date_key_of_timestamp(now)),
+            kind: Some(JournalEntryKind::UnlockReason),
+            title: Some(title.to_string()),
+            created_at: Some(now.clone()),
+            ..crate::journal::CreateJournalEntryInput::new("")
+        });
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                self.set_error(error);
+                return None;
+            }
+        };
         match self.store.journal_entries.save(&entry) {
             Ok(()) => {
                 upsert(&mut self.journal_entries, entry.clone());
