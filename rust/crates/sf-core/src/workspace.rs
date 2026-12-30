@@ -147,6 +147,8 @@ impl Workspace {
             plans_dirty: false,
         };
         workspace.reload()?;
+        let now = workspace.clock.now();
+        workspace.migrate_summaries(Some(now));
         Ok(workspace)
     }
 

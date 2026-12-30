@@ -629,3 +629,72 @@ fn reminder_window_shows_notices_and_opens_them() {
     assert_eq!(h.state().ui.route, sf_ui::state::Route::Focus);
     assert!(h.state().ws.notices.iter().find(|item| item.id == notice.id).unwrap().read_at.is_some());
 }
+
+#[test]
+fn spotlight_tab_cycles_modes_and_esc_closes() {
+    let mut h = harness_for(default_app());
+    press_cmd_shift(&mut h, Key::A);
+    assert_eq!(h.state().ui.focus.spotlight.mode, SpotlightMode::Task);
+    press(&mut h, Key::Tab);
+    assert_eq!(h.state().ui.focus.spotlight.mode, SpotlightMode::Journal);
+    press(&mut h, Key::Tab);
+    assert_eq!(h.state().ui.focus.spotlight.mode, SpotlightMode::Coach);
+    press(&mut h, Key::Tab);
+    assert_eq!(h.state().ui.focus.spotlight.mode, SpotlightMode::Task);
+    press(&mut h, Key::Escape);
+    assert!(!h.state().ui.focus.spotlight.open);
+}
+
+#[test]
+fn floating_timer_idle_state_starts_focus_from_the_list() {
+    let mut h = harness_for(default_app());
+    press_cmd_shift(&mut h, Key::F);
+    assert!(h.state().ui.focus.floating.visible);
+    assert!(h.query_by_label("Nothing in focus").is_some());
+    // Remaining blocks and planned tasks are listed; start one.
+    assert!(h.query_all_by_label_contains("Dinner at Aziza").count() >= 1);
+    click_first_button(&mut h, "Dinner at Aziza (4 people)  6:15 PM");
+    let snapshot = h.state().ui.focus.snapshot.clone();
+    assert_eq!(snapshot.status, DesktopStatus::Active);
+    assert_eq!(
+        snapshot.current_task.as_ref().map(|task| task.title.as_str()),
+        Some("Dinner at Aziza (4 people)")
+    );
+    assert!(h.state().ui.focus.floating.visible);
+}
+
+#[test]
+fn calendar_block_detail_and_right_panel_show_the_running_session() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Day");
+    click(&mut h, "lunch, 11:15 - 12:30");
+    assert!(h.query_by_label("Block detail").is_some());
+    click(&mut h, "Start focus");
+    let snapshot = h.state().ui.focus.snapshot.clone();
+    assert_eq!(snapshot.status, DesktopStatus::Active);
+    assert_eq!(snapshot.current_task.as_ref().map(|task| task.title.as_str()), Some("lunch"));
+    assert!(h.query_by_label("Focusing").is_some());
+    assert!(h.query_by_label("Focus quality").is_some());
+    assert!(h.query_by_label_contains("Today · 50m focused").is_some());
+    // The focus bar exposes the session title and controls.
+    assert!(h.query_by_role_and_label(egui::accesskit::Role::Button, "Open lunch").is_some());
+}
+
+#[test]
+fn reminder_notice_dismiss_marks_it_read() {
+    let mut app = default_app();
+    let notice = app.ws.add_notice(
+        sf_core::NoticeType::System,
+        "Heads up",
+        "Budget almost used",
+        Some("/focus"),
+        None,
+    );
+    let mut h = harness_for(app);
+    assert!(h.query_by_label("Heads up").is_some());
+    assert!(h.query_by_label("Budget almost used").is_some());
+    click(&mut h, "Dismiss");
+    assert!(h.state().ui.focus.reminder.current.is_none());
+    let stored = h.state().ws.notices.iter().find(|item| item.id == notice.id).cloned().unwrap();
+    assert!(stored.read_at.is_some());
+}

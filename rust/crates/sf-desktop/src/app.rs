@@ -17,6 +17,7 @@ pub struct DesktopApp {
     last_tray_key: String,
     last_notice_id: Option<NoticeId>,
     startup_done: bool,
+    quitting: bool,
 }
 
 impl DesktopApp {
@@ -28,6 +29,7 @@ impl DesktopApp {
             last_tray_key: String::new(),
             last_notice_id: None,
             startup_done: false,
+            quitting: false,
         }
     }
 
@@ -49,8 +51,14 @@ impl DesktopApp {
                     self.app.ui.focus.floating.visible = false;
                     self.app.ui.focus.floating.hover_expanded = false;
                 }
-                DesktopCommand::OpenMain => self.app.show_main(),
+                DesktopCommand::OpenMain => {
+                    if let Some(ctx) = &self.app.ctx {
+                        ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Visible(true));
+                    }
+                    self.app.show_main();
+                }
                 DesktopCommand::Quit => {
+                    self.quitting = true;
                     if let Some(ctx) = &self.app.ctx {
                         ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
                     }
@@ -109,10 +117,15 @@ impl eframe::App for DesktopApp {
         native::set_repaint_context(ctx);
         if !self.startup_done {
             self.startup_done = true;
+            self.app.ws.prime_notification_permission(None);
             self.tray = Tray::new();
             let _ = self.shortcuts.register_defaults();
         }
         self.process_commands();
+        if !self.quitting && ctx.input(|input| input.viewport().close_requested()) {
+            ctx.send_viewport_cmd(eframe::egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Visible(false));
+        }
         self.app.show(ctx);
         self.sync_tray();
         self.sync_notifications();

@@ -753,6 +753,20 @@ impl Workspace {
         })
     }
 
+    pub fn prime_notification_permission(&mut self, now: Option<Timestamp>) -> Option<Notice> {
+        if self.desktop_settings.notification_permission_primed {
+            return None;
+        }
+        self.mark_notification_permission_primed();
+        Some(self.add_notice(
+            NoticeType::System,
+            "Reminders are on",
+            "Superfocus will nudge you before blocks start. Change this any time in Focus settings.",
+            Some("/focus"),
+            now,
+        ))
+    }
+
     pub fn record_budget_heads_up(&mut self, key: &str, now: Option<Timestamp>) -> DesktopSettings {
         let now = now.unwrap_or_else(|| self.now());
         let day = date_key_of_timestamp(&now);
@@ -1574,6 +1588,19 @@ mod tests {
         assert_eq!(ws.notices[1].notice_type, NoticeType::Budget);
         assert!(ws.notify_budget_usage("Reddit", 30.0, 26.0, None).is_none());
         assert!(ws.notify_budget_usage("  ", 30.0, 26.0, None).is_none());
+    }
+
+    #[test]
+    fn priming_notifications_adds_one_system_notice() {
+        let (mut ws, _clock) = workspace();
+        let notice = ws.prime_notification_permission(None).expect("notice");
+        assert_eq!(notice.title, "Reminders are on");
+        assert_eq!(notice.notice_type, NoticeType::System);
+        assert_eq!(notice.route.as_deref(), Some("/focus"));
+        assert!(ws.desktop_settings.notification_permission_primed);
+        assert_eq!(ws.notices.len(), 1);
+        assert!(ws.prime_notification_permission(None).is_none());
+        assert_eq!(ws.notices.len(), 1);
     }
 
     #[test]
