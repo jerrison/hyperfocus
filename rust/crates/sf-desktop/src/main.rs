@@ -7,42 +7,43 @@ use sf_core::{
 use sf_ui::SfApp;
 use std::path::PathBuf;
 
-fn user_data_dir_for(platform: &str, get: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
-    if let Some(override_dir) = get("SUPERFOCUS_USER_DATA_DIR")
-        .map(PathBuf::from)
+fn fallback_home() -> PathBuf {
+    std::env::home_dir()
         .filter(|path| !path.as_os_str().is_empty())
-    {
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+fn user_data_dir_for(platform: &str, get: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    let get_path = |name: &str| {
+        get(name)
+            .map(PathBuf::from)
+            .filter(|path| !path.as_os_str().is_empty())
+    };
+    if let Some(override_dir) = get_path("SUPERFOCUS_USER_DATA_DIR") {
         return override_dir;
     }
     match platform {
         "macos" => {
-            let home = get("HOME").map(PathBuf::from).unwrap_or_default();
+            let home = get_path("HOME").unwrap_or_else(fallback_home);
             home.join("Library")
                 .join("Application Support")
                 .join("superfocus-clone")
         }
         "windows" => {
-            let base = get("APPDATA")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| {
-                    get("USERPROFILE")
-                        .map(PathBuf::from)
-                        .unwrap_or_default()
-                        .join("AppData")
-                        .join("Roaming")
-                });
+            let base = get_path("APPDATA").unwrap_or_else(|| {
+                get_path("USERPROFILE")
+                    .unwrap_or_else(fallback_home)
+                    .join("AppData")
+                    .join("Roaming")
+            });
             base.join("superfocus-clone")
         }
         _ => {
-            let base = get("XDG_CONFIG_HOME")
-                .map(PathBuf::from)
-                .filter(|path| !path.as_os_str().is_empty())
-                .unwrap_or_else(|| {
-                    get("HOME")
-                        .map(PathBuf::from)
-                        .unwrap_or_default()
-                        .join(".config")
-                });
+            let base = get_path("XDG_CONFIG_HOME").unwrap_or_else(|| {
+                get_path("HOME")
+                    .unwrap_or_else(fallback_home)
+                    .join(".config")
+            });
             base.join("superfocus-clone")
         }
     }
@@ -133,6 +134,37 @@ mod tests {
             );
             assert_eq!(dir, PathBuf::from("/tmp/custom"), "{platform}");
         }
+    }
+
+    #[test]
+    fn user_data_dir_treats_empty_env_values_as_unset() {
+        let win = user_data_dir_for(
+            "windows",
+            resolver(&[("APPDATA", ""), ("USERPROFILE", "C:\\Users\\maya")]),
+        );
+        assert_eq!(
+            win,
+            PathBuf::from("C:\\Users\\maya")
+                .join("AppData")
+                .join("Roaming")
+                .join("superfocus-clone")
+        );
+        let mac = user_data_dir_for("macos", resolver(&[("HOME", "")]));
+        assert!(!mac.is_relative());
+        assert!(mac
+            .to_string_lossy()
+            .ends_with("Library/Application Support/superfocus-clone"));
+        let linux = user_data_dir_for(
+            "linux",
+            resolver(&[("HOME", ""), ("XDG_CONFIG_HOME", "")]),
+        );
+        assert!(!linux.is_relative());
+        assert!(linux.to_string_lossy().ends_with(".config/superfocus-clone"));
+        let xdg = user_data_dir_for(
+            "linux",
+            resolver(&[("HOME", ""), ("XDG_CONFIG_HOME", "/tmp/config")]),
+        );
+        assert_eq!(xdg, PathBuf::from("/tmp/config/superfocus-clone"));
     }
 
     #[test]
