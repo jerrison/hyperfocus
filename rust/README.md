@@ -10,7 +10,7 @@ this workspace takes over.
 
 | Crate | Path | What it owns |
 | --- | --- | --- |
-| `sf-core` | `crates/sf-core` | Domain model, local JSON store (`store.json`), sample data, JSON export/import, date and id helpers, journal entries and attachments, brain-dump parsing, and all twelve journal importers (GTD-407). Data shapes match the TypeScript app's `packages/core`. |
+| `sf-core` | `crates/sf-core` | Domain model, local JSON store (`store.json`), sample data, JSON export/import, date and id helpers, journal entries and attachments, brain-dump parsing, and all twelve journal importers (GTD-407), coach core (GTD-408), and the stats summary (GTD-409). Data shapes match the TypeScript app's `packages/core`. |
 | `sf-ui` | `crates/sf-ui` | egui/eframe app shell, theme, widgets, Day/Week/Month calendar with block editing, tasks, goals, support areas, Inbox, milestones, seasons (GTD-404), focus timer, Top Thing and Blocking cards, the Blocking/Attention Budget/Top Thing settings dialog and the Shield window (GTD-405, GTD-406), plus the Journal composer, quick notes, brain dump, import preview and photo/voice-note UI (GTD-407). |
 | `sf-desktop` | `crates/sf-desktop` | Desktop entry point (`--data <path>`, `--version`); native tray/shortcuts/notifications, blocking/budget/shield/website-blocking controllers, journal file pickers/export, local voice recording and WAV/MP3/M4A/WebM/Ogg playback, the helper bridge and the eframe wrapper. |
 | `sf-helper` | `crates/sf-helper` | Rust port of the macOS `sffocuswatch` helper (GTD-406): installed/list apps, shield, watch, screenshots, composite, request-screen, privacy rules and dry-run modes via objc2. |
