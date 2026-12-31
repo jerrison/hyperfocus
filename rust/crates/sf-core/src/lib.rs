@@ -9,9 +9,10 @@
 mod macros;
 
 pub mod block_editing;
-pub mod braindump;
 pub mod blocking;
 pub mod blocking_store;
+pub mod braindump;
+pub mod coach;
 pub mod budget;
 pub mod clock;
 pub mod collection;
@@ -46,9 +47,10 @@ pub mod websites;
 pub mod workspace;
 
 pub use block_editing::*;
-pub use braindump::*;
 pub use blocking::*;
+pub use braindump::*;
 pub use budget::*;
+pub use coach::*;
 pub use clock::*;
 pub use collection::*;
 pub use data_transfer::*;
