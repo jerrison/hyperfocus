@@ -253,16 +253,22 @@ pub fn get_coach_messages(store: &crate::store::LocalStore, thread_id: &CoachThr
 #[derive(Clone, Debug)]
 pub struct CreateCoachThreadInput {
     pub title: Option<String>,
+    pub body: Option<String>,
     pub kind: Option<CoachThreadKind>,
     pub loop_id: Option<LoopId>,
 }
 
 pub fn create_coach_thread(store: &crate::store::LocalStore, input: CreateCoachThreadInput) -> Result<CoachThread> {
     let now = Timestamp::now();
-    let title = input.title.unwrap_or_default().trim().to_string();
+    let title = if input.title.as_deref().unwrap_or("").trim().is_empty() {
+        input.body.clone().unwrap_or_default().trim().to_string()
+    } else {
+        input.title.clone().unwrap_or_default().trim().to_string()
+    };
+    let title = if title.trim().is_empty() { "New conversation".to_string() } else { title };
     let thread = CoachThread {
         id: CoachThreadId::new(),
-        title: if title.is_empty() { "New conversation".to_string() } else { title },
+        title,
         kind: input.kind.unwrap_or(CoachThreadKind::Chat),
         loop_id: input.loop_id,
         created_at: now.clone(),
@@ -273,6 +279,18 @@ pub fn create_coach_thread(store: &crate::store::LocalStore, input: CreateCoachT
 }
 
 pub fn delete_coach_thread(store: &crate::store::LocalStore, thread_id: &CoachThreadId) -> Result<()> {
+    let messages = store.coach_messages.list()?;
+    for m in messages.iter() {
+        if m.thread_id == *thread_id {
+            store.coach_messages.delete(&m.id.to_string())?;
+        }
+    }
+    let sessions = store.sync_sessions.list()?;
+    for s in sessions.iter() {
+        if s.thread_id == Some(*thread_id) {
+            store.sync_sessions.delete(&s.id.to_string())?;
+        }
+    }
     store.coach_threads.delete(&thread_id.to_string())
 }
 
@@ -302,6 +320,10 @@ pub fn append_coach_message(store: &crate::store::LocalStore, input: AppendCoach
     store.coach_messages.save(&message)?;
     if let Some(mut thread) = store.coach_threads.get(&input.thread_id.to_string())? {
         thread.updated_at = now;
+        if thread.title == "New conversation" && input.role == CoachMessageRole::User {
+            thread.title = input.body.trim()[..input.body.trim().len().min(48)].to_string();
+            if thread.title.is_empty() { thread.title = "New conversation".to_string(); }
+        }
         store.coach_threads.save(&thread)?;
     }
     Ok(message)
@@ -440,21 +462,73 @@ pub fn compute_weekly_summary(ctx: &CoachContext) -> WeeklySummary {
     }).count() as u32;
     let open_tasks = ctx.tasks.iter().filter(|t| t.completed_at.is_none() && !t.is_habit).count() as u32;
     let focus_minutes = week_focus_minutes(ctx);
-    let text = if completed.is_empty() {
+
+    // Goal breakdown
+    let mut goal_map: std::collections::HashMap<Option<GoalId>, WeeklyGoalMinutes> = std::collections::HashMap::new();
+    for o in completed.iter() {
+        if let Some(goal_id) = &o.block.goal_id {
+            let goal = ctx.goals.iter().find(|g| &g.id == goal_id);
+            let entry = goal_map.entry(Some(goal_id.clone())).or_insert(WeeklyGoalMinutes {
+                goal_id: Some(goal_id.clone()),
+                goal_name: goal.map(|g| g.name.clone()).unwrap_or_else(|| "No goal".to_string()),
+                color: goal.map(|g| g.color.clone()).unwrap_or_else(|| "gray".to_string()),
+                minutes: 0,
+            });
+            entry.minutes += (o.end_minutes - o.start_minutes).max(0.0) as u32;
+        } else {
+            let entry = goal_map.entry(None).or_insert(WeeklyGoalMinutes {
+                goal_id: None,
+                goal_name: "No goal".to_string(),
+                color: "gray".to_string(),
+                minutes: 0,
+            });
+            entry.minutes += (o.end_minutes - o.start_minutes).max(0.0) as u32;
+        }
+    }
+    let mut by_goal: Vec<WeeklyGoalMinutes> = goal_map.into_values().collect();
+    by_goal.sort_by(|a, b| b.minutes.cmp(&a.minutes));
+    let top_goal_name = by_goal.first().map(|g| g.goal_name.clone());
+
+    // Best day from focus sessions
+    let mut day_minutes: std::collections::HashMap<DateKey, u32> = std::collections::HashMap::new();
+    for session in ctx.focus_sessions.iter() {
+        if session.status != FocusSessionStatus::Ended { continue; }
+        let key = session.ended_at.as_ref().map(|ts| date_key_of_timestamp(ts));
+        let Some(key) = key else { continue; };
+        if key < start || key > end { continue; }
+        let dur = (session.actual_focus_duration_ms.unwrap_or(0) / 60_000).max(0) as u32;
+        *day_minutes.entry(key).or_insert(0) += dur;
+    }
+    let best_day = day_minutes.into_iter().max_by(|a, b| a.1.cmp(&b.1)).map(|(date_key, minutes)| WeeklyBestDay { date_key, minutes });
+
+    let mut parts: Vec<String> = Vec::new();
+    parts.push(if completed.is_empty() {
         "No blocks are marked done this week yet.".to_string()
     } else {
         format!("You finished {} of {} blocks this week ({}% follow-through).", completed.len(), occurrences.len(), focus_score)
-    };
+    });
+    if let Some(name) = &top_goal_name {
+        parts.push(format!("Most of your completed time went to “{}”.", name));
+    }
+    if let Some(bd) = &best_day {
+        parts.push(format!("Your best focus day was {} with {} focused minutes.", bd.date_key, bd.minutes));
+    }
+    parts.push(if open_tasks == 0 {
+        "Nothing is left open on your task list.".to_string()
+    } else {
+        format!("{} open {} still waiting.", open_tasks, if open_tasks == 1 { "task is" } else { "tasks are" })
+    });
+    let text = parts.join(" ");
     WeeklySummary {
         focus_minutes,
         focus_score: focus_score as u32,
         completed_blocks: completed.len() as u32,
-        total_blocks: occurrences.len() as u32,
+        total_blocks: total_blocks.len() as u32,
         completed_tasks,
         open_tasks,
-        by_goal: vec![],
-        top_goal_name: None,
-        best_day: None,
+        by_goal,
+        top_goal_name,
+        best_day,
         text,
     }
 }
@@ -498,10 +572,19 @@ pub fn compute_daily_plan(ctx: &CoachContext) -> DailyPlan {
             .then_with(|| a.created_at.as_str().cmp(b.created_at.as_str()))
             .then_with(|| a.id.cmp(&b.id))
     });
+    let end_key = add_days(&today_key, 60);
+    let scheduled_task_ids: Vec<TaskId> = expand_blocks(&ctx.blocks, &today_key, &end_key)
+        .iter()
+        .filter_map(|o| o.block.task_id.clone())
+        .collect();
     let mut open_tasks: Vec<Task> = ctx.tasks.iter().filter(|t| {
         t.completed_at.is_none() && !t.is_habit
+            && !scheduled_task_ids.iter().any(|id| id == &t.id)
+            && !(t.goal_id.is_some() && archived_goal_ids.iter().any(|g| *g == t.goal_id.as_ref().unwrap()))
     }).cloned().collect();
-    open_tasks.sort_by(|a, b| a.created_at.as_str().cmp(b.created_at.as_str()).then_with(|| a.id.cmp(&b.id)));
+    open_tasks.sort_by(|a, b| a.order.cmp(&b.order)
+        .then_with(|| a.created_at.as_str().cmp(b.created_at.as_str()))
+        .then_with(|| a.id.cmp(&b.id)));
     let next_up = today_blocks.first().map(|b| DailyPlanItem {
         kind: DailyPlanItemKind::Block,
         title: b.block.title.clone(),
