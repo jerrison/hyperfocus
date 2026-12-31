@@ -487,9 +487,11 @@ pub fn compute_stats(input: &ComputeStatsInput) -> StatsSummary {
             },
         })
         .collect();
+    // Ties compare case-insensitively so ordering matches the TypeScript app's localeCompare.
     where_time_went.sort_by(|a, b| {
         b.minutes
             .cmp(&a.minutes)
+            .then_with(|| a.goal_name.to_lowercase().cmp(&b.goal_name.to_lowercase()))
             .then_with(|| a.goal_name.cmp(&b.goal_name))
     });
 
@@ -1027,6 +1029,22 @@ mod tests {
         stats_input.blocks = vec![recurring];
         let stats = compute_stats(&stats_input);
         assert_eq!(stats.energy, StatsEnergy { energizing: 1, draining: 0, total: 1 });
+    }
+
+    #[test]
+    fn tied_goals_sort_case_insensitively_like_the_typescript_app() {
+        let beta = goal("Beta", GoalKind::Season, "blue");
+        let alpha = goal("alpha", GoalKind::Support, "green");
+        let mut first = block("Beta work", "2026-12-27", 660.0, 690.0, true);
+        first.goal_id = Some(beta.id);
+        let mut second = block("Alpha work", "2026-12-27", 700.0, 730.0, true);
+        second.goal_id = Some(alpha.id);
+        let mut stats_input = input(StatsPeriod::Today);
+        stats_input.goals = vec![beta, alpha];
+        stats_input.blocks = vec![first, second];
+        let stats = compute_stats(&stats_input);
+        let names: Vec<&str> = stats.where_time_went.iter().map(|entry| entry.goal_name.as_str()).collect();
+        assert_eq!(names, vec!["alpha", "Beta"]);
     }
 
     #[test]
