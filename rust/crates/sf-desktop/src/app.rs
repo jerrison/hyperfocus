@@ -156,6 +156,10 @@ impl DesktopApp {
 
     fn startup(&mut self) {
         self.app.ws.prime_notification_permission(None);
+        native::install_url_handler();
+        for url in native::take_deep_links() {
+            self.app.handle_deep_link(&url);
+        }
         self.tray = Tray::new();
         let _ = self.shortcuts.register_defaults();
         self.app.ui.settings.hosts_supported = cfg!(target_os = "macos");
@@ -168,6 +172,9 @@ impl DesktopApp {
     }
 
     fn process_commands(&mut self) {
+        for url in native::take_deep_links() {
+            self.app.handle_deep_link(&url);
+        }
         for command in native::take_commands() {
             match command {
                 DesktopCommand::OpenSpotlight { mode } => self.app.open_spotlight(mode),
@@ -531,8 +538,25 @@ mod tests {
         SfApp::new(ws)
     }
 
+    // Deep links and commands share process-wide static queues, so tests that
+    // drain them take this lock instead of racing each other.
+    static QUEUE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn queued_deep_links_route_the_app() {
+        let _guard = QUEUE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = native::take_commands();
+        let _ = native::take_deep_links();
+        let mut desktop = DesktopApp::new(test_app());
+        native::push_deep_link("superfocus://coach?report=abc");
+        desktop.process_commands();
+        assert_eq!(desktop.app.ui.route, Route::Coach);
+        assert_eq!(desktop.app.ui.coach.report_id.as_deref(), Some("abc"));
+    }
+
     #[test]
     fn native_commands_drive_the_app() {
+        let _guard = QUEUE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _ = native::take_commands();
         let mut desktop = DesktopApp::new(test_app());
         native::push_command(DesktopCommand::OpenSpotlight {

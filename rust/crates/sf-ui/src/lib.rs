@@ -4,6 +4,7 @@ pub mod app;
 pub mod audio;
 pub mod blocking;
 pub mod calendar;
+pub mod coach;
 pub mod focus;
 pub mod goals;
 pub mod grid;

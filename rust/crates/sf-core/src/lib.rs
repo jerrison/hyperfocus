@@ -31,6 +31,7 @@ pub mod journal;
 pub mod journal_import;
 pub mod kickoff;
 pub mod loops;
+pub mod mobile_intent;
 pub mod music;
 pub mod persisted;
 pub mod provider;

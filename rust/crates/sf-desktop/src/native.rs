@@ -182,6 +182,31 @@ pub fn parse_accelerator(accelerator: &str) -> Option<ParsedAccelerator> {
     Some(ParsedAccelerator { modifiers, key_code })
 }
 
+/// Picks the `superfocus://` URL out of a command line (macOS passes it as an
+/// argument when the app is launched from a link).
+pub fn deep_link_from_args(args: impl IntoIterator<Item = String>) -> Option<String> {
+    args.into_iter()
+        .find(|arg| arg.trim().starts_with("superfocus://"))
+        .map(|arg| arg.trim().to_string())
+}
+
+static DEEP_LINKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Queues a deep link for the running app to route on its next frame.
+pub fn push_deep_link(url: &str) {
+    if let Ok(mut queue) = DEEP_LINKS.lock() {
+        queue.push(url.to_string());
+    }
+    request_repaint();
+}
+
+pub fn take_deep_links() -> Vec<String> {
+    DEEP_LINKS
+        .lock()
+        .map(|mut queue| std::mem::take(&mut *queue))
+        .unwrap_or_default()
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
@@ -585,6 +610,84 @@ mod macos {
     }
 
     pub use carbon::CarbonShortcuts as NativeShortcuts;
+
+    mod url_events {
+        use super::super::*;
+        use objc2::rc::Retained;
+        use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
+        use objc2::{define_class, msg_send, sel, AllocAnyThread, MainThreadMarker};
+        use objc2_foundation::NSAppleEventDescriptor;
+
+        // 'GURL' / 'GURL' / '----' as four-char codes; objc2-core-services is not
+        // available offline, so the constants are spelled out here.
+        const K_INTERNET_EVENT_CLASS: u32 = 0x4755_524C;
+        const K_AE_GET_URL: u32 = 0x4755_524C;
+        const KEY_DIRECT_OBJECT: u32 = 0x2D2D_2D2D;
+
+        define_class!(
+            #[unsafe(super(NSObject))]
+            #[name = "SFUrlEventHandler"]
+            struct UrlEventHandler;
+
+            impl UrlEventHandler {
+                #[unsafe(method(handleGetURLEvent:withReplyEvent:))]
+                fn handle_get_url_event(&self, event: &AnyObject, _reply: &AnyObject) {
+                    let descriptor: Option<Retained<NSAppleEventDescriptor>> = unsafe {
+                        msg_send![event, paramDescriptorForKeyword: KEY_DIRECT_OBJECT]
+                    };
+                    let Some(descriptor) = descriptor else {
+                        return;
+                    };
+                    let Some(url) = descriptor.stringValue() else {
+                        return;
+                    };
+                    push_deep_link(&url.to_string());
+                }
+            }
+
+            unsafe impl NSObjectProtocol for UrlEventHandler {}
+        );
+
+        static HANDLER: Mutex<Option<Retained<UrlEventHandler>>> = Mutex::new(None);
+
+        /// Installs the Apple Event handler that receives `superfocus://` links
+        /// while the app is running. Needs no Info.plist; macOS delivers the
+        /// event once the app is registered with the scheme.
+        pub fn install() -> bool {
+            let Some(mtm) = MainThreadMarker::new() else {
+                return false;
+            };
+            let alloc = UrlEventHandler::alloc().set_ivars(());
+            let handler: Retained<UrlEventHandler> = unsafe { msg_send![super(alloc), init] };
+            let Some(manager_class) = AnyClass::get(c"NSAppleEventManager") else {
+                return false;
+            };
+            let manager: *mut AnyObject = unsafe {
+                msg_send![manager_class, sharedAppleEventManager]
+            };
+            if manager.is_null() {
+                return false;
+            }
+            let _: () = unsafe {
+                msg_send![
+                    manager,
+                    setEventHandler: &*handler,
+                    andSelector: sel!(handleGetURLEvent:withReplyEvent:),
+                    forEventClass: K_INTERNET_EVENT_CLASS,
+                    andEventID: K_AE_GET_URL
+                ]
+            };
+            if let Ok(mut slot) = HANDLER.lock() {
+                *slot = Some(handler);
+            }
+            let _ = mtm;
+            true
+        }
+    }
+
+    pub fn install_url_handler() -> bool {
+        url_events::install()
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -630,11 +733,32 @@ mod fallback {
 pub use fallback::{NativeShortcuts, Tray};
 
 #[cfg(target_os = "macos")]
-pub use macos::{NativeShortcuts, Tray};
+pub use macos::{install_url_handler, NativeShortcuts, Tray};
+
+#[cfg(not(target_os = "macos"))]
+pub fn install_url_handler() -> bool {
+    false
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deep_link_is_picked_from_command_line_arguments() {
+        let args = vec!["--data".to_string(), "/tmp/store.json".to_string(), "superfocus://report/abc".to_string()];
+        assert_eq!(deep_link_from_args(args), Some("superfocus://report/abc".to_string()));
+        assert_eq!(deep_link_from_args(vec!["--version".to_string()]), None);
+    }
+
+    #[test]
+    fn queued_deep_links_drain_in_order() {
+        let _ = take_deep_links();
+        push_deep_link("superfocus://coach?report=r1");
+        push_deep_link("superfocus://stats");
+        assert_eq!(take_deep_links(), vec!["superfocus://coach?report=r1".to_string(), "superfocus://stats".to_string()]);
+        assert!(take_deep_links().is_empty());
+    }
 
     #[test]
     fn builds_menu_key_equivalents_from_accelerators() {
