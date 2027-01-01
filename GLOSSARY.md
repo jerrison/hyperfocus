@@ -116,10 +116,14 @@ _Avoid_: Automation, workflow, routine
 The collection of optional extensions the user can switch on, such as **Distraction Blocking**, **Attention Budget**, **Top Thing**, **Reality Tracking**, and **Loops**.
 _Avoid_: Settings, add-ons, extensions
 
-### Pending research (GTD-271)
+**Compass**:
+A periodic check-in that reads the user's **Season**, ratings and time and returns goal lines, a short assessment and a few recommendations the user can apply, dismiss or reflect on.
+_Avoid_: Review, check-in, report
 
-Terms seen in the app that are not yet defined tightly enough to model:
+**Coach memory**:
+A durable fact, preference or correction the user tells the **Coach**, kept across conversations and syncs.
+_Avoid_: Notes, profile, context
 
-- **Compass** — pending research (GTD-271)
-- **Coach memory** — pending research (GTD-271)
-- **Energy insights** — pending research (GTD-271)
+**Energy insights**:
+A local reading of recent ratings that names what energizes and drains the user, with patterns and how time is spread across **Goals**.
+_Avoid_: Energy report, mood tracking, analytics

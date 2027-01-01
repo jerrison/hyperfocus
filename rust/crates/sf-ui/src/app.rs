@@ -11,6 +11,7 @@ use std::collections::HashSet;
 
 use crate::audio::{AudioBackend, AudioEngine};
 use crate::calendar;
+use crate::coach;
 use crate::focus;
 use crate::icons::{icon, I};
 use crate::journal;
@@ -31,6 +32,14 @@ pub struct SfApp {
     pub audio: AudioEngine,
     pub journal_host: Box<dyn JournalHost>,
     pub detached_windows: bool,
+    pub coach_pending: Option<CoachPending>,
+}
+
+/// A Coach reply computed on a background thread so a slow provider never blocks the window.
+pub struct CoachPending {
+    pub handle: std::thread::JoinHandle<sf_core::Result<sf_core::AskCoachResult>>,
+    pub thread: Option<sf_core::CoachThreadId>,
+    pub epoch: u64,
 }
 
 impl SfApp {
@@ -66,6 +75,7 @@ impl SfApp {
             audio: AudioEngine::default(),
             journal_host: Box::new(UnavailableJournalHost),
             detached_windows: false,
+            coach_pending: None,
         }
     }
 
@@ -185,6 +195,71 @@ impl SfApp {
 
     pub fn start_focus_task(&mut self, task_id: sf_core::TaskId) {
         self.focus_command(DesktopCommand::StartTask { task_id });
+    }
+
+    /// Routes a `superfocus://` link the way the mobile parser does. Unknown
+    /// links leave the current screen alone.
+    pub fn handle_deep_link(&mut self, url: &str) {
+        let intent = sf_core::mobile_intent::resolve_mobile_url(url);
+        if intent == Default::default() {
+            return;
+        }
+        let today = self.ws.now();
+        match intent.tab {
+            Some(sf_core::mobile_intent::MobileTab::Calendar) => self.ui.route = Route::Calendar,
+            Some(sf_core::mobile_intent::MobileTab::Tasks) => self.ui.route = Route::Tasks,
+            Some(sf_core::mobile_intent::MobileTab::Coach) => self.ui.route = Route::Coach,
+            Some(sf_core::mobile_intent::MobileTab::Journal) => self.ui.route = Route::Journal,
+            Some(sf_core::mobile_intent::MobileTab::Focus) => self.ui.route = Route::Focus,
+            Some(sf_core::mobile_intent::MobileTab::Braindump) => {
+                self.ui.route = Route::Journal;
+                self.ui.journal.braindump_open = true;
+                if let Some(text) = intent.brain_dump_text {
+                    self.ui.journal.braindump_text = text;
+                }
+            }
+            Some(sf_core::mobile_intent::MobileTab::Settings) => self.ui.settings.open = true,
+            Some(sf_core::mobile_intent::MobileTab::Blocking) => self.ui.settings.open_tab(SettingsTab::Blocking),
+            _ => {}
+        }
+        if let Some((block_id, occurrence_date)) = &intent.open_block {
+            if let Ok(block_id) = block_id.parse::<sf_core::BlockId>() {
+                let date = occurrence_date.clone().unwrap_or_else(|| sf_core::date_key_of_timestamp(&today));
+                self.ui.current_date = date.clone();
+                self.ui.select_block(block_id, date);
+            }
+        }
+        if let Some(block_id) = &intent.start_focus_block_id {
+            if let Ok(block_id) = block_id.parse::<sf_core::BlockId>() {
+                self.start_focus_block(block_id, None);
+            }
+        }
+        match intent.focus_action {
+            Some(sf_core::mobile_intent::FocusAction::Pause) => self.focus_command(DesktopCommand::Pause),
+            Some(sf_core::mobile_intent::FocusAction::End) => self.focus_command(DesktopCommand::Finish { origin: None }),
+            None => {}
+        }
+        if let Some(task_id) = &intent.open_task_id {
+            if let Ok(task_id) = task_id.parse::<sf_core::TaskId>() {
+                self.ui.selected_task_id = Some(task_id);
+            }
+        }
+        if let Some(habit_id) = &intent.toggle_habit_id {
+            if let Ok(task_id) = habit_id.parse::<sf_core::TaskId>() {
+                if let Some(task) = self.ws.task(task_id).cloned() {
+                    let day = sf_core::date_key_of_timestamp(&today);
+                    let completed = !sf_core::is_task_completed_on(&task, &day);
+                    self.ws.toggle_task_complete(&task, completed, &day);
+                }
+            }
+        }
+        if let Some(report_id) = &intent.open_report_id {
+            self.ui.coach.report_id = Some(report_id.clone());
+        }
+        self.show_main();
+        if intent.quick_add {
+            self.open_spotlight(SpotlightMode::Task);
+        }
     }
 
     pub fn open_spotlight(&mut self, mode: SpotlightMode) {
@@ -500,6 +575,7 @@ impl SfApp {
         apply(ctx, &t);
         let now = self.ws.now();
         self.tick_focus(now);
+        crate::coach::poll_coach_pending(self, ctx);
         self.ui.hour_height = self.ws.calendar_settings.hour_height as f32;
         self.refresh_hover_from_pointer(ctx);
         self.handle_global_shortcuts(ctx);
@@ -523,6 +599,9 @@ impl SfApp {
         focus::render_summary_modal(self, ctx, &t);
         crate::blocking::top_thing_done_dialog(self, ctx, &t);
         crate::blocking::settings_dialog(self, ctx, &t);
+        crate::coach::compass_dialog(self, ctx, &t);
+        crate::coach::kickoff_dialog(self, ctx, &t);
+        crate::coach::report_dialog(self, ctx, &t);
         if self.detached_windows {
             self.render_detached_windows(ctx, &t);
         } else {
@@ -626,6 +705,7 @@ impl SfApp {
                             Route::Toolkit => placeholder_page(ui, t, "Toolkit", "Extensions, loops and integrations land in a later Rust slice."),
                             Route::Journal => journal::journal_page(self, ui, t),
                             Route::Focus => focus::focus_page(self, ui, t),
+                            Route::Coach => coach::coach_page(self, ui, t),
                         }
                     });
                 });
@@ -786,6 +866,7 @@ impl SfApp {
             (Route::Tasks, "Tasks", I::Task),
             (Route::Journal, "Journal", I::Book),
             (Route::Focus, "Focus", I::Timer),
+            (Route::Coach, "Coach", I::Spark),
         ];
         for (route, label, icon_id) in nav_items {
             let active = self.ui.route == route;
@@ -1236,7 +1317,9 @@ impl SfApp {
                 }
                 Key::C => self.ui.route = Route::Season,
                 Key::J => self.ui.route = Route::Journal,
-                Key::Slash => self.ui.toast("Chat with Coach lands in a later Rust slice."),
+                Key::Slash => {
+                    self.ui.route = Route::Coach;
+                }
                 _ => {}
             }
         }

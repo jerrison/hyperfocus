@@ -8,9 +8,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 macro_rules! define_local_store {
     ($( $field:ident : $ty:ty => $name:ident ),* $(,)?) => {
+        #[derive(Clone)]
         pub struct LocalStore {
             adapter: Arc<dyn StorageAdapter>,
-            seed_lock: Mutex<()>,
+            seed_lock: Arc<Mutex<()>>,
             $(pub $field: Collection<$ty>,)*
         }
 
@@ -18,7 +19,7 @@ macro_rules! define_local_store {
             pub fn new(adapter: Arc<dyn StorageAdapter>) -> Self {
                 Self {
                     adapter: Arc::clone(&adapter),
-                    seed_lock: Mutex::new(()),
+                    seed_lock: Arc::new(Mutex::new(())),
                     $($field: Collection::new(Arc::clone(&adapter), CollectionName::$name),)*
                 }
             }

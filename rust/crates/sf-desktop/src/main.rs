@@ -99,6 +99,9 @@ fn main() -> eframe::Result<()> {
         .with_journal_host(Box::new(sf_desktop::journal::NativeJournalHost::new()))
         .with_audio(Box::new(RodioAudio::new()));
     let app = DesktopApp::new(app);
+    if let Some(url) = sf_desktop::native::deep_link_from_args(std::env::args().skip(1)) {
+        sf_desktop::native::push_deep_link(&url);
+    }
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()

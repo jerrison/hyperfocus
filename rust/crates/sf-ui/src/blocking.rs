@@ -595,6 +595,7 @@ pub fn settings_dialog(app: &mut SfApp, ctx: &Context, t: &Theme) {
                     (SettingsTab::Blocking, "Blocking"),
                     (SettingsTab::Budget, "Attention Budget"),
                     (SettingsTab::TopThing, "Top Thing"),
+                    (SettingsTab::Coach, "Coach"),
                 ] {
                     if choice_button(ui, t, label, label, app.ui.settings.tab == tab).clicked() {
                         app.ui.settings.tab = tab;
@@ -613,6 +614,7 @@ pub fn settings_dialog(app: &mut SfApp, ctx: &Context, t: &Theme) {
                         SettingsTab::Blocking => blocking_tab(app, ui, t),
                         SettingsTab::Budget => budget_tab(app, ui, t),
                         SettingsTab::TopThing => top_thing_tab(app, ui, t),
+                        SettingsTab::Coach => crate::coach::coach_settings_tab(app, ui, t),
                     }
                 });
         });

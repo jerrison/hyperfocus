@@ -602,9 +602,11 @@ fn keyboard_shortcuts_and_help() {
     assert_eq!(h.state().ui.route, Route::Journal);
     press(&mut h, Key::T);
     assert_eq!(h.state().ui.route, Route::Calendar);
-    // Slash toasts.
+    // Slash routes to the Coach screen.
     press(&mut h, Key::Slash);
-    assert!(h.state().ui.toast.as_ref().is_some_and(|toast| toast.text.contains("Coach")));
+    assert_eq!(h.state().ui.route, Route::Coach);
+    press(&mut h, Key::T);
+    assert_eq!(h.state().ui.route, Route::Calendar);
 
     // Cmd+B toggles the right panel.
     assert!(h.state().ui.right_panel_visible);

@@ -31,6 +31,21 @@ SF_RENDER_DIR=/tmp/renders cargo test -p sf-ui --test renders_blocking # blockin
 SF_RENDER_DIR=/tmp/renders cargo test -p sf-ui --test renders_journal  # journal/composer/import PNGs
 ```
 
+## macOS deep links
+
+`sf-desktop` handles `superfocus://` links with the same parser as the phone
+app (`superfocus://report/<id>`, `superfocus://block/<id>?date=YYYY-MM-DD`,
+`superfocus://focus/pause`, and so on). macOS only routes a scheme to an app
+that declares it in its bundle's `Info.plist`, so the scheme is registered when
+the binary runs from inside a `Superfocus.app` bundle:
+
+```sh
+scripts/mac-bundle.sh   # wraps target/debug/sf-desktop in Superfocus.app
+```
+
+Running the bare `cargo run` binary still accepts a `superfocus://` URL as a
+command-line argument.
+
 `rustfmt` and `clippy` are not installed on the build Mac (no `rustup`), so
 formatting is kept tidy by hand. GitHub Actions is disabled for lack of minutes;
 run the Rust checks locally and record the results in the pull request.

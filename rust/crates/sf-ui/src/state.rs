@@ -4,7 +4,7 @@ use eframe::egui::{Pos2, Rect};
 use sf_core::{
     AttentionBudgetLimitId, Block, BlockChanges, BlockId, BlockMoveTarget, BlockingPresetId, DateKey,
     DesktopAppRef, DesktopSnapshot, DesktopSummary, DesktopTheme, EnergyRating, FocusAssessmentRating,
-    BraindumpDraft, FocusSessionId, Goal, GoalHandoffAction, GoalId, GoalKind, JournalAttachment,
+    BraindumpDraft, CoachThreadId, ReportKind, FocusSessionId, Goal, GoalHandoffAction, GoalId, GoalKind, JournalAttachment,
     JournalEntryId, JournalEntryKind, JournalImportResult, JournalImportSource, MilestoneId, NoticeId,
     ReminderWindowData, Season, SeasonPlanFollowup, SeasonPlanId, ShieldCommand, ShieldUnlockState, ShieldWindowData, SpotlightMode, SubtaskId, Task, TaskId,
     SHIELD_HOLD_ANNOUNCE_CANCEL, SHIELD_HOLD_ANNOUNCE_HALF, SHIELD_HOLD_ANNOUNCE_START,
@@ -29,6 +29,7 @@ pub enum Route {
     Toolkit,
     Journal,
     Focus,
+    Coach,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -378,6 +379,7 @@ pub enum SettingsTab {
     Blocking,
     Budget,
     TopThing,
+    Coach,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -467,6 +469,50 @@ impl SettingsUi {
     pub fn open_tab(&mut self, tab: SettingsTab) {
         self.open = true;
         self.tab = tab;
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CoachUi {
+    pub draft: String,
+    pub selected_thread: Option<CoachThreadId>,
+    /// Bumped whenever the user opens or leaves a conversation, so a late reply knows it is stale.
+    pub conversation_epoch: u64,
+    pub pending_delete: Option<CoachThreadId>,
+    pub compass_open: bool,
+    pub kickoff_open: bool,
+    pub kickoff_answer: String,
+    pub memory_drafts: std::collections::BTreeMap<String, String>,
+    pub report_title: String,
+    pub report_text: String,
+    pub reflection: String,
+    pub loop_name: String,
+    pub focus_chat: bool,
+    pub report_open: bool,
+    pub report_id: Option<String>,
+    pub report_kind: ReportKind,
+}
+
+impl Default for CoachUi {
+    fn default() -> Self {
+        Self {
+            draft: String::new(),
+            selected_thread: None,
+            conversation_epoch: 0,
+            pending_delete: None,
+            compass_open: false,
+            kickoff_open: false,
+            kickoff_answer: String::new(),
+            memory_drafts: Default::default(),
+            report_title: String::new(),
+            report_text: String::new(),
+            reflection: String::new(),
+            loop_name: String::new(),
+            focus_chat: false,
+            report_open: false,
+            report_id: None,
+            report_kind: ReportKind::Meeting,
+        }
     }
 }
 
@@ -852,6 +898,7 @@ pub struct UiState {
     pub settings: SettingsUi,
     pub top_thing_done: TopThingDoneUi,
     pub shield: ShieldUi,
+    pub coach: CoachUi,
     pub show_shield_requested: bool,
     pub blocking_refresh_requested: bool,
     pub top_thing_selection: String,
@@ -943,6 +990,7 @@ impl UiState {
             settings: SettingsUi::default(),
             top_thing_done: TopThingDoneUi::default(),
             shield: ShieldUi::default(),
+            coach: CoachUi::default(),
             show_shield_requested: false,
             blocking_refresh_requested: false,
             top_thing_selection: String::new(),
@@ -993,6 +1041,10 @@ impl UiState {
             || self.focus.summary_draft.is_some()
             || self.settings.open
             || self.top_thing_done.open
+            || self.coach.compass_open
+            || self.coach.kickoff_open
+            || self.coach.report_open
+            || self.coach.report_id.is_some()
     }
 
     pub fn milestone_title(&mut self, id: MilestoneId, current: &str) -> &mut String {
