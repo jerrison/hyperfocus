@@ -32,6 +32,12 @@ pub struct SfApp {
     pub audio: AudioEngine,
     pub journal_host: Box<dyn JournalHost>,
     pub detached_windows: bool,
+    pub coach_pending: Option<CoachPending>,
+}
+
+/// A Coach reply computed on a background thread so a slow provider never blocks the window.
+pub struct CoachPending {
+    pub handle: std::thread::JoinHandle<sf_core::Result<sf_core::AskCoachResult>>,
 }
 
 impl SfApp {
@@ -67,6 +73,7 @@ impl SfApp {
             audio: AudioEngine::default(),
             journal_host: Box::new(UnavailableJournalHost),
             detached_windows: false,
+            coach_pending: None,
         }
     }
 
@@ -566,6 +573,7 @@ impl SfApp {
         apply(ctx, &t);
         let now = self.ws.now();
         self.tick_focus(now);
+        crate::coach::poll_coach_pending(self, ctx);
         self.ui.hour_height = self.ws.calendar_settings.hour_height as f32;
         self.refresh_hover_from_pointer(ctx);
         self.handle_global_shortcuts(ctx);

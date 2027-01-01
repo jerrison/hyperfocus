@@ -377,30 +377,57 @@ fn send_coach_prompt(app: &mut SfApp, prompt: &str, active_sync: Option<&SyncSes
         return;
     }
     let thread = app.ui.coach.selected_thread;
+    if app.coach_pending.is_none() && provider_configured(&app.ws.app_settings.coach.provider) {
+        let store = app.ws.store.clone();
+        let prompt = prompt.to_string();
+        let handle = std::thread::spawn(move || ask_coach(&store, &prompt, thread.as_ref(), vec![], &now));
+        app.coach_pending = Some(crate::app::CoachPending { handle });
+        return;
+    }
     match ask_coach(&app.ws.store, prompt, thread.as_ref(), vec![], &now) {
         Ok(result) => {
-            match result.reply.action {
-                Some(CoachReplyAction::StartDailySync) => {
-                    if let Ok(started) = start_sync(&app.ws.store, CoachSyncKind::Daily, &now, None) {
-                        app.ui.coach.selected_thread = Some(started.thread.id);
-                    }
-                }
-                Some(CoachReplyAction::StartWeeklySync) => {
-                    if let Ok(started) = start_sync(&app.ws.store, CoachSyncKind::Weekly, &now, None) {
-                        app.ui.coach.selected_thread = Some(started.thread.id);
-                    }
-                }
-                Some(CoachReplyAction::OpenLoops) => {
-                    app.ui.route = crate::state::Route::Toolkit;
-                }
-                None => {
-                    if let Some(thread) = result.thread {
-                        app.ui.coach.selected_thread = Some(thread.id);
-                    }
-                }
-            }
+            apply_coach_result(app, result);
         }
         Err(error) => app.ui.toast(format!("The coach couldn't answer that: {error}")),
+    }
+}
+
+/// Collects a background Coach reply once its thread has finished; the UI polls it each frame.
+pub fn poll_coach_pending(app: &mut SfApp, ctx: &Context) {
+    let Some(pending) = app.coach_pending.as_ref() else { return };
+    if !pending.handle.is_finished() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        return;
+    }
+    let pending = app.coach_pending.take().expect("checked above");
+    match pending.handle.join() {
+        Ok(Ok(result)) => apply_coach_result(app, result),
+        Ok(Err(error)) => app.ui.toast(format!("The coach couldn't answer that: {error}")),
+        Err(_) => app.ui.toast("The coach couldn't answer that."),
+    }
+}
+
+fn apply_coach_result(app: &mut SfApp, result: AskCoachResult) {
+    let now = app.ws.now();
+    match result.reply.action {
+        Some(CoachReplyAction::StartDailySync) => {
+            if let Ok(started) = start_sync(&app.ws.store, CoachSyncKind::Daily, &now, None) {
+                app.ui.coach.selected_thread = Some(started.thread.id);
+            }
+        }
+        Some(CoachReplyAction::StartWeeklySync) => {
+            if let Ok(started) = start_sync(&app.ws.store, CoachSyncKind::Weekly, &now, None) {
+                app.ui.coach.selected_thread = Some(started.thread.id);
+            }
+        }
+        Some(CoachReplyAction::OpenLoops) => {
+            app.ui.route = crate::state::Route::Toolkit;
+        }
+        None => {
+            if let Some(thread) = result.thread {
+                app.ui.coach.selected_thread = Some(thread.id);
+            }
+        }
     }
 }
 
