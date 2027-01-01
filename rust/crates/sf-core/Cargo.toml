@@ -9,10 +9,13 @@ base64.workspace = true
 chrono.workspace = true
 chrono-tz = "0.10"
 regex = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 sys-locale = "0.3"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 uuid.workspace = true
+webpki-roots = "0.26"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
