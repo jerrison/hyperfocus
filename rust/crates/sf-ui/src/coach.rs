@@ -582,10 +582,12 @@ pub fn kickoff_dialog(app: &mut SfApp, ctx: &Context, t: &Theme) {
         ui.label(rt(title, 13.0, W::M, t.fg));
         ui.add_space(6.0);
         match kickoff.status {
-            CoachKickoffStatus::NotStarted => {
+            CoachKickoffStatus::NotStarted | CoachKickoffStatus::Later => {
                 ui.label(rt(KICKOFF_WELCOME, 12.0, W::R, t.fg));
                 ui.horizontal(|ui| {
-                    if button(ui, t, None, "Later", Look::Outline, vec2(0.0, 30.0), true).clicked() {
+                    if kickoff.status == CoachKickoffStatus::NotStarted
+                        && button(ui, t, None, "Later", Look::Outline, vec2(0.0, 30.0), true).clicked()
+                    {
                         action = Some("later");
                     }
                     if button(ui, t, None, "Start", Look::Primary, vec2(0.0, 30.0), true).clicked() {
@@ -875,10 +877,12 @@ pub fn coach_settings_tab(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
         }
         ui.horizontal(|ui| {
             let key = format!("answer-{}", question.key);
-            text_input(ui, t, key.clone(), &question.question, &mut app.ui.coach.kickoff_answer, &question.placeholder, 300.0, 28.0);
-            if button(ui, t, None, "Save answer", Look::Outline, vec2(0.0, 28.0), !app.ui.coach.kickoff_answer.trim().is_empty()).clicked() {
+            let draft = app.ui.coach.memory_drafts.entry(question.key.clone()).or_default();
+            text_input(ui, t, key.clone(), &question.question, draft, &question.placeholder, 300.0, 28.0);
+            let draft = draft.clone();
+            if button(ui, t, None, "Save answer", Look::Outline, vec2(0.0, 28.0), !draft.trim().is_empty()).clicked() {
                 if let Err(error) = add_coach_memory(&app.ws.store, AddCoachMemoryInput {
-                    text: app.ui.coach.kickoff_answer.clone(),
+                    text: draft,
                     question_key: Some(question.key.clone()),
                     source: Some(CoachMemorySource::Answer),
                     now: Some(now.clone()),
@@ -886,7 +890,7 @@ pub fn coach_settings_tab(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
                 }) {
                     app.ui.toast(error.to_string());
                 } else {
-                    app.ui.coach.kickoff_answer.clear();
+                    app.ui.coach.memory_drafts.remove(&question.key);
                 }
             }
         });

@@ -203,6 +203,7 @@ impl SfApp {
             Some(sf_core::mobile_intent::MobileTab::Journal) => self.ui.route = Route::Journal,
             Some(sf_core::mobile_intent::MobileTab::Focus) => self.ui.route = Route::Focus,
             Some(sf_core::mobile_intent::MobileTab::Braindump) => {
+                self.ui.route = Route::Journal;
                 self.ui.journal.braindump_open = true;
                 if let Some(text) = intent.brain_dump_text {
                     self.ui.journal.braindump_text = text;
@@ -237,8 +238,8 @@ impl SfApp {
         if let Some(habit_id) = &intent.toggle_habit_id {
             if let Ok(task_id) = habit_id.parse::<sf_core::TaskId>() {
                 if let Some(task) = self.ws.task(task_id).cloned() {
-                    let completed = task.completed_at.is_none();
                     let day = sf_core::date_key_of_timestamp(&today);
+                    let completed = !sf_core::is_task_completed_on(&task, &day);
                     self.ws.toggle_task_complete(&task, completed, &day);
                 }
             }
@@ -247,6 +248,9 @@ impl SfApp {
             self.ui.coach.report_id = Some(report_id.clone());
         }
         self.show_main();
+        if intent.quick_add {
+            self.open_spotlight(SpotlightMode::Task);
+        }
     }
 
     pub fn open_spotlight(&mut self, mode: SpotlightMode) {

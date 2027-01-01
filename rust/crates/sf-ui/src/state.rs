@@ -480,6 +480,7 @@ pub struct CoachUi {
     pub compass_open: bool,
     pub kickoff_open: bool,
     pub kickoff_answer: String,
+    pub memory_drafts: std::collections::BTreeMap<String, String>,
     pub report_title: String,
     pub report_text: String,
     pub reflection: String,
@@ -499,6 +500,7 @@ impl Default for CoachUi {
             compass_open: false,
             kickoff_open: false,
             kickoff_answer: String::new(),
+            memory_drafts: Default::default(),
             report_title: String::new(),
             report_text: String::new(),
             reflection: String::new(),
@@ -1038,6 +1040,8 @@ impl UiState {
             || self.top_thing_done.open
             || self.coach.compass_open
             || self.coach.kickoff_open
+            || self.coach.report_open
+            || self.coach.report_id.is_some()
     }
 
     pub fn milestone_title(&mut self, id: MilestoneId, current: &str) -> &mut String {

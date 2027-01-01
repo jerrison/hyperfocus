@@ -103,3 +103,89 @@ fn deep_link_routes_to_coach_report_and_braindump() {
     app.handle_deep_link("https://example.com");
     assert!(app.ui.journal.braindump_open);
 }
+
+#[test]
+fn later_on_welcome_then_continue_opens_the_first_question() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Coach");
+    click(&mut h, "Start kickoff");
+    click(&mut h, "Later");
+    assert_eq!(sf_core::get_coach_kickoff(&h.state().ws.store).unwrap().status, sf_core::CoachKickoffStatus::Later);
+    click_last_button(&mut h, "Continue kickoff");
+    assert!(h.query_by_label("Finish setup").is_none(), "a kickoff never started must not offer Finish setup");
+    click_first(&mut h, "Start");
+    focus_and_replace(&mut h, "Answer", "Ship the calendar");
+    click_first(&mut h, "Answer");
+    let kickoff = sf_core::get_coach_kickoff(&h.state().ws.store).unwrap();
+    assert_eq!(kickoff.step, 2);
+}
+
+#[test]
+fn later_during_a_question_resumes_where_it_left_off() {
+    let mut h = harness_for(default_app());
+    click(&mut h, "Coach");
+    click(&mut h, "Start kickoff");
+    click(&mut h, "Start");
+    click(&mut h, "Later");
+    click_last_button(&mut h, "Continue kickoff");
+    click_first(&mut h, "Start");
+    focus_and_replace(&mut h, "Answer", "Ship the calendar");
+    click_first(&mut h, "Answer");
+    let kickoff = sf_core::get_coach_kickoff(&h.state().ws.store).unwrap();
+    assert_eq!(kickoff.status, sf_core::CoachKickoffStatus::InProgress);
+    assert_eq!(kickoff.step, 2);
+}
+
+#[test]
+fn memory_drafts_stay_with_their_question() {
+    let mut h = harness_for(default_app());
+    h.state_mut().ui.settings.open_tab(SettingsTab::Coach);
+    h.run();
+    focus_and_replace(&mut h, "When do you focus best?", "Early morning");
+    let drain = h.get_by_role_and_label(egui::accesskit::Role::TextInput, "What drains your energy?");
+    assert_eq!(drain.value(), Some(String::new()));
+    focus_and_replace(&mut h, "What drains your energy?", "Meetings");
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Save answer").nth(1).expect("energy drain save").click();
+    h.run();
+    let memory = sf_core::list_coach_memory(&h.state().ws.store).unwrap();
+    assert!(memory.iter().any(|e| e.question_key.as_deref() == Some("energyDrain") && e.text == "Meetings"));
+    assert!(memory.iter().all(|e| !(e.question_key.as_deref() == Some("focusTime") && e.text == "Meetings")));
+}
+
+#[test]
+fn report_dialogs_block_shortcuts() {
+    let mut h = harness_for(default_app());
+    h.state_mut().ui.coach.report_open = true;
+    assert!(h.state().ui.is_modal_open());
+    h.state_mut().ui.coach.report_open = false;
+    h.state_mut().ui.coach.report_id = Some("abc".into());
+    assert!(h.state().ui.is_modal_open());
+}
+
+#[test]
+fn braindump_link_opens_the_braindump_editor() {
+    let mut app = default_app();
+    app.handle_deep_link("superfocus://braindump?text=Call%20Mom");
+    assert_eq!(app.ui.route, Route::Journal);
+}
+
+#[test]
+fn quick_add_link_opens_quick_capture() {
+    let mut app = default_app();
+    app.handle_deep_link("superfocus://quick-add");
+    assert!(app.ui.focus.spotlight.open);
+    assert_eq!(app.ui.focus.spotlight.mode, sf_core::SpotlightMode::Task);
+}
+
+#[test]
+fn habit_link_toggles_only_today() {
+    let today = "2026-03-10";
+    let mut app = fixed_app(today);
+    let yesterday = "2026-03-09";
+    let mut habit = sf_core::create_task(sf_core::CreateTaskInput { title: "Stretch".into(), is_habit: true, ..Default::default() });
+    habit.completed_at = Some(sf_core::Timestamp::new(format!("{yesterday}T20:00:00.000Z")).unwrap());
+    app.ws.save_task(habit.clone(), "seed");
+    app.handle_deep_link(&format!("superfocus://habit/{}", habit.id));
+    let after = app.ws.task(habit.id).unwrap().clone();
+    assert!(after.completion_dates.contains(&sf_core::DateKey::new(today).unwrap()), "today must be checked");
+}
