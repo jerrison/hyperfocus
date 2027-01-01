@@ -229,3 +229,45 @@ fn coach_send_does_not_block_the_ui_on_a_slow_provider() {
     assert!(h.state().coach_pending.is_none(), "the background reply must be collected");
     assert!(h.query_by_label_contains("From the model").is_some());
 }
+
+#[test]
+fn late_provider_reply_does_not_switch_conversations() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buffer = [0u8; 8192];
+        let _ = stream.read(&mut buffer).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let body = r#"{"choices":[{"message":{"content":"From the model"}}]}"#;
+        let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    });
+    let mut app = default_app();
+    let mut settings = app.ws.app_settings.clone();
+    settings.coach.provider = sf_core::CoachProviderSettings {
+        mode: sf_core::CoachProviderMode::OpenAiCompatible,
+        base_url: format!("http://127.0.0.1:{port}/v1/"),
+        model: "coach-model".into(),
+        api_key: String::new(),
+    };
+    app.ws.save_app_settings(settings);
+    let mut h = harness_for(app);
+    click(&mut h, "Coach");
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "How's my week going?").click();
+    h.step();
+    assert!(h.state().coach_pending.is_some(), "the send must be running in the background");
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "New conversation").click();
+    h.step();
+    assert!(h.state().ui.coach.selected_thread.is_none());
+    server.join().unwrap();
+    for _ in 0..200 {
+        h.step();
+        if h.state().coach_pending.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(h.state().coach_pending.is_none(), "the background reply must be collected");
+    assert!(h.state().ui.coach.selected_thread.is_none(), "a late reply must not pull the user back to its conversation");
+}

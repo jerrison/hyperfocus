@@ -38,6 +38,8 @@ pub struct SfApp {
 /// A Coach reply computed on a background thread so a slow provider never blocks the window.
 pub struct CoachPending {
     pub handle: std::thread::JoinHandle<sf_core::Result<sf_core::AskCoachResult>>,
+    pub thread: Option<sf_core::CoachThreadId>,
+    pub epoch: u64,
 }
 
 impl SfApp {

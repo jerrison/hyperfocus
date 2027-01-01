@@ -476,6 +476,8 @@ impl SettingsUi {
 pub struct CoachUi {
     pub draft: String,
     pub selected_thread: Option<CoachThreadId>,
+    /// Bumped whenever the user opens or leaves a conversation, so a late reply knows it is stale.
+    pub conversation_epoch: u64,
     pub pending_delete: Option<CoachThreadId>,
     pub compass_open: bool,
     pub kickoff_open: bool,
@@ -496,6 +498,7 @@ impl Default for CoachUi {
         Self {
             draft: String::new(),
             selected_thread: None,
+            conversation_epoch: 0,
             pending_delete: None,
             compass_open: false,
             kickoff_open: false,

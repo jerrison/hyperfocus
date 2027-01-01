@@ -62,6 +62,7 @@ fn coach_sidebar(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
     ui.add_space(8.0);
     if button(ui, t, Some(I::Plus), "New conversation", Look::Primary, vec2(200.0, 30.0), true).clicked() {
         app.ui.coach.selected_thread = None;
+        app.ui.coach.conversation_epoch += 1;
         app.ui.coach.draft.clear();
     }
     ui.add_space(8.0);
@@ -219,12 +220,14 @@ fn coach_sidebar(app: &mut SfApp, ui: &mut Ui, t: &Theme) {
         ui.horizontal(|ui| {
             if button(ui, t, None, &thread.title, if active { Look::Primary } else { Look::Ghost }, vec2(190.0, 24.0), true).clicked() {
                 app.ui.coach.selected_thread = Some(thread.id);
+                app.ui.coach.conversation_epoch += 1;
             }
             if app.ui.coach.pending_delete == Some(thread.id) {
                 if button(ui, t, Some(I::Trash), "Delete", Look::Danger, vec2(0.0, 24.0), true).clicked() {
                     let _ = delete_coach_thread(&app.ws.store, &thread.id);
                     if app.ui.coach.selected_thread == Some(thread.id) {
                         app.ui.coach.selected_thread = None;
+                        app.ui.coach.conversation_epoch += 1;
                     }
                     app.ui.coach.pending_delete = None;
                     app.ui.toast("Conversation deleted");
@@ -380,13 +383,15 @@ fn send_coach_prompt(app: &mut SfApp, prompt: &str, active_sync: Option<&SyncSes
     if app.coach_pending.is_none() && provider_configured(&app.ws.app_settings.coach.provider) {
         let store = app.ws.store.clone();
         let prompt = prompt.to_string();
+        let sent_from = thread.clone();
+        let epoch = app.ui.coach.conversation_epoch;
         let handle = std::thread::spawn(move || ask_coach(&store, &prompt, thread.as_ref(), vec![], &now));
-        app.coach_pending = Some(crate::app::CoachPending { handle });
+        app.coach_pending = Some(crate::app::CoachPending { handle, thread: sent_from, epoch });
         return;
     }
     match ask_coach(&app.ws.store, prompt, thread.as_ref(), vec![], &now) {
         Ok(result) => {
-            apply_coach_result(app, result);
+            apply_coach_result(app, result, thread, None);
         }
         Err(error) => app.ui.toast(format!("The coach couldn't answer that: {error}")),
     }
@@ -401,14 +406,21 @@ pub fn poll_coach_pending(app: &mut SfApp, ctx: &Context) {
     }
     let pending = app.coach_pending.take().expect("checked above");
     match pending.handle.join() {
-        Ok(Ok(result)) => apply_coach_result(app, result),
+        Ok(Ok(result)) => apply_coach_result(app, result, pending.thread, Some(pending.epoch)),
         Ok(Err(error)) => app.ui.toast(format!("The coach couldn't answer that: {error}")),
         Err(_) => app.ui.toast("The coach couldn't answer that."),
     }
 }
 
-fn apply_coach_result(app: &mut SfApp, result: AskCoachResult) {
+/// `sent_from` is the conversation the message went to; a reply that lands after the user
+/// opened another conversation must not select its own thread.
+fn apply_coach_result(app: &mut SfApp, result: AskCoachResult, sent_from: Option<CoachThreadId>, epoch: Option<u64>) {
     let now = app.ws.now();
+    if let Some(epoch) = epoch {
+        if app.ui.coach.conversation_epoch != epoch || app.ui.coach.selected_thread != sent_from {
+            return;
+        }
+    }
     match result.reply.action {
         Some(CoachReplyAction::StartDailySync) => {
             if let Ok(started) = start_sync(&app.ws.store, CoachSyncKind::Daily, &now, None) {
