@@ -302,10 +302,24 @@ pub struct AppendCoachMessageInput {
     pub suggestions: Vec<String>,
     pub proposal: Option<crate::domain::CoachProposal>,
     pub source: Option<CoachMessageSource>,
+    pub now: Option<Timestamp>,
 }
 
 pub fn append_coach_message(store: &crate::store::LocalStore, input: AppendCoachMessageInput) -> Result<CoachMessage> {
-    let now = Timestamp::now();
+    // A prompt and its reply can be appended in the same millisecond; bump the timestamp so
+    // loading sorts them by append order rather than by their random ids.
+    let requested = input.now.unwrap_or_else(Timestamp::now);
+    let latest = store
+        .coach_messages
+        .list()?
+        .iter()
+        .filter(|m| m.thread_id == input.thread_id)
+        .map(|m| m.created_at.to_millis())
+        .max();
+    let now = match latest {
+        Some(latest) if requested.to_millis() <= latest => Timestamp::from_millis(latest + 1),
+        _ => requested,
+    };
     let message = CoachMessage {
         id: CoachMessageId::new(),
         thread_id: input.thread_id.clone(),
@@ -321,7 +335,19 @@ pub fn append_coach_message(store: &crate::store::LocalStore, input: AppendCoach
     if let Some(mut thread) = store.coach_threads.get(&input.thread_id.to_string())? {
         thread.updated_at = now;
         if thread.title == "New conversation" && input.role == CoachMessageRole::User {
-            thread.title = input.body.trim()[..input.body.trim().len().min(48)].to_string();
+            // TypeScript slices 48 UTF-16 code units; match that so the title keeps the same text.
+            let body = input.body.trim();
+            let mut end = 0;
+            let mut units = 0;
+            for (index, ch) in body.char_indices() {
+                let width = ch.len_utf16();
+                if units + width > 48 {
+                    break;
+                }
+                units += width;
+                end = index + ch.len_utf8();
+            }
+            thread.title = body[..end].to_string();
             if thread.title.is_empty() { thread.title = "New conversation".to_string(); }
         }
         store.coach_threads.save(&thread)?;
@@ -353,10 +379,11 @@ pub fn load_coach_context(store: &crate::store::LocalStore) -> Result<CoachConte
 }
 
 pub fn compute_coach_read(ctx: &CoachContext) -> CoachRead {
-    let _ = crate::tasks::sort_goals;
-    let season_goals: Vec<&Goal> = ctx.goals.iter().filter(|g| g.kind == GoalKind::Season && !g.archived).collect();
+    let season_goals: Vec<Goal> = crate::tasks::sort_goals(
+        &ctx.goals.iter().filter(|g| g.kind == GoalKind::Season && !g.archived).cloned().collect::<Vec<_>>(),
+    );
     let mut goal_lines: Vec<CoachGoalLine> = Vec::new();
-    for goal in season_goals {
+    for goal in &season_goals {
         let progress = goal_progress(goal.id, &ctx.tasks, &ctx.milestones, &ctx.today_key);
         let total = progress.total_tasks + progress.total_milestones;
         let done = progress.completed_tasks + progress.completed_milestones;
@@ -392,9 +419,9 @@ pub fn compute_coach_read(ctx: &CoachContext) -> CoachRead {
     let goal_average = if goal_lines.is_empty() {
         focus_score.score
     } else {
-        goal_lines.iter().map(|l| l.progress).sum::<u32>() / goal_lines.len() as u32
+        (goal_lines.iter().map(|l| l.progress as f64).sum::<f64>() / goal_lines.len() as f64).round() as u32
     };
-    let combined = (goal_average + focus_score.score) / 2;
+    let combined = ((goal_average as f64 + focus_score.score as f64) / 2.0).round() as u32;
     let status = if combined >= 70 {
         CoachReadStatus::OnTrack
     } else if combined >= 40 {
@@ -433,7 +460,7 @@ fn week_focus_minutes(ctx: &CoachContext) -> u32 {
             ms += session.actual_focus_duration_ms.unwrap_or(0) as i64;
         }
     }
-    (ms / 60_000).max(0) as u32
+    (ms.max(0) as f64 / 60_000.0).round() as u32
 }
 
 fn week_range(today: DateKey, week_starts_on: WeekStart) -> (DateKey, DateKey) {
@@ -486,7 +513,12 @@ pub fn compute_weekly_summary(ctx: &CoachContext) -> WeeklySummary {
         }
     }
     let mut by_goal: Vec<WeeklyGoalMinutes> = goal_map.into_values().collect();
-    by_goal.sort_by(|a, b| b.minutes.cmp(&a.minutes));
+    // Ties fall back to goal id so an unchanged week always ranks the same way.
+    by_goal.sort_by(|a, b| {
+        b.minutes
+            .cmp(&a.minutes)
+            .then_with(|| a.goal_id.as_ref().map(|id| id.as_uuid()).cmp(&b.goal_id.as_ref().map(|id| id.as_uuid())))
+    });
     let top_goal_name = by_goal.first().map(|g| g.goal_name.clone());
 
     // Best day from focus sessions
@@ -496,16 +528,19 @@ pub fn compute_weekly_summary(ctx: &CoachContext) -> WeeklySummary {
         let key = session.ended_at.as_ref().map(|ts| date_key_of_timestamp(ts));
         let Some(key) = key else { continue; };
         if key < start || key > end { continue; }
-        let dur = (session.actual_focus_duration_ms.unwrap_or(0) / 60_000).max(0) as u32;
+        let dur = (session.actual_focus_duration_ms.unwrap_or(0) as f64 / 60_000.0).round() as u32;
         *day_minutes.entry(key).or_insert(0) += dur;
     }
-    let best_day = day_minutes.into_iter().max_by(|a, b| a.1.cmp(&b.1)).map(|(date_key, minutes)| WeeklyBestDay { date_key, minutes });
+    let best_day = day_minutes
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.as_str().cmp(a.0.as_str())))
+        .map(|(date_key, minutes)| WeeklyBestDay { date_key, minutes });
 
     let mut parts: Vec<String> = Vec::new();
     parts.push(if completed.is_empty() {
         "No blocks are marked done this week yet.".to_string()
     } else {
-        format!("You finished {} of {} blocks this week ({}% follow-through).", completed.len(), occurrences.len(), focus_score)
+        format!("You finished {} of {} blocks this week ({}% follow-through).", completed.len(), total_blocks.len(), focus_score)
     });
     if let Some(name) = &top_goal_name {
         parts.push(format!("Most of your completed time went to “{}”.", name));
@@ -562,8 +597,11 @@ pub fn compute_daily_plan(ctx: &CoachContext) -> DailyPlan {
     today_blocks.sort_by(|a, b| a.start_minutes.partial_cmp(&b.start_minutes).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.block.id.cmp(&b.block.id)));
     let mut planned_tasks: Vec<Task> = ctx.tasks.iter().filter(|t| {
         t.planned_for == Some(today_key.clone())
-            && !(t.is_habit && crate::tasks::is_task_completed_on(t, &today_key))
-            && t.completed_at.is_none()
+            && if t.is_habit {
+                !crate::tasks::is_task_completed_on(t, &today_key)
+            } else {
+                t.completed_at.is_none()
+            }
             && !(t.goal_id.is_some() && archived_goal_ids.contains(&t.goal_id.as_ref().unwrap()))
     }).cloned().collect();
     planned_tasks.sort_by(|a, b| {
@@ -636,6 +674,261 @@ mod tests {
         let store = crate::store::LocalStore::new(adapter);
         let input = AddCoachMemoryInput { text: "  ".into(), ..Default::default() };
         assert!(add_coach_memory(&store, input).is_err());
+    }
+
+    fn dk(value: &str) -> DateKey {
+        DateKey::new(value).unwrap()
+    }
+
+    fn ts(day: &str, minutes: f64) -> Timestamp {
+        crate::date::timestamp_for(&dk(day), minutes)
+    }
+
+    fn goal(name: &str, order: u32) -> Goal {
+        Goal {
+            id: GoalId::new(),
+            name: name.into(),
+            kind: GoalKind::Season,
+            color: "blue".into(),
+            icon: "target".into(),
+            archived: false,
+            completed_at: None,
+            order,
+            created_at: ts("2026-12-20", 0.0),
+        }
+    }
+
+    fn task(title: &str) -> Task {
+        Task {
+            id: TaskId::new(),
+            title: title.into(),
+            notes: String::new(),
+            goal_id: None,
+            milestone_id: None,
+            estimated_minutes: None,
+            deadline: None,
+            planned_for: None,
+            planned_order: None,
+            is_habit: false,
+            recurrence: None,
+            completed_at: None,
+            completion_dates: vec![],
+            order: 0,
+            created_at: ts("2026-12-20", 0.0),
+        }
+    }
+
+    fn block(title: &str, day: &str, start: f64, end: f64, kind: BlockType, completed: bool) -> Block {
+        crate::block_editing::create_block(crate::block_editing::CreateBlockInput {
+            title: title.into(),
+            date_key: dk(day),
+            start_minutes: start,
+            end_minutes: end,
+            block_type: Some(kind),
+            is_completed: completed,
+            ..Default::default()
+        })
+    }
+
+    fn session(day: &str, focus_ms: u64) -> FocusSession {
+        FocusSession {
+            id: crate::ids::FocusSessionId::new(),
+            block_id: None,
+            task_id: None,
+            status: FocusSessionStatus::Ended,
+            started_at: ts(day, 480.0),
+            planned_duration_ms: Some(3_600_000),
+            pauses: vec![],
+            ended_at: Some(ts(day, 540.0)),
+            actual_focus_duration_ms: Some(focus_ms),
+            pomodoro: None,
+            duration_offset_ms: 0,
+            focus_quality: None,
+            label: None,
+            assessment: None,
+            energy_rating: None,
+            reflection: None,
+            task_finished: None,
+            summary_dismissed_at: None,
+            block_end_dismissed: false,
+            occurrence_date: None,
+        }
+    }
+
+    fn ctx(today: &str) -> CoachContext {
+        CoachContext {
+            today_key: dk(today),
+            now: ts(today, 600.0),
+            profile_name: "Friend".into(),
+            season: None,
+            goals: vec![],
+            milestones: vec![],
+            tasks: vec![],
+            blocks: vec![],
+            focus_sessions: vec![],
+            memory: vec![],
+            syncs: vec![],
+            language: "auto".into(),
+            week_starts_on: WeekStart::Monday,
+        }
+    }
+
+    fn store_in(dir: &tempfile::TempDir) -> crate::store::LocalStore {
+        let adapter = Arc::new(crate::json_file_storage::JsonFileStorageAdapter::from_path(dir.path().join("store.json")));
+        crate::store::LocalStore::new(adapter)
+    }
+
+    // Greptile P1 on PR #32: byte 48 fell inside a multibyte character and panicked the first send.
+    #[test]
+    fn opening_message_title_truncates_on_char_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        let thread = create_coach_thread(&store, CreateCoachThreadInput { title: None, body: None, kind: None, loop_id: None }).unwrap();
+        let body = format!("{}é tail", "a".repeat(47));
+        append_coach_message(&store, AppendCoachMessageInput {
+            thread_id: thread.id,
+            role: CoachMessageRole::User,
+            body,
+            suggestions: vec![],
+            proposal: None,
+            source: None,
+            now: None,
+        })
+        .unwrap();
+        let saved = store.coach_threads.get(&thread.id.to_string()).unwrap().unwrap();
+        assert_eq!(saved.title, format!("{}é", "a".repeat(47)));
+    }
+
+    // Greptile P2 on PR #32: yesterday's completion hid a habit planned for today.
+    #[test]
+    fn daily_plan_keeps_habit_unfinished_today() {
+        let mut c = ctx("2026-12-27");
+        let mut habit = task("Meditate");
+        habit.is_habit = true;
+        habit.planned_for = Some(dk("2026-12-27"));
+        habit.completed_at = Some(ts("2026-12-26", 480.0));
+        c.tasks = vec![habit];
+        let plan = compute_daily_plan(&c);
+        assert_eq!(plan.planned_tasks.len(), 1);
+        assert_eq!(plan.planned_tasks[0].title, "Meditate");
+    }
+
+    // Greptile P2 on PR #32: 69.5 rounded down to 69 and read "Needs some adjustments".
+    #[test]
+    fn coach_read_rounds_combined_score() {
+        let mut c = ctx("2026-12-27");
+        let g = goal("Ship", 0);
+        let mut tasks: Vec<Task> = (0..5).map(|i| {
+            let mut t = task(&format!("Task {i}"));
+            t.goal_id = Some(g.id.clone());
+            t
+        }).collect();
+        for t in tasks.iter_mut().take(3) {
+            t.completed_at = Some(ts("2026-12-26", 480.0));
+        }
+        c.goals = vec![g];
+        c.tasks = tasks;
+        c.blocks = vec![
+            block("Done", "2026-12-27", 540.0, 619.0, BlockType::Task, true),
+            block("Open", "2026-12-27", 620.0, 641.0, BlockType::Task, false),
+        ];
+        let read = compute_coach_read(&c);
+        assert_eq!(read.focus_score, 79);
+        assert_eq!(read.goal_lines[0].progress, 60);
+        assert_eq!(read.status, CoachReadStatus::OnTrack);
+    }
+
+    // Greptile P2 on PR #32: a prompt and its reply in the same millisecond sorted by random id.
+    #[test]
+    fn messages_in_same_millisecond_keep_append_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir);
+        let thread = create_coach_thread(&store, CreateCoachThreadInput { title: None, body: None, kind: None, loop_id: None }).unwrap();
+        let at = ts("2026-12-27", 600.0);
+        for role in [CoachMessageRole::User, CoachMessageRole::Coach] {
+            append_coach_message(&store, AppendCoachMessageInput {
+                thread_id: thread.id,
+                role,
+                body: format!("{role:?}"),
+                suggestions: vec![],
+                proposal: None,
+                source: None,
+                now: Some(at.clone()),
+            })
+            .unwrap();
+        }
+        let messages = get_coach_messages(&store, &thread.id).unwrap();
+        let roles: Vec<CoachMessageRole> = messages.iter().map(|m| m.role).collect();
+        assert_eq!(roles, vec![CoachMessageRole::User, CoachMessageRole::Coach]);
+        assert_eq!(messages[1].created_at.to_millis(), at.to_millis() + 1);
+    }
+
+    // Greptile P2 on PR #32: goal lines came back in storage order, not the saved ranking.
+    #[test]
+    fn coach_read_orders_goals_by_saved_order() {
+        let mut c = ctx("2026-12-27");
+        let first = goal("First", 1);
+        let second = goal("Second", 2);
+        c.goals = vec![second.clone(), first.clone()];
+        let read = compute_coach_read(&c);
+        let names: Vec<&str> = read.goal_lines.iter().map(|l| l.goal_name.as_str()).collect();
+        assert_eq!(names, vec!["First", "Second"]);
+    }
+
+    // Greptile P2 on PR #32: 90 seconds of focus reported one minute instead of two.
+    #[test]
+    fn weekly_focus_minutes_round_to_nearest() {
+        let mut c = ctx("2026-12-27");
+        c.focus_sessions = vec![session("2026-12-24", 90_000)];
+        assert_eq!(compute_coach_read(&c).week_focus_minutes, 2);
+        assert_eq!(compute_weekly_summary(&c).focus_minutes, 2);
+    }
+
+    // Greptile P2 on PR #32: follow-through named the all-block count next to the counted total.
+    #[test]
+    fn weekly_summary_follow_through_uses_counted_blocks() {
+        let mut c = ctx("2026-12-27");
+        c.blocks = vec![block("Done", "2026-12-23", 540.0, 600.0, BlockType::Task, true)];
+        for day in 21..=27 {
+            c.blocks.push(block("Protected", &format!("2026-12-{day}"), 420.0, 540.0, BlockType::Protected, true));
+        }
+        let summary = compute_weekly_summary(&c);
+        assert_eq!((summary.completed_blocks, summary.total_blocks), (1, 1));
+        assert!(summary.text.starts_with("You finished 1 of 1 blocks this week (100% follow-through)."), "{}", summary.text);
+    }
+
+    // Greptile P2 on PR #32: each session lost its partial minute before the day's total was taken.
+    #[test]
+    fn weekly_best_day_sums_rounded_session_minutes() {
+        let mut c = ctx("2026-12-27");
+        c.focus_sessions = vec![
+            session("2026-12-21", 45_000),
+            session("2026-12-21", 45_000),
+            session("2026-12-22", 60_000),
+        ];
+        let best = compute_weekly_summary(&c).best_day.unwrap();
+        assert_eq!((best.date_key.as_str(), best.minutes), ("2026-12-21", 2));
+    }
+
+    // Greptile P2 on PR #32: tied goals and days fell back to randomized map iteration.
+    #[test]
+    fn weekly_summary_ties_are_deterministic() {
+        let mut c = ctx("2026-12-27");
+        let a = goal("Alpha", 0);
+        let b = goal("Beta", 0);
+        let mut block_a = block("A", "2026-12-23", 540.0, 600.0, BlockType::Task, true);
+        block_a.goal_id = Some(a.id.clone());
+        let mut block_b = block("B", "2026-12-24", 540.0, 600.0, BlockType::Task, true);
+        block_b.goal_id = Some(b.id.clone());
+        c.goals = vec![a.clone(), b.clone()];
+        c.blocks = vec![block_b, block_a];
+        c.focus_sessions = vec![session("2026-12-24", 600_000), session("2026-12-23", 600_000)];
+        let summary = compute_weekly_summary(&c);
+        let names: Vec<&str> = summary.by_goal.iter().map(|g| g.goal_name.as_str()).collect();
+        let (first, second) = if a.id < b.id { ("Alpha", "Beta") } else { ("Beta", "Alpha") };
+        assert_eq!(names, vec![first, second]);
+        assert_eq!(summary.top_goal_name.as_deref(), Some(first));
+        assert_eq!(summary.best_day.unwrap().date_key.as_str(), "2026-12-23");
     }
 
     #[test]
